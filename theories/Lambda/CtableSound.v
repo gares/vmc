@@ -144,6 +144,14 @@ rw /Instance.of_level_instance length_map => ->.
 exact: declared_const_inst_size.
 Qed.
 
+(** The body of a constant is typed: its instances have the size of their
+    universe context. *)
+Lemma body_insts_ok kn cb b : declared_constant Σ kn cb -> cst_body cb = Some b -> insts_ok Σ b.
+Proof.
+move=> Hd Eb; have := on_declared_constant wfΣ Hd; rw /on_constant_decl Eb /= => H.
+exact: (typing_insts_ok (Σ, cst_universes cb) wfΣ _ _ _ H.1).
+Qed.
+
 (** The invariant, for every older part [rest] of the environment. *)
 Lemma ccode_inv pre rest : declarations Σ = pre ++ rest ->
   alias_ok Σ (ccode_decls Σ rest) /\
@@ -190,14 +198,16 @@ split; [|split].
   move=> [/compile_constant_body_defined [b [_ [Eb [Hcl [Ev _]]]]]].
   have Hd := Hdecl cb erefl.
   exists cb, b; do 2 split => //; split; first exact: closedu_subst_instance.
-  exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _ Ev).
+  exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _
+    (body_insts_ok _ _ _ Hd Eb) Ev).
 - move=> k nu m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
     case: (eqb_spec k kn) => [->|_]; try exact: IHp; last by [].
   move=> [/compile_constant_body_poly [b [En [Hpos [Eb [Ev _]]]]]].
   have Hd := Hdecl cb erefl.
   have [names [cstrs [Eu Hn]]] := length_abstract_instance_poly (cst_universes cb) ltac:(lia).
   exists cb, b, names, cstrs; do 4 (split; first by [|lia]).
-  exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _ Ev).
+  exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _
+    (body_insts_ok _ _ _ Hd Eb) Ev).
 Qed.
 
 Theorem ccode_alias_ok : alias_ok Σ (ccode Σ).
@@ -675,7 +685,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     have : size (dtype d) + size (dbody d) <= def_size size d by [].
     move=> Hsz.
     have Ht : ok lt by apply: IHs Et; rw /= /mfixpoint_size; lia.
-    have [u [ns [x [Eu [El [_ [_ Hs]]]]]]] := cofix_body_view _ _ _ _ _ Eb Hle.
+    have [u [ns [x [Eu [El [_ [_ [Hs _]]]]]]]] := cofix_body_view _ _ _ _ _ Eb Hle.
     have Hpa := prod_arity_size (dtype d).
     have Hb : ok lb by rw El ok_mkLlam; apply: IHs Eu; rw /= /mfixpoint_size; lia.
     rw Ht Hb /=.
@@ -685,7 +695,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
 - move=> kn op args las Hop Eargs _ IHargs.
   apply: ok_lambda_of_prim; first exact: Hprim Hop.
   by apply: IHargs Eargs; rw size_mkApps /=; lia.
-- move=> kn lu args kn' mask las _ _ Ea Eargs IHs _.
+- move=> kn lu args kn' mask las _ Ea Eargs IHs _.
   rw ok_mkLapp /= (get_alias_const_ok _ _ _ _ Ea) /=.
   apply: opt_list_ok Eargs.
   apply: Forall_mask_args => [l0 [<-] //|].

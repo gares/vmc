@@ -231,8 +231,7 @@ Fixpoint whd_accu_c (n : nat) (h : H) (w : word) (stk : list zip3) : option (ato
                     else if ta =? 2 then
                       match fa, push_args args stk with
                       | [p], [] => Some (A3sort p, [])
-                      | [p], [Z3app [a]] =>
-                          match inst_words_c h a with Some _ => Some (A3sort_inst p a, []) | None => None end
+                      | [p], [Z3app [a]] => Some (A3sort_inst p a, [])
                       | _, _ => None
                       end
                     else if ta =? 3 then
@@ -615,11 +614,12 @@ Context (dec_rel : H → word → option nat) (dec_const : H → word → option
   (dec_sort : word → option Srt) (sort_convb : conv_pb → Srt → Srt → bool).
 (** The universe instances: a level decoder at a type [Lvl] of levels, the
     instantiation of a sort ([UVars.subst_instance_sort]), whether a
-    constant is universe-polymorphic (its universe context, which [conv3]
-    does not read: it has a rule for each answer), and the comparison of
-    two instances ([Conversion.convert_instances ~flex:false]). *)
+    constant or an inductive type is universe-polymorphic (its universe
+    context, which [conv3] does not read: it has a rule for each answer),
+    and the comparison of two instances
+    ([Conversion.convert_instances ~flex:false]). *)
 Context {Lvl : Type} (dec_level : H → word → option Lvl) (subst_sort : list Lvl → Srt → Srt)
-  (const_poly : Cst → bool) (inst_convb : list Lvl → list Lvl → bool).
+  (const_poly : Cst → bool) (ind_poly : I → bool) (inst_convb : list Lvl → list Lvl → bool).
 Context (O1 O2 : sideops H).
 
 Definition rt_eqb (rt1 rt2 : list (Z * Z)) : bool := bool_decide (rt1 = rt2).
@@ -684,6 +684,20 @@ Definition id_key_c (h : H) (a : atom3) : option (key3 Cst) :=
     is [NotConvertible]. For a universe-polymorphic constant
     ([ca3_const_inst]), the instances (argument 0 of the first zipper),
     then the rest of the stacks and the other arguments ([ei]). *)
+(** The instances of two universe-polymorphic heads (argument 0 of the
+    first zipper), then [ei] on the rest of the stacks and the other
+    arguments. *)
+Definition cinst_c (h1 : H) (s1 : list zip3) (h2 : H) (s2 : list zip3)
+    (ei : list zip3 → list zip3 → list word → list word → verdict) : verdict :=
+  match s1, s2 with
+  | Z3app (u1 :: args1) :: s1', Z3app (u2 :: args2) :: s2' =>
+      match dec_inst_c look dec_level h1 u1, dec_inst_c look dec_level h2 u2 with
+      | Some ls1, Some ls2 => if inst_convb ls1 ls2 then ei s1' s2' args1 args2 else VNot
+      | _, _ => VStuck SDec
+      end
+  | _, _ => VStuck SDec
+  end.
+
 Definition cid_c (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : atom3) (s2 : list zip3)
     (e : unit → verdict) (ei : list zip3 → list zip3 → list word → list word → verdict) : verdict :=
   match id_key_c h1 a1, id_key_c h2 a2 with
@@ -691,16 +705,7 @@ Definition cid_c (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : atom3) (s
       if (r1 =? r2)%nat && compare_stack3 s1 s2 then e tt else VNot
   | Some (K3const c1), Some (K3const c2) =>
       if const_eqb c1 c2 && compare_stack3 s1 s2 then
-        if const_poly c1 then
-          match s1, s2 with
-          | Z3app (u1 :: args1) :: s1', Z3app (u2 :: args2) :: s2' =>
-              match dec_inst_c look dec_level h1 u1, dec_inst_c look dec_level h2 u2 with
-              | Some ls1, Some ls2 => if inst_convb ls1 ls2 then ei s1' s2' args1 args2 else VNot
-              | _, _ => VStuck SDec
-              end
-          | _, _ => VStuck SDec
-          end
-        else e tt
+        if const_poly c1 then cinst_c h1 s1 h2 s2 ei else e tt
       else VNot
   | Some (K3rel _), Some (K3const _) | Some (K3const _), Some (K3rel _) => VNot
   | None, _ | _, None => VStuck SDec
@@ -896,7 +901,12 @@ with catom (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (a1 : atom3) (s1 : list z
       | A3ind p1, A3ind p2 =>
           match dec_ind p1, dec_ind p2 with
           | Some i1, Some i2 =>
-              if ind_eqb i1 i2 && compare_stack3 s1 s2 then cstack n k h1 s1 h2 s2 else VNot
+              if ind_eqb i1 i2 && compare_stack3 s1 s2 then
+                if ind_poly i1 then
+                  cinst_c h1 s1 h2 s2
+                    (λ s1' s2' args1 args2, vseq (cstack n k h1 s1' h2 s2') (λ _, cargs n k h1 args1 h2 args2))
+                else cstack n k h1 s1 h2 s2
+              else VNot
           | _, _ => VStuck SDec
           end
       | (A3id _ | A3rel _), (A3id _ | A3rel _) =>
@@ -1073,7 +1083,7 @@ Hypothesis sort_convb_sound : ∀ pb s1 s2, sort_convb pb s1 s2 = true → sort_
     decodes the same level (the copy [mk_cofix_body3] allocates holds fresh
     variables made before it). *)
 Hypothesis dec_rel_mono : ∀ h h' p n, h ⊆ h' → dec_rel D h p = Some n → dec_rel D h' p = Some n.
-Context (const_poly : kername → bool) (inst_convb : list Level.t → list Level.t → bool).
+Context (const_poly : kername → bool) (ind_poly : inductive → bool) (inst_convb : list Level.t → list Level.t → bool).
 Hypothesis inst_convb_sound : ∀ ls1 ls2, inst_convb ls1 ls2 = true → inst_conv3 sort_conv ls1 ls2.
 
 (** [UVars.subst_instance_sort] ([sort3]). *)
@@ -1142,8 +1152,7 @@ Proof.
   case: (Z.eqb_spec ta 2) Hba => [->|N2] Hba.
   { case: fa Hba => [|p [|??]] Hba //=. case Hp: (push_args args stk) => [|z [|??]] //=.
     - move=> [<- <-]. exact: wa_sort.
-    - case: z Hp => [[|u [|??]]|?|??|?] Hp //=. rw inst_words_c_eq.
-      case Hi: (inst_words h u) => [qws|] //= [<- <-]. exact: wa_sort_inst Hb Hba Hp Hi.
+    - case: z Hp => [[|u [|??]]|?|??|?] Hp //= [<- <-]. exact: wa_sort_inst Hb Hba Hp.
     - by case: z Hp => [[|? [|??]]|?|??|?]. }
   case: (Z.eqb_spec ta 3) Hba => [->|N3] Hba.
   { case: fa Hba => [|wm [|a' [|??]]] Hba //; case: wm Hba => // m Hba H.
@@ -1556,7 +1565,7 @@ Proof.
   - case: ifP => // /andP [/const_eqb_sound Ec Hcs]. subst c2.
     have [p1 [-> D1]] := id_key_c_const _ _ _ E1; have [p2 [-> D2]] := id_key_c_const _ _ _ E2.
     case: (const_poly c1); last by move=> /He Hs; exact: ca3_const D1 D2 Hcs Hs.
-    clear He. case: s1 Hcs => [|[[|u1 args1]|?|??|?] s1'] //; case: s2 => [|[[|u2 args2]|?|??|?] s2'] //= Hcs.
+    clear He; rw /cinst_c. case: s1 Hcs => [|[[|u1 args1]|?|??|?] s1'] //; case: s2 => [|[[|u2 args2]|?|??|?] s2'] //= Hcs.
     rw !dec_inst_c_eq.
     case I1: (dec_inst _ h1 u1) => [ls1|] //; case I2: (dec_inst _ h2 u2) => [ls2|] //.
     case: ifP => // /inst_convb_sound Hu /Hei [Hs Ha].
@@ -1600,28 +1609,28 @@ Proof. rw /rt_eqb. by case_bool_decide. Qed.
 
 (** The checker, instantiated on [gmap] heaps and the decoders of [D]. *)
 Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CBRANCHES :=
   (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CCOFIX := (ccofix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
-  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+  (dec_level D) subst_sort_inst const_poly ind_poly inst_convb O1 O2).
 
 Theorem conv3_check_sound n :
   (∀ pb k h1 w1 h2 w2, CV n pb k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2) ∧
@@ -1691,8 +1700,13 @@ Proof.
            case: ifP => // /sort_convb_sound Hs _;
            exact: ca3_sort_inst (sort_c_sound _ _ _ E1) (sort_c_sound _ _ _ E2) Hs).
     case D1: (dec_ind D p1) => [i1|] //=; case D2: (dec_ind D p2) => [i2|] //=.
-    case: ifP => // /andP [/ind_eqb_sound Ei Hcs] /IHs H. subst i2.
-    exact: ca3_ind D1 D2 Hcs H.
+    case: ifP => // /andP [/ind_eqb_sound Ei Hcs]. subst i2.
+    case: (ind_poly i1); last by move=> /IHs H; exact: ca3_ind D1 D2 Hcs H.
+    rw /cinst_c. case: s1 Hcs => [|[[|u1 args1]|?|??|?] s1'] //; case: s2 => [|[[|u2 args2]|?|??|?] s2'] //= Hcs.
+    rw !dec_inst_c_eq.
+    case I1: (dec_inst _ h1 u1) => [ls1|] //; case I2: (dec_inst _ h2 u2) => [ls2|] //.
+    case: ifP => // /inst_convb_sound Hu /Hei [Hs Ha].
+    exact: ca3_ind_inst D1 D2 Hcs I1 I2 Hu Hs Ha.
   - (* cstack *)
     move=> k h1 s1 h2 s2 /=.
     case: s1 => [|[a1|z1|f1 a1|m1] s1]; case: s2 => [|[a2|z2|f2 a2|m2] s2] //=.

@@ -135,9 +135,10 @@ case: op Hop Ha => Hop Ha /=; rw /SafeCofix.l2_instr_co //; try (apply: Ha; by [
    ([Dyn.dyn]) *)
 1-30: have [o Ho] := Hsafe s Hst; move: (step_sound _ _ _ _ Ho); rw /step Hpc;
   case Hd: decode => [[i p']|] // _; have Hdi := Hdyn s Hst i p'; rw Hpc in Hdi;
-  have {}Hdi := Hdi Hd; move: Hd;
-  rw /decode VMC.Refine.Sim.fetch_operand Hop opcode_of_word_number /=;
-  case E: fetch_count => [k|] //= [Ei _]; subst i;
+  have {}Hdi := Hdi Hd; move: Hd.
+1-30: rw /decode VMC.Refine.Sim.fetch_operand.
+1-30: rw Hop opcode_of_word_number /=.
+1-30: case E: fetch_count => [k|] //= [Ei _]; subst i;
   first [(split; [move=> n Hn; have := Boundary.count_op _ _ _ _ E Hn; lia | exact: Hdi])
         |(move=> n Hn; have := Boundary.count_op _ _ _ _ E Hn; lia)].
 have [o Ho] := Hsafe s Hst.
@@ -169,9 +170,10 @@ Qed.
 Section SliceSafe.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+Context {GG : ge_global ge}.
 Hypothesis (Hgdc : const_gd_ok ge).
 
 (** The hypothesis of a loop with the cofixpoint handlers and the
@@ -206,17 +208,17 @@ Theorem vm_safe_pi_compiled gdp cap t σ T lam ρ v sp a envv x W sto m σ0
 Proof.
 have Hcc := @ccode_soundness PT _ Σ wfΣ.
 have Halias := @ccode_alias_ok PT _ Σ wfΣ.
-have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB)
+have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) (UB := UB) (GG := GG)
   t σ T lam ρ v sp a envv x W sto Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
-have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) t σ T lam ρ v sp a envv x W sto
+have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) (UB := UB) (GG := GG) t σ T lam ρ v sp a envv x W sto
   Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
 have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) _ _ _ _ _ _ Hterm
-  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst
+  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans) Hsubst
   (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped).
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
-  Hsto Hfv.
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok
+  (denote_cur_inst Σ _ _ Hsubst) Hcs Hsto Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -224,7 +226,7 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
   move=> s Hs q _.
-  exact: compile_program_pending ge lam ak (ccode Σ) ρ v sp a envv x W sto Hx0 Hwf_lam Hok Hcs Hsto Hfv s Hs.
+  exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hx0 Hwf_lam Hok (denote_cur_inst Σ _ _ Hsubst) Hcs Hsto Hfv s Hs).
 have Hco := l2_pi_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -269,17 +271,17 @@ Theorem vm_safe_full_compiled gdp cap t σ T lam ρ v sp a envv x W sto m σ0
 Proof.
 have Hcc := @ccode_soundness PT _ Σ wfΣ.
 have Halias := @ccode_alias_ok PT _ Σ wfΣ.
-have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB)
+have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) (UB := UB) (GG := GG)
   t σ T lam ρ v sp a envv x W sto Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
-have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) t σ T lam ρ v sp a envv x W sto
+have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) (UB := UB) (GG := GG) t σ T lam ρ v sp a envv x W sto
   Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
 have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) _ _ _ _ _ _ Hterm
-  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst
+  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans) Hsubst
   (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped).
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
-  Hsto Hfv.
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok
+  (denote_cur_inst Σ _ _ Hsubst) Hcs Hsto Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -287,7 +289,7 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
   move=> s Hs q _.
-  exact: compile_program_pending ge lam ak (ccode Σ) ρ v sp a envv x W sto Hx0 Hwf_lam Hok Hcs Hsto Hfv s Hs.
+  exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hx0 Hwf_lam Hok (denote_cur_inst Σ _ _ Hsubst) Hcs Hsto Hfv s Hs).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).

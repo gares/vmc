@@ -563,10 +563,14 @@ elim/lambda_ind_decompose: t r sz cont n.
   case: closed_sort; first exact: hk_structured_constant.
   apply: hk_comp_app => //; first by move=> ? ? ?; exact: hk_structured_constant.
   by move=> ? ? ? _; exact: hk_compile_sort_instance.
-- move=> ind [|l u] r sz cont n Hr //= _ _ Hc; rw /compile_structured_constant.
+- move=> ind [|l u] r sz cont n Hr /= _ _ Hc.
+    rw /compile_structured_constant.
+    eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+    eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+    by apply: hk_ret; constructor.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
-  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
-  by apply: hk_ret; constructor.
+  apply: hk_comp_app => //; first by move=> ? ? ?; exact: hk_structured_constant.
+  by move=> ? ? ? /= [<-|//]; exact: hk_compile_instance.
 - move=> d c IHd IHc r sz cont n Hr /= /andP [Hd Hc'] /andP [Bd Bc] Hk.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   eapply hk_bind; first by apply: (IHd r _ _ n Hr Hd Bd); constructor.
@@ -681,7 +685,7 @@ by split => //; split => //; apply: KO_esc.
 Qed.
 
 Lemma compile_poly_at_segments_ok {md} ge lbl lam :
-  wf_lamM md #|(decompose_Llam lam).1| (decompose_Llam lam).2 -> wf_branches lam ->
+  wf_lamM md (S #|(decompose_Llam lam).1|) (decompose_Llam lam).2 -> wf_branches lam ->
   exists main funs, (compile_poly_at ge lbl lam).1 = main :: funs /\
     Forall (fun i => kok i) main /\ Forall seg_ok funs.
 Proof.
@@ -710,10 +714,10 @@ elim: bs lbl => [|[[kn md] b] bs IH] lbl /=; first by constructor.
 move=> /Forall_cons_iff [[Hw Hb] Hbs]; simpl in Hw, Hb.
 have [main [funs [E [Hm Hf]]]] : exists main funs, (compile_link_at ge lbl md b).1 = main :: funs /\
     Forall (fun i => kok i) main /\ Forall seg_ok funs.
-{ move: Hw; rw /link_ok /=; case: md => [|[|nu]] /=.
-  - by move=> Hw; exact: compile_at_segments_ok Hw Hb.
-  - by [].
-  - by move=> /andP [_ Hw]; exact: compile_poly_at_segments_ok Hw Hb. }
+{ move: Hw; rw /link_ok /=; case: md => [|[|nu]] /= Hw.
+  - exact: compile_at_segments_ok Hw Hb.
+  - exact: compile_at_segments_ok Hw Hb.
+  - exact: compile_poly_at_segments_ok Hw Hb. }
 case Ec: compile_link_at E => [segs lbl'] /= ->.
 apply: app_Forall; last exact: IH.
 constructor; first by right.

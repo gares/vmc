@@ -48,7 +48,7 @@ Context `{PT : prim_table}.
 
 Section SafeRun.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Hmk : masks_ok Σ).
-Context (HPT : prim_table_wf Σ) {CB : ctors_bounded Σ}.
+Context (HPT : prim_table_wf Σ) {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 
 Theorem vm_ran_safe_open ge D Γ t T R N envv σ0 σ1 r cap
@@ -67,7 +67,8 @@ Theorem vm_ran_safe_open ge D Γ t T R N envv σ0 σ1 r cap
     (Hcap : 256 <= cap) :
   ModelInt63.vm_safe_pi (pg_code P) (rs_acc R) (rs_gdp R) cap σ0.
 Proof.
-case: Hran => Htr Hwf _ Hside Hrun Hfin.
+case: Hran => Htr Hwf _ Hside Hrun Hfin Hmd.
+have GG : ge_global ge := Build_ge_global _ Hmd.
 have [Hload [Hgd _]] := Load.load_state _ _ _ N envv _ _ Hplain Hplaine Hmem.
 have [Hsmall Hstk] := ProgCheck.code_check_ok _ _ Hcode.
 have Hcs := so_const_slots _ _ _ _ Hside.
@@ -80,7 +81,7 @@ have Hterm : exists v, Eval.eval (ccode Σ) (rel_env #|Γ|) (rs_lam R) v.
     (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htr).
   have {}Hnw := Hnw MB SR CB.
   apply: (side_eval ge (rs_ak R) _ (rs_fw R) (ccode Σ) Hgdc _ _ _ [] (Vint 0) envv 0 [] [] _ σ0 σ1 r
-    _ Hnw Hfv Hcs Hsto (so_acc _ _ _ _ Hside) (so_int32 _ _ _ _ Hside) Hload Hgd Hrun Hfin).
+    _ Hnw (cur_inst_rel_env _) Hfv Hcs Hsto (so_acc _ _ _ _ Hside) (so_int32 _ _ _ _ Hside) Hload Hgd Hrun Hfin).
   by rw length_rel_env.
 have Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) [] (Vint 0) envv 0 []) cap.
   by apply: (StackCheck.inv_init _ _ [] _ _ 0 cap Hstk) => //; exact: CodeBound.v_ok_nocode.
@@ -134,7 +135,7 @@ Corollary vm_ran_safe ge D t T R N σ0 σ1 r cap
   ModelInt63.vm_safe_pi (pg_code P) (rs_acc R) (rs_gdp R) cap σ0.
 Proof.
 exact: (vm_ran_safe_open ge D [] t T R N (Vint 0) σ0 σ1 r cap Hty Hran
-  (fv_loaded_closed _ _ _ _ _ (vr_wf _ _ _ _ _ _ _ _ _ Hran)) erefl Hplain erefl Hmem Hvb Hlk Hwfb Hcode Hcap).
+  (fv_loaded_closed (GG := Build_ge_global _ (vr_mode _ _ _ _ _ _ _ _ _ Hran)) _ _ _ _ _ (vr_wf _ _ _ _ _ _ _ _ _ Hran)) erefl Hplain erefl Hmem Hvb Hlk Hwfb Hcode Hcap).
 Qed.
 
 Corollary vm_safe_check cs ids ss us M ge P t T lam tab vals efuel fuel N gdp σ0 σ1 r
@@ -150,7 +151,7 @@ Corollary vm_safe_check cs ids ss us M ge P t T lam tab vals efuel fuel N gdp σ
   forall cap, 256 <= cap -> ModelInt63.vm_safe_pi (pg_code P) (accumulate_pos P) gdp cap σ0.
 Proof.
 exact: (vm_safe_check_open cs ids ss us M ge P [] t T lam tab vals efuel fuel N (Vint 0) gdp σ0 σ1 r Hty Hge HP
-  Hlink (fv_loaded_closed _ _ _ _ _ (link_check_on_wf _ _ _ _ _ _ _ _ Hlink)) erefl Hload Hmem Hwfb Hcode Hran).
+  Hlink (fv_loaded_closed (GG := Build_ge_global _ (vr_mode _ _ _ _ _ _ _ _ _ Hran)) _ _ _ _ _ (link_check_on_wf _ _ _ _ _ _ _ _ Hlink)) erefl Hload Hmem Hwfb Hcode Hran).
 Qed.
 End SafeRun.
 

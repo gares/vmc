@@ -67,7 +67,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
      PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec
-     PCUICWellScopedCumulativity PCUICRedTypeIrrelevance.
+     PCUICWellScopedCumulativity PCUICRedTypeIrrelevance PCUICEquality.
 From VMC.Spec Require Import ConvEta.
 
 Set Default Goal Selector "!".
@@ -129,15 +129,24 @@ Inductive type_head : term -> Prop :=
     eta-convertible parts (the codomains in the context extended with the
     left-hand domain); two applied primitive types are related as two
     applied inductive types (the same constant, eta-convertible
-    arguments). Universe instances are not related (the inductive types
-    of the VM's fragment are monomorphic, and so are [int] and [float];
-    the instance of [array] is that of its element type). Heads of
-    different kinds are never related. *)
+    arguments). The instances of two applied inductive types are related
+    by [ind_inst_rel]; those of primitive types are not ([int] and
+    [float] are monomorphic; the instance of [array] is that of its
+    element type). Heads of different kinds are never related. *)
+(** The universe instances of an inductive type at the heads of two
+    convertible types: equal in the constraints of [Σ] when the inductive
+    type is not cumulative (its variance is then [AllEqual] at any number
+    of arguments, [global_variance]); unrelated otherwise. *)
+Definition ind_inst_rel (i : inductive) (u1 u2 : Instance.t) : Prop :=
+  forall mdecl idecl, declared_inductive Σ i mdecl idecl -> ind_variance mdecl = None ->
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2.
+
 Inductive eta_heads (Γ : context) : term -> term -> Prop :=
 | eh_prod na1 A1 B1 na2 A2 B2 :
     ∥ Σ ;;; Γ |- A1 =η A2 ∥ -> ∥ Σ ;;; Γ ,, vass na1 A1 |- B1 =η B2 ∥ ->
     eta_heads Γ (tProd na1 A1 B1) (tProd na2 A2 B2)
 | eh_ind i u1 u2 args1 args2 :
+    ind_inst_rel i u1 u2 ->
     Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =η a2 ∥) args1 args2 ->
     eta_heads Γ (mkApps (tInd i u1) args1) (mkApps (tInd i u2) args2)
 | eh_prim k u1 u2 args1 args2 :

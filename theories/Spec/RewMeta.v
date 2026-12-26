@@ -294,6 +294,7 @@ Inductive eta_heads_x (Σ : global_env_ext) (Γ : context) : term -> term -> Pro
     ∥ Σ ;;; Γ |- A1 =ηx A2 ∥ -> ∥ Σ ;;; Γ ,, vass na1 A1 |- B1 =ηx B2 ∥ ->
     eta_heads_x Σ Γ (tProd na1 A1 B1) (tProd na2 A2 B2)
 | ehx_ind i u1 u2 args1 args2 :
+    ind_inst_rel Σ i u1 u2 ->
     Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηx a2 ∥) args1 args2 ->
     eta_heads_x Σ Γ (mkApps (tInd i u1) args1) (mkApps (tInd i u2) args2)
 (** applied primitive types ([EtaInv.prim_type_const]), as applied

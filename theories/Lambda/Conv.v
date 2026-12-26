@@ -85,9 +85,10 @@
       sort ([Vmvalues.whd_accu], [whd_sort]), and two polymorphic
       constants compare their instances for equality in the constraints
       ([convert_instances ~flex:false], [ca_const_inst]) and then the
-      other arguments ([conv_arguments ~from:1]). Polymorphic inductive
-      types are outside the fragment, so [convert_inductives pb] is left
-      out. [Vconv.vm_conv]
+      other arguments ([conv_arguments ~from:1]); so do two inductive
+      types applied to their instances ([ca_ind_inst]: [convert_inductives]
+      of a non-cumulative inductive type, the only ones of the fragment,
+      is [convert_instances ~flex:false]). [Vconv.vm_conv]
       first tests the two terms syntactically ([Constr.leq_constr_univs]
       for CUMUL, [eq_constr_univs] for CONV) and answers "convertible"
       without running the VM when the test succeeds; this pre-check is
@@ -198,8 +199,9 @@
       [Aid (ConstKey kn)]): [conv_atom] compares two such atoms by name
       ([equiv_id_key], [QConstant.equal]) and their stacks by shape and
       contents, as for variables ([ca_const]); a constant against another
-      kind of atom is not convertible. A polymorphic constant carries
-      its instance as the first argument of its stack ([ca_const_inst]).
+      kind of atom is not convertible. A polymorphic constant or
+      inductive type carries its instance as the first argument of its
+      stack ([ca_const_inst], [ca_ind_inst]).
     - {b Immediates}: two immediates are convertible when they are
       equal ([cw_int]). On a 64-bit VM, [Vmvalues.whd_val] classifies
       every immediate as [Vconst] (a primitive integer is an immediate,
@@ -556,15 +558,22 @@ with conv_atom : conv_pb -> nat -> atom -> list zipper -> atom -> list zipper ->
 (** [Aid (ConstKey kn)] of a universe-polymorphic constant, whose
     argument 0 is the instance: the instances are equal in the universe
     constraints ([convert_instances ~flex:false]), then the rest of the
-    stack and the other arguments ([conv_arguments ~from:1]). An inductive
-    type applied to an instance has no rule: polymorphic inductive types
-    are outside the fragment. *)
+    stack and the other arguments ([conv_arguments ~from:1]). *)
 | ca_const_inst pb k kn u1 args1 stk1 u2 args2 stk2 :
     compare_stack (Zapp (Vuinst u1 :: args1) :: stk1) (Zapp (Vuinst u2 :: args2) :: stk2) ->
     cmp_universe_instance (compare_universe Σ Conv)
       (Instance.of_level_instance u1) (Instance.of_level_instance u2) ->
     conv_stack k stk1 stk2 -> conv_args k args1 args2 ->
     conv_atom pb k (Aconst kn) (Zapp (Vuinst u1 :: args1) :: stk1) (Aconst kn) (Zapp (Vuinst u2 :: args2) :: stk2)
+(** [Aind ind] of a universe-polymorphic inductive type, as
+    [ca_const_inst] ([Vconv.convert_inductives] of a non-cumulative
+    inductive type, vconv.ml:129-152) *)
+| ca_ind_inst pb k ind u1 args1 stk1 u2 args2 stk2 :
+    compare_stack (Zapp (Vuinst u1 :: args1) :: stk1) (Zapp (Vuinst u2 :: args2) :: stk2) ->
+    cmp_universe_instance (compare_universe Σ Conv)
+      (Instance.of_level_instance u1) (Instance.of_level_instance u2) ->
+    conv_stack k stk1 stk2 -> conv_args k args1 args2 ->
+    conv_atom pb k (Aind ind) (Zapp (Vuinst u1 :: args1) :: stk1) (Aind ind) (Zapp (Vuinst u2 :: args2) :: stk2)
 
 with conv_stack : nat -> list zipper -> list zipper -> Prop :=
 | cs_nil k : conv_stack k [] []
@@ -716,8 +725,8 @@ Definition pb_sq (pb : conv_pb) (Γ : context) (t u : term) : Prop := ∥ pbηp 
 
 (** [c1] and [c2] have the same rigid head (a variable, a sort, a
     constant, an inductive type or a constructor) under frames that are pairwise
-    convertible: the arguments, and for matches the same annotation and
-    universe instance, convertible parameters, the same binder contexts up
+    convertible: the arguments, and for matches the same annotation,
+    universe instances equal in the constraints, convertible parameters, the same binder contexts up
     to names, convertible return types and branches. This is what the VM
     has established when it decomposes two stacks (accumulators, whose head
     atoms are variables, sorts, constants without compiled body and
@@ -744,7 +753,7 @@ Inductive spine_conv (Γ : context) : term -> term -> Prop :=
 | sc_case ci1 ci2 p1 p2 c1 c2 brs1 brs2 :
     ci_ind ci2 = ci_ind ci1 -> ci_npar ci2 = ci_npar ci1 ->
     spine_conv Γ c1 c2 ->
-    puinst p1 = puinst p2 ->
+    cmp_universe_instance (compare_universe Σ Conv) (puinst p1) (puinst p2) ->
     Forall2 (conv_sq Γ) (pparams p1) (pparams p2) ->
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ ->
     conv_sq (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
@@ -774,13 +783,22 @@ Inductive spine_conv (Γ : context) : term -> term -> Prop :=
     constraints ([ca_const_inst]) *)
 | sc_const kn u1 u2 :
     cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
-    spine_conv Γ (tConst kn u1) (tConst kn u2).
+    spine_conv Γ (tConst kn u1) (tConst kn u2)
+(** a universe-polymorphic inductive type ([ca_ind_inst]) *)
+| sc_ind ind u1 u2 :
+    cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+    spine_conv Γ (tInd ind u1) (tInd ind u2)
+(** a constructor of a universe-polymorphic inductive type, with
+    instances equal in the constraints ([inv_ctor]) *)
+| sc_ctor ind c u1 u2 :
+    cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+    spine_conv Γ (tConstruct ind c u1) (tConstruct ind c u2).
 
 Definition frame_rel (R : context -> term -> term -> Prop) (Γ : context) (f1 f2 : frame) : Prop :=
   match f1, f2 with
   | F_app a1, F_app a2 => R Γ a1 a2
   | F_case ci1 p1 brs1, F_case ci2 p2 brs2 =>
-    puinst p1 = puinst p2 /\
+    cmp_universe_instance (compare_universe Σ Conv) (puinst p1) (puinst p2) /\
     Forall2 (conv_sq Γ) (pparams p1) (pparams p2) /\
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
     (is_assumption_context (pcontext p1) ->
@@ -864,14 +882,17 @@ Record vm_inv (R : context -> term -> term -> Prop) : Prop := {
   inv_prod_cod Γ na1 A1 B1 t2 c1 :
     R Γ (tProd na1 A1 B1) t2 -> ∥ redp Σ (Γ ,, vass na1 A1) B1 c1 ∥ -> ~ clos_term c1;
   (** constructors with the same tag and the same number of arguments are
-      the same constructor of the same inductive type, with convertible
-      parameters (the VM compares tags only) *)
+      the same constructor of the same inductive type, with universe
+      instances equal in the constraints and convertible parameters (the
+      VM compares tags only; typing relates the instances, the inductive
+      types being non-cumulative) *)
   inv_ctor Γ i1 c1 u1 pars1 ts1 i2 c2 u2 pars2 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
     R Γ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)) ->
     ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
     #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
     cstr_arity cd1 = #|ts1| -> cstr_arity cd2 = #|ts2| -> #|ts1| = #|ts2| ->
-    i1 = i2 /\ c1 = c2 /\ u1 = u2 /\ Forall2 (conv_sq Γ) pars1 pars2;
+    i1 = i2 /\ c1 = c2 /\ cmp_universe_instance (compare_universe Σ Conv) u1 u2 /\
+    Forall2 (conv_sq Γ) pars1 pars2;
   (** an integer literal and a constant constructor are never compared:
       the VM gives them the same immediates ([cw_int]), only their types
       ([int], an inductive type) tell them apart *)
@@ -880,8 +901,8 @@ Record vm_inv (R : context -> term -> term -> Prop) : Prop := {
     R Γ (mkApps (tConstruct ind c u) pars) (tInt i) -> False;
   (** rigid terms (accumulators and constructors): once the parts below a
       frame are convertible, the frames are comparable: arguments, and for
-      matches the same universe instance, convertible parameters (the VM
-      does not store them), the same binder contexts up to names,
+      matches universe instances equal in the constraints and convertible
+      parameters (the VM does not store them), the same binder contexts up to names,
       comparable return types, and, once the return types are convertible,
       the same inductive type and number of parameters and comparable
       branches (the VM compares them in that order; two matches of the
@@ -1677,6 +1698,27 @@ Proof.
     by constructor; apply: convSpecηp_App.
 Qed.
 
+(** Constructors and inductive types with instances equal in the
+    constraints are convertible ([cumul_Construct], [cumul_Ind]: equality
+    is the strongest variance, [cmp_instance_opt_variance]). *)
+Lemma ctor_inst_conv Γ i c u1 u2 :
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+  conv_sq Γ (tConstruct i c u1) (tConstruct i c u2).
+Proof.
+  move=> Hu; constructor; apply: convηp_eta; apply: convη_spec.
+  apply: (cumul_Construct _ _ _ _ _ _ _ [] []); last by constructor.
+  by rw /cumul_Construct_univ /cmp_global_instance_gen; apply: cmp_instance_opt_variance.
+Qed.
+
+Lemma ind_inst_conv Γ i u1 u2 :
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+  conv_sq Γ (tInd i u1) (tInd i u2).
+Proof.
+  move=> Hu; constructor; apply: convηp_eta; apply: convη_spec.
+  apply: (cumul_Ind _ _ _ _ _ _ [] []); last by constructor.
+  by rw /cumul_Ind_univ /cmp_global_instance_gen; apply: cmp_instance_opt_variance.
+Qed.
+
 Lemma ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
   Forall2 (P_val Conv k) vs1 vs2 -> #|Ξ| = k ->
   ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
@@ -1692,17 +1734,17 @@ Proof.
   have Hl := Forall2_length HP.
   have [E1 [E2 [E3 Hpars]]] := inv_ctor _ _ HR _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR12 Hi1 Hi2 Hp1 Hp2
     ltac:(by rw Ha1 Hl1) ltac:(by rw Ha2 Hl2) ltac:(by rw -Hl1 -Hl2).
-  subst i2 c2 u2.
+  subst i2 c2.
   have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
   rw !mkApps_app in Hs1 Hs2 HR12 *.
   have Ho1' : is_open_term Ξ (mkApps (tConstruct i1 c1 u1) pars1).
     by apply: (open_zip_inner _ _ (map F_app ts1)); rw zip_apps.
-  have Ho2' : is_open_term Ξ (mkApps (tConstruct i1 c1 u1) pars2).
+  have Ho2' : is_open_term Ξ (mkApps (tConstruct i1 c1 u2) pars2).
     by apply: (open_zip_inner _ _ (map F_app ts2)); rw zip_apps.
-  have Hrg : spine_conv Ξ (mkApps (tConstruct i1 c1 u1) pars1) (mkApps (tConstruct i1 c1 u1) pars2).
+  have Hrg : spine_conv Ξ (mkApps (tConstruct i1 c1 u1) pars1) (mkApps (tConstruct i1 c1 u2) pars2).
     by apply: spine_conv_mkApps => //; constructor.
   apply: (proj1 (args_sound Ξ k vs1 vs2 ts1 ts2 _ _ [] [] _ _ _ _ _ _ Hrg _ _ _)) => //.
-  - exact: mkApps_conv (conv_refl _ _) Hpars.
+  - exact: mkApps_conv (ctor_inst_conv _ _ _ _ _ E3) Hpars.
   - by rw !app_nil_r !zip_apps.
 Qed.
 
@@ -2291,6 +2333,29 @@ Proof.
   by rw !app_nil_r -!zip_apps -!zip_app.
 Qed.
 
+(** [ca_ind_inst]: as [const_inst_sound] ([ind_inst_conv], [sc_ind]). *)
+Lemma ind_inst_sound pb k ind u1 args1 stk1 u2 args2 stk2 :
+  cmp_universe_instance (compare_universe Σ Conv) (Instance.of_level_instance u1) (Instance.of_level_instance u2) ->
+  Forall2 (P_val Conv k) args1 args2 -> conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
+  sound_atom pb k (Aind ind) (Zapp (Vuinst u1 :: args1) :: stk1) (Aind ind) (Zapp (Vuinst u2 :: args2) :: stk2).
+Proof.
+  move=> Hu HP Hcs IH Ξ h1 h2 st1 st2 HΞ Hh1 Hh2 /= /andP [Hoa1 Hos1] /andP [Hoa2 Hos2] HR12.
+  inversion Hh1 as [? ? ? ? _ Hst| |? ? ? ? ts1 st1' Hts1 Hst1]; subst;
+    first by case: (stack_den_uinst _ _ _ _ _ Hst).
+  inversion Hh2 as [? ? ? ? _ Hst| |? ? ? ? ts2 st2' Hts2 Hst2]; subst;
+    first by case: (stack_den_uinst _ _ _ _ _ Hst).
+  have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
+  set c1 := tInd ind (Instance.of_level_instance u1) in HR12 *.
+  set c2 := tInd ind (Instance.of_level_instance u2) in HR12 *.
+  have Hsc : spine_conv Ξ c1 c2 by constructor.
+  have Hc : conv_sq Ξ c1 c2 by exact: ind_inst_conv.
+  have [Happ Hrt] := args_sound Ξ _ args1 args2 ts1 ts2 c1 c2 st1' st2' HP erefl Hts1 Hts2
+    Hoa1 Hoa2 Hsc Hc Hl HR12.
+  apply: conv_pb_sq; rw !zip_app !zip_apps.
+  apply: (IH Ξ (mkApps c1 ts1) (mkApps c2 ts2) st1' st2' [] []) => //.
+  by rw !app_nil_r -!zip_apps -!zip_app.
+Qed.
+
 (** ** Projections *)
 
 (** Two projections of the same index ([cs_proj]): [inv_frame] gives the
@@ -2460,6 +2525,9 @@ Qed.
 
 Definition set_pctx (p : predicate term) (pctx : context) : predicate term :=
   {| pparams := pparams p; puinst := puinst p; pcontext := pctx; preturn := preturn p |}.
+
+Definition set_puinst (p : predicate term) (u : Instance.t) : predicate term :=
+  {| pparams := pparams p; puinst := u; pcontext := pcontext p; preturn := preturn p |}.
 
 Definition set_bctx (br : branch term) (bctx : context) : branch term :=
   {| bcontext := bctx; bbody := bbody br |}.
@@ -2642,10 +2710,11 @@ Proof.
     have [x' [Ex' [[Hup] _]]] := Forall2_nth_error_Some n z HRbrs Ey.
     rw Ex' in Hx; case: Hx => <-.
     by constructor; exact: eq_context_upto_names_sym. }
-  set p2'' := set_pctx p2' (pcontext p1').
+  set p2'' := set_pctx (set_puinst p2' (puinst p1')) (pcontext p1').
   set brs2'' := map2 set_bctx brs2' (map bcontext brs1').
   have HoM : is_open_term Ξ (tCase ci1 p2'' c2 brs2'').
-    exact: open_case_upto _ _ _ _ _ _ _ Ho2 (eq_context_upto_names_sym _ _ Hpctx) Hbctx.
+    exact: open_case_upto _ _ (set_puinst p2' (puinst p1')) _ _ _ _ Ho2
+      (eq_context_upto_names_sym _ _ Hpctx) Hbctx.
   have [Hparams] := Forall2_conv_All2 _ _ _ Hpars.
   have [Hbrs_all] : ∥ All2 (fun br br' => bcontext br' = bcontext br ×
       Σ ;;; Ξ ,,, inst_case_branch_context p1' br |- bbody br =ηp bbody br') brs1' brs2'' ∥.
@@ -2679,7 +2748,7 @@ Proof.
   { by constructor; apply: convηp_eta; apply: convη_rel; constructor. }
   - constructor; apply: convηp_eta; apply: convη_spec; apply: cumul_Case.
     + split; first by apply: All2_refl => x; apply: cumul_Refl.
-      split; first by reflexivity.
+      split; first exact: Eu.
       split; first exact: Hpctx.
       exact: cumul_Refl.
     + exact: cumul_Refl.
@@ -3528,6 +3597,8 @@ Proof.
   - by move=> pb k s1 s2 stk1 stk2 Hs; exact: sort_sound.
   - move=> pb k kn u1 args1 stk1 u2 args2 stk2 _ Hu Hcs IHs _ IHa.
     exact: const_inst_sound.
+  - move=> pb k ind u1 args1 stk1 u2 args2 stk2 _ Hu Hcs IHs _ IHa.
+    exact: ind_inst_sound.
   - by move=> k; exact: stack_nil_sound.
   - by move=> k args1 stk1 args2 stk2 _ IHa Hcs IHs; exact: stack_app_sound.
   - move=> k ρ1 defs1 i args1 stk1 ρ2 defs2 args2 stk2 _ IHf _ IHa Hcs IHs.
@@ -3568,6 +3639,17 @@ Definition rel_env (k : nat) : env := List.rev (fresh 0 k).
 
 Lemma length_rel_env k : #|rel_env k| = k.
 Proof. by rw /rel_env List.length_rev length_fresh. Qed.
+
+Lemma cur_inst_rel_env k : cur_inst (rel_env k) = None.
+Proof.
+have Hf : forall j n v, In v (fresh j n) -> exists i, v = fresh_var i.
+  move=> j n; elim: n j => [//|n IH] j v /= [<-|/IH //]; by exists j.
+have : forall v, In v (rel_env k) -> exists i, v = fresh_var i.
+  by move=> v /List.in_rev; rw List.rev_involutive; exact: Hf.
+elim: (rel_env k) => [//|v l IH] H.
+have [i ->] := H v (or_introl erefl).
+case: l IH H => [//|w l] IH H /=; apply: IH => x Hx; apply: H; right; exact: Hx.
+Qed.
 
 Lemma levels_rel_env k : forallb (levels_lt k) (rel_env k).
 Proof.
@@ -3614,14 +3696,20 @@ Qed.
     the free variables of [Γ] give values that the conversion test
     accepts; if [t1] and [t2] are compared as the VM may compare them
     ([R Γ t1 t2]), then [t1 =η t2]. *)
+Lemma wt_in_insts_ok Γ t : wt_in Γ t -> insts_ok Σ t.
+Proof. by move=> [Γ' [_ [T HT]]]; exact: typing_x_insts_ok wfΣ _ _ _ HT. Qed.
+
 Theorem conv_term_sound pb Γ t1 t2 l1 l2 v1 v2 :
   vm_lambda_of_term Σ (ccode Σ) t1 = Some l1 -> vm_lambda_of_term Σ (ccode Σ) t2 = Some l2 ->
   eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
   R Γ t1 t2 -> conv_val Σ pb #|Γ| v1 v2 ->
   ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-by move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) E1 /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) E2;
-  apply: conv_term_sound_otr.
+move=> E1 E2 He1 He2 HR12; have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
+move: E1 E2 He1 He2 HR12.
+move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ _ Hw1)) E1.
+move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ _ Hw2)) E2.
+exact: conv_term_sound_otr.
 Qed.
 
 (** The same for the unoptimised translation ([lambda_of_term]). *)
@@ -3631,7 +3719,11 @@ Corollary conv_term_sound_lot pb Γ t1 t2 l1 l2 v1 v2 :
   R Γ t1 t2 -> conv_val Σ pb #|Γ| v1 v2 ->
   ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-by move=> /(lot_otr _ _ Halias (fun _ _ _ H => H)) E1 /(lot_otr _ _ Halias (fun _ _ _ H => H)) E2; apply: conv_term_sound_otr.
+move=> E1 E2 He1 He2 HR12; have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
+move: E1 E2 He1 He2 HR12.
+move=> /(lot_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ _ Hw1)) E1.
+move=> /(lot_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ _ Hw2)) E2.
+exact: conv_term_sound_otr.
 Qed.
 
 End Sound.

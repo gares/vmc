@@ -21,19 +21,20 @@
       contexts instantiated with eta-convertible parameters); it needs no
       new eta metatheory, only a substitution lemma for eta-conversion
       under binders and the typing of branches; proved in VmEtaCase.v
-      ([VmEtaCase.case_bodies_meta_of_inv], assuming [VmInv.mono_inds]).
+      ([VmEtaCase.case_bodies_meta_of_inv], assuming [VmInv.noncumul_inds]).
 
     Proved here or in VmEtaCtor.v and VmEtaSpine.v from [eta_inv] and
     MetaRocq's metatheory: [em_fun] (given [clos_prod]),
-    [em_ctor] ([VmEtaCtor.em_ctor_of_inv]), [em_frame_app]
+    [em_ctor] ([VmEtaCtor.em_ctor_full_of_inv]), [em_frame_app]
     ([VmEtaSpine.em_frame_app_of_inv], through [VmEtaSpine.spine_types]:
     spine-convertible terms have eta-convertible types), and the head part
     of [em_frame_case] ([VmEtaSpine.em_frame_case_head]: same inductive
-    type, eta-convertible parameters, binder contexts equal up to names).
-    [em_frame_proj] ([VmEtaSpine.em_frame_proj_of_inv]: same record type,
-    hence the same projection for the same index) needs, as the
-    projections of [spine_types], monomorphic inductive types
-    ([VmInv.mono_inds]).
+    type, eta-convertible parameters, binder contexts equal up to names;
+    [VmEtaSpine.em_frame_case_inst]: universe instances equal in the
+    constraints). [em_frame_proj] ([VmEtaSpine.em_frame_proj_of_inv]: same
+    record type, hence the same projection for the same index). The
+    universe instances of constructors, matches and projections need
+    non-cumulative inductive types ([VmInv.noncumul_inds]).
     The result is [eta_meta_of_inv]. *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -92,9 +93,9 @@ Theorem clos_prod_of_wf : clos_prod.
 Proof. move=> Γ t T; exact: (clos_term_type_prod Σ wfΣ HPT Γ t T). Qed.
 
 Context (Hinv : eta_inv_p Σ).
-(** monomorphic inductive types, for [em_frame_proj] and the spines with
-    projections ([VmEtaSpine.spine_types]) *)
-Context (Hmono : mono_inds Σ).
+(** non-cumulative inductive types, for the universe instances
+    ([VmEtaSpine.ind_types_inst]) *)
+Context (Hnc : noncumul_inds Σ).
 
 (** ** [em_fun] *)
 
@@ -141,6 +142,7 @@ Qed.
 Lemma em_frame_case_of_inv (Hcase : case_bodies_meta) Γ c1 c2 ci1 p1 brs1 ci2 p2 brs2 o1 o2 :
   R_vm Σ Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (F_case ci2 p2 brs2 :: o2)) -> #|o1| = #|o2| ->
   spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 ->
+  cmp_universe_instance (compare_universe Σ Conv) (puinst p1) (puinst p2) /\
   Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
   ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
   (is_assumption_context (pcontext p1) ->
@@ -153,7 +155,8 @@ Lemma em_frame_case_of_inv (Hcase : case_bodies_meta) Γ c1 c2 ci1 p1 brs1 ci2 p
 Proof.
   move=> HR Ho Hs Hc.
   have [_ [_ [Hpars Hpctx]]] :=
-    em_frame_case_head Σ wfΣ HPT Hinv Hmono _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+    em_frame_case_head Σ wfΣ HPT Hinv Hnc _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+  split; first exact: (em_frame_case_inst Σ wfΣ HPT Hinv Hnc _ _ _ _ _ _ _ _ _ _ _ HR Hs).
   split => //; split => //.
   by move=> Ha Hb; exact: Hcase _ _ _ _ _ _ _ _ _ _ _ HR Ho Hs Hc Ha Hb.
 Qed.
@@ -230,10 +233,10 @@ Theorem eta_meta_of_inv : clos_prod -> case_bodies_meta -> eta_meta Σ.
 Proof.
   move=> Hclos Hcase; split.
   - exact: em_fun_of_inv.
-  - exact: (em_ctor_of_inv Σ wfΣ HPT Hinv).
-  - exact: (em_frame_app_of_inv Σ wfΣ HPT Hinv Hmono).
+  - exact: (em_ctor_full_of_inv Σ wfΣ HPT Hinv Hnc).
+  - exact: (em_frame_app_of_inv Σ wfΣ HPT Hinv Hnc).
   - exact: em_frame_case_of_inv.
-  - exact: (em_frame_proj_of_inv Σ wfΣ HPT Hinv Hmono).
+  - exact: (em_frame_proj_of_inv Σ wfΣ HPT Hinv Hnc).
   - exact: em_prod_arity_of_inv.
   - exact: em_int_head_of_inv.
 Qed.

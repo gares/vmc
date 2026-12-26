@@ -9,7 +9,9 @@
     - [remove_let_otr]: [remove_let] (its soundness does not depend on the
       occurrence check [occur_once]);
     - [vm_lambda_otr]: the code [vm_lambda_of_term] gives to the VM is code
-      for the term.
+      for the term, when its instances have the size of their universe
+      context ([insts_ok], which the delta reduction of aliases needs); a
+      typed term has them ([typing_insts_ok]).
 
     The substitutions of the passes ([sub]) are related to the
     substitutions of the sigma calculus of MetaRocq by [compat s σ]: the
@@ -28,7 +30,7 @@ From VMC.Util Require Import Pcuic.
 Import ListNotations.
 Local Open Scope sigma_scope.
 From VMC.Spec Require Import ConvEta.
-From VMC.Spec Require Import PrimOps PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+From VMC.Spec Require Import PrimOps PrimRed RewRules RewTyping RewTypingInd RewPrim RewMeta RewMetaProved.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -698,7 +700,8 @@ Lemma lambda_of_cofixdefs_otr mfix defs :
   (forall d, In d mfix ->
      (forall l, lambda_of_term Σ (dtype d) = Some l -> otr Σ (dtype d) l) /\
      (forall u l, size u <= size (dbody d) + (prod_arity (dtype d) + prod_arity (dtype d)) ->
-        lambda_of_term Σ u = Some l -> otr Σ u l)) ->
+        insts_ok Σ u -> lambda_of_term Σ u = Some l -> otr Σ u l) /\
+     insts_ok Σ (dbody d)) ->
   lambda_of_cofixdefs Σ CT mfix = Some defs -> otr_cofix_defs Σ mfix defs.
 Proof.
 elim: mfix defs => [|d mfix IH] defs H /=; first by case=> <-; constructor.
@@ -706,85 +709,100 @@ case Et: (Translate.lambda_of_term Σ CT (dtype d)) => [lt|] //.
 case Eb: (lambda_of_cofix_body Σ CT (dbody d) (dtype d)) => [lb|] //.
 case Ed: (lambda_of_cofixdefs Σ CT mfix) => [lds|] //.
 case: ifP => // /andP [/Nat.leb_le Hle Hok] [<-].
-have [Ht Hb] := H d (or_introl erefl).
-have [u [ns [x [Eu [El [Hn [Hr Hs]]]]]]] := cofix_body_view _ _ _ _ _ Eb Hle.
+have [Ht [Hb Hi]] := H d (or_introl erefl).
+have [u [ns [x [Eu [El [Hn [Hr [Hs Hiu]]]]]]]] := cofix_body_view _ _ _ _ _ Eb Hle.
 constructor; last by apply: IH Ed => d' Hd'; apply: H; right.
 split; first exact: Ht.
 split => //; exists ns, x; split => //; split => //.
-by rw Hn; apply: o_red Hr _; apply: Hb Hs Eu.
+by rw Hn; apply: o_red Hr _; apply: Hb Hs (Hiu Hi) Eu.
 Qed.
 
 (** By induction on the size of the term. *)
 
-Lemma lot_otr_size n : forall t l, size t < n -> lambda_of_term Σ t = Some l -> otr Σ t l.
+Lemma lot_otr_size n : forall t l, size t < n -> insts_ok Σ t ->
+  lambda_of_term Σ t = Some l -> otr Σ t l.
 Proof.
 elim: n => [|n IH] t l Hs; first lia.
-have IHs : forall u, size u < size t -> forall l, lambda_of_term Σ u = Some l -> otr Σ u l.
-  by move=> u Hu l'; apply: IH; lia.
-have IHargs : forall args las, list_size size args < size t ->
+have IHs : forall u, size u < size t -> insts_ok Σ u ->
+    forall l, lambda_of_term Σ u = Some l -> otr Σ u l.
+  by move=> u Hu Hi l'; apply: IH => //; lia.
+have IHargs : forall args las, list_size size args < size t -> forallb (insts_ok Σ) args ->
     Forall2 (fun a l => lambda_of_term Σ a = Some l) args las -> Forall2 (otr Σ) args las.
-  move=> args las Ha; apply: Forall2_In_impl => a la Hin; apply: IHs.
-  by have := In_list_size size _ _ Hin; lia.
-move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
-- by move=> n0 _ _; apply: o_rel.
-- move=> na A t1 ids b E IHs _; apply: otr_lam_cons; apply: IHs E; rw /=; lia.
-- move=> na A t1 b E _ IHs _; apply: otr_lam_one; apply: IHs E; rw /=; lia.
-- move=> h args lf las _ _ _ Hne Eh Eargs IHs IHargs; apply: o_app => //.
-  + apply: IHs Eh; rw size_mkApps.
+  move=> args las Ha Hi; apply: Forall2_In_impl => a la Hin; apply: IHs.
+    by have := In_list_size size _ _ Hin; lia.
+  by move/forallb_forall: Hi; apply.
+move=> Hi /lot_specP Hsp; case: t l / Hsp Hi IHs IHargs {Hs IH}.
+- by move=> n0 _ _ _; apply: o_rel.
+- move=> na A t1 ids b E /= /andP [_ Hi] IHs _; apply: otr_lam_cons.
+  by apply: (IHs _ _ Hi _ E); rw /=; lia.
+- move=> na A t1 b E _ /= /andP [_ Hi] IHs _; apply: otr_lam_one.
+  by apply: (IHs _ _ Hi _ E); rw /=; lia.
+- move=> h args lf las _ _ _ Hne Eh Eargs; rw insts_ok_mkApps => /andP [Hih Hia] IHs IHargs.
+  apply: o_app => //.
+  + apply: (IHs _ _ Hih _ Eh); rw size_mkApps.
     by case: (args) Hne => [|a args'] // _ /=; have := size_pos a; lia.
-  + by apply: IHargs Eargs; rw size_mkApps; have := size_pos h; lia.
-- move=> ind c u pars mib oib cdecl tag Hi Hle Hpos _ _.
+  + by apply: (IHargs _ _ _ Hia Eargs); rw size_mkApps; have := size_pos h; lia.
+- move=> ind c u pars mib oib cdecl tag Hi Hle Hpos _ _ _.
   apply: o_lam; rw repeat_length //; last exact: otr_expand Hi Hle.
   by apply: ll_ctor Hi _; lia.
-- move=> ind c u pars args mib oib cdecl tag las Hi Hp Ha Eargs _ IHargs.
+- move=> ind c u pars args mib oib cdecl tag las Hi Hp Ha Eargs.
+  rw insts_ok_mkApps forallb_app => /andP [_ /andP [_ Hia]] _ IHargs.
   rw mkApps_app; apply: o_app.
   + by case: (args) Ha => //= ; lia.
   + apply: o_lam; rw repeat_length; first lia.
       by apply: ll_ctor Hi _; lia.
     have := otr_expand Σ ind c u pars mib oib cdecl tag Hi ltac:(lia).
     by rw Hp Nat.sub_diag.
-  + by apply: IHargs Eargs; rw size_mkApps list_size_app /=; lia.
-- by move=> ind c u pars mib oib cdecl tag Hi Hp Ha _ _; apply: o_int Hi Hp Ha.
-- move=> ind c u pars args mib oib cdecl tag las Hi Hp Ha Hpos Eargs _ IHargs.
+  + by apply: (IHargs _ _ _ Hia Eargs); rw size_mkApps list_size_app /=; lia.
+- by move=> ind c u pars mib oib cdecl tag Hi Hp Ha _ _ _; apply: o_int Hi Hp Ha.
+- move=> ind c u pars args mib oib cdecl tag las Hi Hp Ha Hpos Eargs.
+  rw insts_ok_mkApps forallb_app => /andP [_ /andP [_ Hia]] _ IHargs.
   apply: o_block Hi Hp Ha Hpos _.
-  by apply: IHargs Eargs; rw size_mkApps list_size_app /=; lia.
-- move=> ci p c brs pt lc mib oib cs bs Ec Ei Hnpar Ep Ebr IHs _.
+  by apply: (IHargs _ _ _ Hia Eargs); rw size_mkApps list_size_app /=; lia.
+- move=> ci p c brs pt lc mib oib cs bs Ec Ei Hnpar Ep Ebr /= /andP [/andP [Hir Hic] Hib] IHs _.
   move: Ep; rw /lambda_of_pred; case: ifP => // Hass.
   case Elt: (lambda_of_term Σ (preturn p)) => [lt|] // [<-].
-  have Hlt : otr Σ (preturn p) lt by apply: IHs Elt; rw /= /predicate_size; lia.
+  have Hlt : otr Σ (preturn p) lt by apply: (IHs _ _ Hir _ Elt); rw /= /predicate_size; lia.
   have [lbs Elbs] := branches_Some _ _ _ _ _ Ebr.
   rw Elbs in Ebr.
   apply: (o_case _ _ _ _ _ _ mib oib lt _ lbs) => //.
-  + by apply: IHs Ec; rw /=; lia.
+  + by apply: (IHs _ _ Hic _ Ec); rw /=; lia.
   + by rw List.length_rev length_map.
   + apply: Forall2_In_impl (Forall2_map_Some _ _ _ Elbs) => br lb Hin E.
-    apply: IHs E; have := In_list_size (branch_size size) _ _ Hin.
+    have Hb : insts_ok Σ (bbody br) by move/forallb_forall: Hib; apply.
+    apply: (IHs _ _ Hb _ E); have := In_list_size (branch_size size) _ _ Hin.
     have : size (bbody br) <= branch_size size br by rw /branch_size; lia.
     by rw /=; lia.
-- by move=> s _ _; apply: o_sort.
-- by move=> ind _ _; apply: (@o_ind _ _ _ []).
-- move=> na A B ld lc EA EB IHs _; apply: o_prod => //.
-  + by apply: IHs EA; rw /=; lia.
+- by move=> s _ _ _; apply: o_sort.
+- by move=> ind lu _ _ _; apply: o_ind.
+- move=> na A B ld lc EA EB /= /andP [HiA HiB] IHs _; apply: o_prod => //.
+  + by apply: (IHs _ _ HiA _ EA); rw /=; lia.
   + exact: ll_zero.
-  + by rw /= lift0_p; apply: IHs EB; rw /=; lia.
-- move=> na d A b ld lb Ed Eb IHs _; apply: otr_letin.
-  + by apply: IHs Ed; rw /=; lia.
-  + by apply: IHs Eb; rw /=; lia.
-- move=> mfix i defs Ed IHs _; apply: o_fix; apply: lambda_of_fixdefs_otr Ed => d Hd.
+  + by rw /= lift0_p; apply: (IHs _ _ HiB _ EB); rw /=; lia.
+- move=> na d A b ld lb Ed Eb /= /andP [/andP [Hid _] Hib] IHs _; apply: otr_letin.
+  + by apply: (IHs _ _ Hid _ Ed); rw /=; lia.
+  + by apply: (IHs _ _ Hib _ Eb); rw /=; lia.
+- move=> mfix i defs Ed /= Hif IHs _; apply: o_fix; apply: lambda_of_fixdefs_otr Ed => d Hd.
+  have /andP [Hit Hib] : insts_ok Σ (dtype d) && insts_ok Σ (dbody d).
+    by move/forallb_forall: Hif; apply.
   have := In_list_size (def_size size) _ _ Hd.
   have : size (dtype d) + size (dbody d) <= def_size size d by [].
-  by move=> ? ?; split => l' E; apply: IHs E; rw /= /mfixpoint_size; lia.
-- move=> p c lc Ec IHs _; apply: o_proj.
-  by apply: IHs Ec; rw /=; lia.
-- move=> mfix i defs Ed IHs _; apply: o_cofix; apply: lambda_of_cofixdefs_otr Ed => d Hd.
+  move=> ? ?; split => l' E; [apply: (IHs _ _ Hit _ E) | apply: (IHs _ _ Hib _ E)];
+    rw /= /mfixpoint_size; lia.
+- move=> p c lc Ec /= Hic IHs _; apply: o_proj.
+  by apply: (IHs _ _ Hic _ Ec); rw /=; lia.
+- move=> mfix i defs Ed /= Hif IHs _; apply: o_cofix; apply: lambda_of_cofixdefs_otr Ed => d Hd.
+  have /andP [Hit Hib] : insts_ok Σ (dtype d) && insts_ok Σ (dbody d).
+    by move/forallb_forall: Hif; apply.
   have := In_list_size (def_size size) _ _ Hd.
   have : size (dtype d) + size (dbody d) <= def_size size d by [].
   have := prod_arity_size (dtype d).
-  by move=> ? ? ?; split => [l' E|u l' Hu E]; apply: IHs E; rw /= /mfixpoint_size; lia.
-- by move=> i _ _; apply: o_uint.
-- move=> kn op args las Hop Eargs _ IHargs.
+  move=> ? ? ?; split; first by move=> l' E; apply: (IHs _ _ Hit _ E); rw /= /mfixpoint_size; lia.
+  by split => // u l' Hu Hiu E; apply: (IHs _ _ Hiu _ E); rw /= /mfixpoint_size; lia.
+- by move=> i _ _ _; apply: o_uint.
+- move=> kn op args las Hop Eargs; rw insts_ok_mkApps => /andP [_ Hia] _ IHargs.
   have Hargs : Forall2 (otr Σ) args las.
-    by apply: IHargs Eargs; rw size_mkApps /=; lia.
+    by apply: (IHargs _ _ _ Hia Eargs); rw size_mkApps /=; lia.
   have Hl := Forall2_length Hargs.
   rw /lambda_of_prim.
   case: (Nat.compare_spec #|las| (prim_arity op)) => Hc.
@@ -797,7 +815,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
       - by apply: (ll_prim Σ _ kn op [] Hop); rw /prim_arity /=; lia.
       - have H := o_prim Σ kn op _ _ Hop (length_rels (prim_arity op)) (Forall2_otr_rels Σ (prim_arity op)).
         exact: H. }
-    clear Eargs IHargs. case: las Hl Hargs Hc => [|la las'] Hl Hargs Hc.
+    clear Eargs IHargs Hia. case: las Hl Hargs Hc => [|la las'] Hl Hargs Hc.
     * by case: args Hl Hargs => // _ _; exact: He.
     * case: args Hl Hargs => // a args' _ Hargs.
       have -> : mkLapp (expand_prim kn op (prim_arity op)) (la :: las') =
@@ -815,9 +833,10 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     * apply: o_prim Hop _ (Forall2_firstn _ _ _ _ Hargs).
       by rw length_firstn; lia.
     * exact: Forall2_skipn Hargs.
-- move=> kn lu args kn' mask las _ En Ea Eargs IHs IHargs.
-  have [Hs Hm] := get_alias_sred _ _ _ _ (Instance.of_level_instance lu) Ea
-    ltac:(by rw /Instance.of_level_instance length_map).
+- move=> kn lu args kn' mask las _ Ea Eargs; rw insts_ok_mkApps => /andP [/= En Hia] IHs IHargs.
+  have En' : const_inst_size Σ kn = Some #|Instance.of_level_instance lu|.
+    by move: En; case: const_inst_size => // sz /Nat.eqb_spec ->.
+  have [Hs Hm] := get_alias_sred _ _ _ _ (Instance.of_level_instance lu) Ea En'.
   have Hc : otr Σ (tConst kn (Instance.of_level_instance lu)) (Lconst kn' lu)
     by apply: o_red Hs (o_const _ _ lu).
   case: Hm => [Em|[lb Ec]].
@@ -825,7 +844,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     case: las Eargs => [|la las] Eargs.
     * by inversion Eargs; subst; exact: Hc.
     * apply: o_app => //; first by inversion Eargs.
-      by apply: IHargs Eargs; rw size_mkApps /=; lia.
+      by apply: (IHargs _ _ _ Hia Eargs); rw size_mkApps /=; lia.
   + have HF : Forall2 (fun a b => a = Some b) (mask_args mask (map (lambda_of_term Σ) args)) las.
       by move: Eargs; rw -{1}(map_id (mask_args _ _)) => /opt_list_map_Forall2.
     have Hlen : #|args| = #|las|.
@@ -837,25 +856,88 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
       have [x [Hx Ex]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hl HF.
       move: Hx; rw /mask_args nth_error_mapi nth_error_map Ha /= => -[Hx]; rw -Hx in Ex.
       case: (mask_keep mask i) Ex => Ex; [left|by right; split => //; case: Ex].
-      apply: IHs Ex; rw size_mkApps /=.
+      have Hia' : insts_ok Σ a by move/forallb_forall: Hia; apply; exact: nth_error_In Ha.
+      apply: (IHs _ _ Hia' _ Ex); rw size_mkApps /=.
       have := In_list_size size _ _ (nth_error_In _ _ Ha); lia.
 Qed.
 
-Lemma lot_otr t l : lambda_of_term Σ t = Some l -> otr Σ t l.
+Lemma lot_otr t l : insts_ok Σ t -> lambda_of_term Σ t = Some l -> otr Σ t l.
 Proof. exact: lot_otr_size (Nat.lt_succ_diag_r (size t)). Qed.
 
 (** ** The code the VM runs *)
 
-Theorem vm_lambda_otr t l : vm_lambda_of_term Σ CT t = Some l -> otr Σ t l.
+Theorem vm_lambda_otr t l : insts_ok Σ t -> vm_lambda_of_term Σ CT t = Some l -> otr Σ t l.
 Proof.
-rw /vm_lambda_of_term; case E: (Translate.lambda_of_term Σ CT t) => [l0|] //= [<-].
-have H := lval_pass_otr Σ _ _ (lot_otr t l0 E).
+move=> Hi; rw /vm_lambda_of_term; case E: (Translate.lambda_of_term Σ CT t) => [l0|] //= [<-].
+have H := lval_pass_otr Σ _ _ (lot_otr t l0 Hi E).
 have := simplify_otr Σ (vm_fuel (lval_pass l0)) _ _ _ _ (compat_id Σ) H.
 rw subst_ids => /(remove_let_otr Σ _ _ _ _ (compat_id Σ)).
 by rw subst_ids.
 Qed.
 
 End Lot.
+
+(** ** The instances of a typed term ([insts_ok])
+
+    Typing gives the size of the instance of every constant
+    ([consistent_instance_ext]), in any system of [typing_gen]. *)
+
+Section InstsTyping.
+Context {cf : checker_flags} (cmp : global_env_ext -> context -> term -> term -> Type)
+  (Σ : global_env_ext) (wfΣ : wf Σ).
+
+Lemma typing_gen_insts_ok Γ t T : Σ ;;; Γ |-[cmp] t : T -> insts_ok Σ t.
+Proof.
+move=> ht.
+refine (snd (typing_gen_ind_fixed cmp Σ (fun _ t _ => insts_ok Σ t)
+  (fun _ j => lift_wfb_term (insts_ok Σ) j) (fun _ => True)
+  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Γ t T ht)).
+- move=> Γ' j [Htm [s [[_ Hty] _]]].
+  rw /lift_wfb_term Hty andbT.
+  by case: (j_term j) Htm => //= tm [_ ->].
+- by [].
+- by [].
+- by [].
+- by move=> Γ' _ na A B s1 s2 _ _; rw /lift_wfb_term /= => -> _ ->.
+- by move=> Γ' _ na A b bty _ _; rw /lift_wfb_term /= => -> _ ->.
+- by move=> Γ' _ na b B b' B' _ _; rw /lift_wfb_term /= => /andP [-> ->] _ ->.
+- by move=> Γ' _ t0 na A B u s _ _ _ _ ht0 _ hu /=; rw ht0 hu.
+- move=> Γ' _ cst u decl _ Hd Hc /=.
+  have := declared_constant_to_gen (wfΣ := wfΣ) Hd.
+  rw /declared_constant_gen /const_inst_size => ->.
+  by rw (consistent_instance_length Hc) Nat.eqb_refl.
+- by [].
+- by [].
+- move=> Γ' _ ci p c brs indices ps mdecl idecl isdecl _ _ _ predctx _ _ _ _ hret _ _ _ _ _ hc _
+    ptm _ hbrs /=.
+  rw hret hc /=.
+  by elim: hbrs => //= i cdecl br cdecls brs' [_ [_ [[_ hb] _]]] _ ->; rw hb.
+- by move=> Γ' _ p c u mdecl idecl cdecl pdecl isdecl args _ _ hc _.
+- move=> Γ' _ mfix n decl types _ _ _ _ a0 _ b _ /=.
+  elim: (All_mix a0 b) => //= d l [ht' hb] _ ->.
+  by move: ht' hb; rw /on_def_type /on_def_body /lift_wfb_term /= => -> /andP [-> _].
+- move=> Γ' _ mfix n decl types _ _ _ _ a0 _ b _ /=.
+  elim: (All_mix a0 b) => //= d l [ht' hb] _ ->.
+  by move: ht' hb; rw /on_def_type /on_def_body /lift_wfb_term /= => -> /andP [-> _].
+- by [].
+- by [].
+Qed.
+
+End InstsTyping.
+
+Lemma typing_insts_ok {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) Γ t T :
+  Σ ;;; Γ |- t : T -> insts_ok Σ t.
+Proof. by move=> /(@typing_typing_gen _ _ wfΣ); exact: typing_gen_insts_ok. Qed.
+
+Lemma typing_x_insts_ok `{R : rew_rules} {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ)
+    Γ t T :
+  Σ ;;; Γ |-x t : T -> insts_ok Σ t.
+Proof. exact: typing_gen_insts_ok. Qed.
+
+(** The main theorems type the instance [subst σ 0 t] of the term. *)
+Lemma typing_subst_insts_ok {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) Γ σ t T :
+  Σ ;;; Γ |- subst σ 0 t : T -> insts_ok Σ t.
+Proof. by move=> /(typing_insts_ok _ wfΣ) /insts_ok_subst_inv. Qed.
 
 (** ** Soundness of evaluation of the translation (Denote.v) *)
 
@@ -875,8 +957,9 @@ Theorem eval_sound ρ l v t σ T :
   Σ ;;; Γ |- subst σ 0 t : T ->
   exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
-by move=> He /(lot_otr _ _ Halias (fun _ _ _ H => H)) Hl Hρ HT;
-  apply: (eval_sound_otr Σ wfΣ Γ Hcc Hmk HPT) He Hl Hρ (typing_typing_x _ _ _ _ HT).
+move=> He El Hρ HT.
+have Hl := lot_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ HT) El.
+by apply: (eval_sound_otr Σ wfΣ Γ Hcc Hmk HPT) He Hl Hρ (typing_typing_x _ _ _ _ HT).
 Qed.
 
 End Sound.

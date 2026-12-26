@@ -669,7 +669,7 @@ Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (HPT : prim_ta
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Context (Hcc : ccode_sound Σ) (Hmk : masks_ok Σ)
   (Hccons : consts_bodies (ccode Σ)).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
 Local Abbreviation eval_args_ok := (eval_args_ok (ccode Σ)).
 Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
@@ -1987,7 +1987,7 @@ Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Context (Hcc : ccode_sound Σ)
   (Hccons : consts_bodies (ccode Σ))
   (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Local Abbreviation wrong := (wrong (ccode Σ)).
 Local Abbreviation wrong_apply := (wrong_apply (ccode Σ)).
 Local Abbreviation fixok := (fixok (ccode Σ)).
@@ -2052,7 +2052,8 @@ Theorem vm_not_wrong_x Γ t T lam :
   vm_lambda_of_term Σ (ccode Σ) t = Some lam -> Σ ;;; Γ |-x t : T -> consts_ok (ccode Σ) lam ->
   ~ wrong noslot (rel_env #|Γ|) lam.
 Proof.
-move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) El HT Hk.
+move=> El0 HT Hk.
+have El := vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_x_insts_ok _ wfΣ _ _ _ HT) El0.
 have Hc : closedn #|Γ| t.
   rw -is_open_term_closedn.
   exact: (typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ HT).
@@ -2083,7 +2084,8 @@ Theorem vm_not_wrong_nil Γ t T lam :
   vm_lambda_of_term Σ (ccode Σ) t = Some lam -> Σ ;;; Γ |- t : T -> closedL 0 lam ->
   consts_ok (ccode Σ) lam -> ~ wrong noslot [] lam.
 Proof.
-move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) El HT0 Hc Hk.
+move=> El0 HT0 Hc Hk.
+have El := vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_insts_ok _ wfΣ _ _ _ HT0) El0.
 pose proof (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ HT0) as HT.
 apply: (not_wrong_typed Γ [] lam t [] T El (Forall2_nil _)) => //.
 rw subst_empty; exact: HT.

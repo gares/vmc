@@ -3,7 +3,9 @@
 # ($VMBUILD/prefix-stock if built, else the switch's) and on the builds of
 # scripts/vmbuild.sh, and compares them
 # (tools/vmbuild/vmtest.py); then the PUSHACCMANY reproducer
-# tools/difftest/upstream/pushaccmany.v and the files of tools/vmbuild/tests/
+# tools/difftest/upstream/pushaccmany.v, the cumulative-inductive reproducer
+# tools/difftest/upstream/cumulind.v (with its control cumulind_eq.v) and the
+# files of tools/vmbuild/tests/
 # on each.
 #
 # Usage: scripts/vmtest.sh [vm|all] [VARIANT...]   (default: vm hybrid)
@@ -35,6 +37,19 @@ for r in "${rocqs[@]}"; do
   if (cd "$d" && "${cmd[@]}" c -q pushaccmany.v > out.log 2>&1); then verdict="accepted"; else verdict="rejected"; fi
   echo "$name: $verdict; vm_compute results: $({ grep -E '^ +=' "$d/out.log" || true; } | tr -s ' ' | paste -sd ';' -)"
   { grep -E -A1 '^File' "$d/out.log" || true; } | head -4 | sed 's/^/    /'
+done
+echo "== tools/difftest/upstream/cumulind.v (accepted = VM and lazy conversion disagree), cumulind_eq.v (control)"
+for r in "${rocqs[@]}"; do
+  name="${r%%=*}"; prefix="${r#*=}"
+  d="$VMBUILD/test/cumulind-$name"; mkdir -p "$d"
+  if [ "$prefix" = stock ]; then cmd=(rocq); else cmd=(env OCAMLPATH="$prefix/lib" "$prefix/bin/rocq"); fi
+  line="$name:"
+  for base in cumulind cumulind_eq; do
+    cp "$repo/tools/difftest/upstream/$base.v" "$d/"
+    if (cd "$d" && "${cmd[@]}" c -q "$base.v" > "$base.log" 2>&1); then v="accepted"; else v="rejected"; fi
+    line="$line $base $v;"
+  done
+  echo "$line"
 done
 echo "== tools/vmbuild/tests/*.v (pass = exit 0, output compared with stock's)"
 for f in "$repo"/tools/vmbuild/tests/*.v; do

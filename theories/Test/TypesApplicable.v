@@ -143,6 +143,9 @@ Definition fin2 : Model.state := Eval vm_compute in
 Definition R1 : rside := mk_rside lam1 ak (accumulate_pos P1) fw mem1.1 (stop_pos P1) (popstop_pos P1).
 Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_pos P2) (popstop_pos P2).
 
+Lemma univs : univs_bounded Σ.
+Proof. apply: univs_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
 Lemma tab_ok : ctab_of Σ = tab.
 Proof. vm_cast_no_check (@eq_refl _ tab). Qed.
 
@@ -182,7 +185,7 @@ Qed.
 (** The VM ran on both types and returned two products, blocks of tag 0. *)
 Lemma ran1 : vm_ran Σ ge1 D Γ t1 R1 mem1.2 fin1 (Model.st_accu fin1).
 Proof.
-refine (vm_ran_exec_open cs ids ss [] M Σ ge1 P1 Γ t1 lam1 tab vals1 200 fuel M env1 mem1.1 mem1.2 fin1
+refine (vm_ran_exec_open cs ids ss [] M Σ (UB := univs) ge1 P1 Γ t1 lam1 tab vals1 200 fuel M env1 mem1.1 mem1.2 fin1
   eq_refl _ tab_ok _ link1 fv1 load1 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
@@ -192,7 +195,7 @@ Qed.
 
 Lemma ran2 : vm_ran Σ ge2 D Γ t2 R2 mem2.2 fin2 (Model.st_accu fin2).
 Proof.
-refine (vm_ran_exec_open cs ids ss [] M Σ ge2 P2 Γ t2 lam2 tab vals2 200 fuel M env2 mem2.1 mem2.2 fin2
+refine (vm_ran_exec_open cs ids ss [] M Σ (UB := univs) ge2 P2 Γ t2 lam2 tab vals2 200 fuel M env2 mem2.1 mem2.2 fin2
   eq_refl _ tab_ok _ link2 fv2 load2 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
@@ -263,8 +266,8 @@ apply: (masks_ok_ctor Σ nat_ind 0 m o c); last by rw -Ec.
 by split; [rw -E; vm_cast_no_check (@eq_refl _ O_decl) | rw -Eo].
 Qed.
 
-Lemma mono : mono_inds Σ.
-Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+Lemma noncumul : noncumul_inds Σ.
+Proof. apply: noncumul_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
 Lemma ctors : ctors_bounded Σ.
 Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
@@ -331,7 +334,7 @@ Theorem types_sound : wf Σ -> rew_guard prim_rules ->
 Proof.
 move=> wfΣ HRG.
 exact: (vm_conv_sound Σ ge1 ge2 D Cumul Γ t1 t2 s_types s_types
-  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (t1_typed wfΣ) (t2_typed wfΣ)
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs noncumul prims rtbl1 rtbl2 table HRG (t1_typed wfΣ) (t2_typed wfΣ)
   ran1 ran2 converted).
 Qed.
 

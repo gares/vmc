@@ -18,8 +18,13 @@
     as [pars1 ≡ firstn args1' =ηp firstn args2' ≡ pars2] ([chain_params],
     with [ws_conv_η]: a [ws_cumul_pb_x] conversion is an [=ηp] one). The
     right-hand side is typed in [Γ2], which has the let-bodies of [Γ]: its
-    conversion moves to [Γ] ([RewMeta.ws_x_pres_let_bodies]; MetaRocq's
-    version [ws_cumul_pb_pres_let_bodies] is also kept here). *)
+    conversion moves to [Γ] ([RewMeta.ws_x_pres_let_bodies]).
+
+    The universe instances of the two constructors are equal in the
+    constraints ([em_ctor_inst_of_inv]): each is equal to that of the
+    inductive type its type reduces to ([ctor_type_ind], then
+    [VmInv.cumul_Ind_univ_noncumul]), and [eip_heads] relates these two
+    ([ind_inst_rel]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
@@ -48,32 +53,18 @@ Section EmCtor.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (HPT : prim_table_wf Σ) {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 
-(** Conversion only depends on the let-bodies of the context. *)
-Lemma ws_cumul_pb_pres_let_bodies pb Γ Γ' t u :
-  All2_fold (fun _ _ => pres_let_bodies) Γ Γ' -> is_closed_context Γ' ->
-  Σ ;;; Γ ⊢ t ≤[pb] u -> Σ ;;; Γ' ⊢ t ≤[pb] u.
-Proof.
-move=> Hp HΓ'.
-have Hl := All2_fold_length Hp.
-have Ho : forall x, is_open_term Γ x -> is_open_term Γ' x by move=> x; rw Hl.
-elim=> {t u}.
-- by move=> t u _ /Ho ? /Ho ? ?; apply: ws_cumul_pb_compare.
-- move=> t u v _ /Ho ? /Ho ? /Ho ? r _ IH; apply: ws_cumul_pb_red_l IH => //.
-  exact: context_pres_let_bodies_red1 Hp r.
-- move=> t u v _ /Ho ? /Ho ? /Ho ? _ IH r; apply: ws_cumul_pb_red_r IH _ => //.
-  exact: context_pres_let_bodies_red1 Hp r.
-Qed.
-
 Local Abbreviation HE := (prim_env HPT).
 
-(** The type of a fully applied constructor reduces to its inductive type
-    applied to arguments that start with (convertible) parameters. *)
+(** The type of a fully applied constructor reduces to its inductive type,
+    with an instance related to that of the constructor by cumulativity and
+    first arguments convertible to the parameters. *)
 Lemma ctor_type_ind Γ i c u args T mib oib cd :
   Σ ;;; Γ |-x mkApps (tConstruct i c u) args : T ->
   declared_constructor Σ (i, c) mib oib cd ->
   #|args| = ind_npars mib + cstr_arity cd ->
   ∑ u' l', Σ ;;; Γ |- T ⇝x* mkApps (tInd i u') l' ×
-    All2 (ws_cumul_pb_x Conv Σ Γ) (firstn (ind_npars mib) args) (firstn (ind_npars mib) l').
+    All2 (ws_cumul_pb_x Conv Σ Γ) (firstn (ind_npars mib) args) (firstn (ind_npars mib) l') ×
+    ∑ n, cumul_Ind_univ Σ Cumul i n u u'.
 Proof.
 move=> Ht Hd Hlen.
 have [A [HC hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HE Ht.
@@ -99,8 +90,8 @@ have Hca : #|args| = context_assumptions Δ.
 rw -(app_nil_r args) in hsp.
 have [sub /spine_nil_inv] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hca hsp.
 rw subst_mkApps /= => Hc.
-have [u' [l' [Hr _ _]]] := rmb_Ind_l_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hc.
-exists u', l'; split => //.
+have [u' [l' [Hr Hu _]]] := rmb_Ind_l_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hc.
+exists u', l'; split; [exact: Hr | split; last by eexists; exact: Hu].
 have Ht' := type_reduction_x (MB := MB) (SR := SR) Σ (wfΣ := wfΣ) _ _ _ _ HE Ht Hr.
 exact: (rmb_Construct_Ind_params MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ _ _ _ _ _ HE Ht' Hd).
 Qed.
@@ -149,9 +140,9 @@ move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] HT]]]]]] [Hl1 _] [Hl2 _] Hp1 Hp2 Ha1 Ha2 _.
 have Hd1 := declared_constructor_from_gen (lookup_constructor_declared_gen (id := (i1, c1)) Hl1).
 have Hd2 := declared_constructor_from_gen (lookup_constructor_declared_gen (id := (i2, c2)) Hl2).
 (* each type reduces to an applied inductive type, with the parameters *)
-have [u1' [l1' [Hr1 Hq1]]] :=
+have [u1' [l1' [Hr1 [Hq1 _]]]] :=
   ctor_type_ind _ _ _ _ _ _ _ _ _ H1 Hd1 ltac:(by rw length_app Hp1 Ha1).
-have [u2' [l2' [Hr2 Hq2]]] :=
+have [u2' [l2' [Hr2 [Hq2 _]]]] :=
   ctor_type_ind _ _ _ _ _ _ _ _ _ H2 Hd2 ltac:(by rw length_app Hp2 Ha2).
 rw -Hp1 firstn_app_left // in Hq1.
 rw -Hp2 firstn_app_left // in Hq2.
@@ -167,7 +158,7 @@ have Heh := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc Hs1 Hs2 HT
 have [Ei Hl] : i1 = i2 /\ Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηp a2 ∥) l1' l2'.
 { move: Heh; move E1: (mkApps (tInd i1 u1') l1') => h1.
   move E2: (mkApps (tInd i2 u2') l2') => h2 Heh.
-  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 Ha|? ? ? ? ? _ _].
+  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 _ Ha|? ? ? ? ? _ _].
   - by move/(f_equal decompose_app); rw decompose_app_mkApps.
   - by move=> /mkApps_eq_inj [//|//|[-> _] ->] /mkApps_eq_inj [//|//|[-> _] ->].
   - by move/(f_equal decompose_app); rw !decompose_app_mkApps. }
@@ -187,14 +178,69 @@ have Hq2' : All2 (ws_cumul_pb_x Conv Σ Γ) pars2 (firstn #|pars1| l2').
 exact: chain_params Hq1 (Forall2_firstn _ _ _ _ Hl) Hq2'.
 Qed.
 
+Context (Hnc : noncumul_inds Σ).
+
+(** The universe instances of the two constructors: each is equal in the
+    constraints to the instance of the inductive type its type reduces to
+    (non-cumulativity: the variance is [AllEqual]), and these two are
+    related by [eip_heads] ([ind_inst_rel]). *)
+Lemma em_ctor_inst_of_inv Γ i1 c1 u1 pars1 ts1 i2 c2 u2 pars2 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
+  R_vm Σ Γ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)) ->
+  ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
+  #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
+  cstr_arity cd1 = #|ts1| -> cstr_arity cd2 = #|ts2| -> #|ts1| = #|ts2| ->
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2.
+Proof.
+move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] HT]]]]]] [Hl1 _] [Hl2 _] Hp1 Hp2 Ha1 Ha2 _.
+have Hd1 := declared_constructor_from_gen (lookup_constructor_declared_gen (id := (i1, c1)) Hl1).
+have Hd2 := declared_constructor_from_gen (lookup_constructor_declared_gen (id := (i2, c2)) Hl2).
+have [u1' [l1' [Hr1 [_ [n1 /(cumul_Ind_univ_noncumul _ Hnc) Hu1]]]]] :=
+  ctor_type_ind _ _ _ _ _ _ _ _ _ H1 Hd1 ltac:(by rw length_app Hp1 Ha1).
+have [u2' [l2' [Hr2 [_ [n2 /(cumul_Ind_univ_noncumul _ Hnc) Hu2]]]]] :=
+  ctor_type_ind _ _ _ _ _ _ _ _ _ H2 Hd2 ltac:(by rw length_app Hp2 Ha2).
+case: HT => [[HT]|[s1 [s2 [E1 _]]]]; last first.
+{ subst T1; move/(rmb_invert_redx_sort MB Σ (wfΣ := wfΣ) _ _ _ HE): Hr1.
+  by move/(f_equal decompose_app); rw decompose_app_mkApps. }
+have [_ [s1 [Hs1 _]]] := rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HE H1.
+have [_ [s2 [Hs2 _]]] := rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HE H2.
+have Heh := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc Hs1 Hs2 HT
+  (redx_redp _ _ _ _ Hr1) (redx_redp _ _ _ _ Hr2) (th_ind Σ _ _ _) (th_ind Σ _ _ _).
+have [Ei Hu] : i1 = i2 /\ ind_inst_rel Σ i1 u1' u2'.
+{ move: Heh; move E1: (mkApps (tInd i1 u1') l1') => h1.
+  move E2: (mkApps (tInd i2 u2') l2') => h2 Heh.
+  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 Hu _|? ? ? ? ? _ _].
+  - by move/(f_equal decompose_app); rw decompose_app_mkApps.
+  - by move=> /mkApps_eq_inj [//|//|[-> ->] _] /mkApps_eq_inj [//|//|[-> ->] _].
+  - by move/(f_equal decompose_app); rw !decompose_app_mkApps. }
+subst i2.
+have {}Hu := Hu _ _ Hd1.1 (Hnc _ _ _ Hd1.1).
+etransitivity; first exact: Hu1.
+etransitivity; first exact: Hu.
+by symmetry.
+Qed.
+
+(** The field [em_ctor] of [eta_meta]. *)
+Lemma em_ctor_full_of_inv Γ i1 c1 u1 pars1 ts1 i2 c2 u2 pars2 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
+  R_vm Σ Γ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)) ->
+  ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
+  #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
+  cstr_arity cd1 = #|ts1| -> cstr_arity cd2 = #|ts2| -> #|ts1| = #|ts2| ->
+  i1 = i2 /\ cmp_universe_instance (compare_universe Σ Conv) u1 u2 /\ Forall2 (conv_sq Σ Γ) pars1 pars2.
+Proof.
+move=> HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
+have [Ei Hpars] := em_ctor_of_inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
+split => //; split => //.
+exact: em_ctor_inst_of_inv HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
+Qed.
+
 End EmCtor.
 
-(** [em_ctor_of_inv] fills the field [em_ctor] of [eta_meta]. *)
+(** [em_ctor_full_of_inv] fills the field [em_ctor] of [eta_meta]. *)
 Goal forall {cf : checker_flags} (Σ : global_env_ext) {MB : rew_meta prim_rules}
-  {SR : rew_sr prim_rules}, wf Σ -> prim_table_wf Σ -> eta_inv_p Σ -> True.
+  {SR : rew_sr prim_rules}, wf Σ -> prim_table_wf Σ -> eta_inv_p Σ -> noncumul_inds Σ -> True.
 Proof.
-move=> cf Σ MB SR wfΣ HPT Hinv.
-by have _ := fun f a c p pa => Build_eta_meta Σ f (em_ctor_of_inv Σ wfΣ HPT Hinv) a c p pa.
+move=> cf Σ MB SR wfΣ HPT Hinv Hnc.
+by have _ := fun f a c p pa => Build_eta_meta Σ f (em_ctor_full_of_inv Σ wfΣ HPT Hinv Hnc) a c p pa.
 Qed.
 
 End PrimTable.
