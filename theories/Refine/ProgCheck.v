@@ -185,3 +185,17 @@ Definition code_check (c : code) (gd : list value) : bool :=
 
 Theorem code_check_ok c gd : code_check c gd = true -> prog_small c /\ stack_ok c gd = true.
 Proof. by rw /code_check stack_ok_fast_ok => /andb_prop [/prog_smallb_ok H1 H2]. Qed.
+
+(** The checks of the code for the re-entries of the conversion test:
+    every boundary of [bounds] and every MAKEACCU position is an entry of
+    the stack table, and every MAKEACCU reads an entry below [na] of the
+    atom table. *)
+Definition reentry_check (c : code) (bounds : list Z) (na : nat) : bool.
+Admitted. (* INTERFACE: to define *)
+
+Theorem reentry_check_ok c bounds na : reentry_check c bounds na = true ->
+  makeaccu_ok c na = true /\
+  forall q, with_makeaccu (fun q => existsb (Z.eqb q) bounds) c q = true ->
+    entry_ok (need_table c) q = true.
+Proof.
+Admitted. (* INTERFACE: to prove *)
