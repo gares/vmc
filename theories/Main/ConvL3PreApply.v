@@ -286,6 +286,27 @@ Qed.
 
 End Fgn.
 
+(** [Sim.cofix_cell_apply] for a cell whose atom may be evaluated: the
+    memo is that of the saturated prefix of the arguments. *)
+Lemma cofix_cell_apply_any ge c gd lpos ak sl G W0 σ ρ defs i args vs cl ws :
+  cofix_cellW ge c gd lpos ak sl G W0 σ (Vcofix ρ defs i args) cl ->
+  Forall2 (vrelW ge c gd lpos ak sl W0) vs ws ->
+  cofix_cellW ge c gd lpos ak sl G W0 σ (Vcofix ρ defs i (args ++ vs))
+    (Values.mkCell (Values.cell_atom cl) (Values.cell_args cl ++ ws)).
+Proof.
+move=> [md [ρ' [defs' [i' [args' [lbls [FVT [fvs [tcs [l0 [lb
+  [[<- <- <- <-] [Hfa [Hcc [Hmo [Hwf [HFV [Huf [Hcyc [Hlb [Hat Hbl]]]]]]]]]]]]]]]]]]]]] Hf.
+exists md, ρ, defs, i, (args ++ vs), lbls, FVT, fvs, tcs, l0, lb; split => //.
+split; first exact: Forall2_app.
+do 6 (split => //); split => //; split => //.
+case: Hat => [Ha|[r [w [E [Hu Hr]]]]]; first by left.
+right; exists r, w; split => //; split => //.
+move: Hu => [ρ1 [defs1 [i1 [args1 [ty [bd [ids [b [[<- <- <- <-] [Hd [Hb [Hle Hev]]]]]]]]]]]].
+exists ρ, defs, i, (args ++ vs), ty, bd, ids, b; do 3 (split => //).
+rw length_app firstn_app; split; first lia.
+by rw (_ : #|ids| - #|args| = 0) /=; [rw app_nil_r|lia].
+Qed.
+
 Section Run.
 Variables (ge : glob_env) (D : odec) (G : ctable).
 Context {UB : ctable_univs_bounded G} {GG : ge_global ge}.
@@ -379,6 +400,95 @@ have Hpre0 := reentry_pre ge D G R na (sn_m X) (apply_st (rs_side ge R) c f ws h
 split; first by econstructor; eauto; split.
 exact: (reentry_post_fgn sl X (apply_st (rs_side ge R) c f ws h0) _ _ W' w h1 r Hs0 Hg0 Hload Hfs
   Hb Hgs Hhf HW Hvw Hsto' Hrun).
+Qed.
+
+(** η on a cofixpoint ([Vm.apply_whd] on [Vcofix]): ACCUMULATE copies
+    the cell with the fresh variable appended, then STOP. *)
+Lemma cofix_app_pre sl X h k w cf o h' r ρ defs i args :
+  rreads_fgn ge R sl X h w (Vcofix ρ defs i args) -> rsnap ge G R sl X h -> rgood ge R na X h ->
+  wok B (sn_m X) h w ->
+  apply_whd3 D (rs_side ge R) h k (W3cofix w cf o) h' r ->
+  apply_whd3_with run3_safe D (rs_side ge R) h k (W3cofix w cf o) h' r /\
+  rpost_good sl X h' r (Vcofix ρ defs i (args ++ [fresh_var k])).
+Proof.
+move=> [x [Hx [Hvx Hfx]]] Hs Hg Hf Ha.
+have {Ha} Haf : apply_fresh3 D (rs_side ge R) h w k 1 h' r by inversion Ha.
+have Haf' := Haf.
+destruct Haf' as [h0 ws c h1 r Hsub Hfr Hlen Hm Hcl Hrun].
+have [l [Ex Hl]] := vrel_cofix_inv _ _ _ _ _ _ _ _ _ _ _ _ Hvx; subst x.
+case: ws Hfr Hlen Hrun => [|wx [|? ?]] // Hfr _ Hrun.
+have Hs0 := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
+have Hg0 := rgood_weaken _ _ _ Hsub Hg.
+have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs0.
+have Hx0 := Repr.repr_val_weaken Hsub Hx.
+have [xs [Hxs [Hvs Hfxs]]] := fresh_repr_fgn ge D G _ sl X _ _ _ Hpay HR Hs0 Hfr.
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs0.
+have [cl [Hcl0 Hok]] := store_invW_nth _ _ _ _ _ _ _ _ _ _ _ Hsto Hl.
+case: Hok => [Hok|[E _]]; last by [].
+case: xs Hxs Hvs Hfxs => [|xf [|? ?]] Hxs Hvs Hfxs; try by inversion Hxs;
+  match goal with H : Forall2 _ _ _ |- _ => inversion H end.
+have [cp [Ecp Hcp]] := code_of_repr R X h0 (Values.Vref l) w c Hsi Hx0
+  (fun t fs E => ltac:(by [])) Hcl.
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X)
+    (apply_st (rs_side ge R) c w [wx] h0) (apply_state (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)).
+{ constructor => /=.
+  - by move: Ecp Hcp => /= -[<-]; inversion 1.
+  - have Hst : Forall2 (Repr.repr_item (rs_acc R) fw (sn_m X) h0) (map Values.SVal [xf]) [wx]
+      by apply/Repr.repr_stack_vals.
+    by inversion Hst; constructor => //; repeat constructor.
+  - exact: Hx0.
+  - exact: Hx0.
+  - by [].
+  - exact: Hsi. }
+have Hca : Values.is_cofix_atom (Values.cell_atom cl) = true.
+{ case: (Hok) => [md [ρ1 [defs1 [i1 [args1 [lbls [FVT [fvs [tcs [l0 [lb H1]]]]]]]]]]].
+  by case: H1 => _ [_ [_ [_ [_ [_ [_ [_ [_ [[->|[r0 [w0 [-> _]]]] _]]]]]]]]]. }
+set cl1 := Values.mkCell (Values.cell_atom cl) (Values.cell_args cl ++ [xf]).
+set s1 := Machine.mkState (Values.Cpos (rs_stop R)) [] (Values.Vref #|sn_sto X|) val_unit 0
+  (sn_sto X ++ [cl1]).
+have Hst1 : Machine.step_rel prog gd (apply_state (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X))
+    (Machine.Continue s1).
+{ apply: Machine.SR_accumulate.
+  all: try reflexivity.
+  all: try (by rw /= Hcl0).
+  by rw /= Hca. }
+have Hgs : @Dyn.gstar 0 prog gd (apply_state (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)) s1.
+{ apply: Dyn.gstar_step Hst1 _ (Dyn.gstar_refl _ _ _).
+  apply: (Dyn.gdyn_at _ _ _ Machine.Iaccumulate); [by []|by []|rw /Dyn.pending /=; lia]. }
+have Hh : Machine.step_rel prog gd s1 (Machine.Halt s1).
+{ have [q Hq] := so_stop _ _ _ _ HR.
+  exact: (Machine.SR_stop _ _ s1 q Hq). }
+set v' := Vcofix ρ defs i (args ++ [fresh_var k]).
+set W' := sn_W X ++ [v'].
+have HW : wle (sn_W X) W' by exists [v'].
+have EWl := store_invW_length _ _ _ _ _ _ _ _ _ Hsto.
+have Hvw : rs_vrel ge R sl W' v' (Machine.st_accu s1).
+  by apply: vr_cofix; rw /W' /= -EWl nth_error_app2 // Nat.sub_diag.
+have Hsto' : store_invW ge prog gd (prog_lpos ge (rs_lam R)) (rs_ak R) sl G W' (Machine.st_store s1).
+{ apply: store_invW_app Hsto _; constructor => //; left.
+  apply: cofix_cell_apply_any; first exact: cofix_cellW_mono HW (sto_le_app _ _) Hok.
+  constructor => //; apply: vrelW_mono HW _; by inversion Hvs. }
+have Hxsv : forallb (CodeBound.vb B) [xf].
+{ apply: (forall2_vb B (sn_m X) h0 _ [wx]);
+    last exact: fresh_wok Hpay (po_acc _ _ _ Hpre) (RelationClasses.reflexivity _) Hfr.
+  have Hxs' := Hxs.
+  elim: Hxs' => [|y wy ys wys Hy _ IH]; constructor=> // Hw.
+  exact: wok_wgood Hw _ Hy. }
+have Hb := binv_apply_state B (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)
+  (wok_wgood _ _ _ _ _ _ (wok_weaken _ _ _ _ _ Hsub Hf) _ Hx0) Hxsv (po_stop _ _ _ Hpre) erefl
+  (proj1 (proj2 Hg0)).
+have Hlv : fgn_live fw h0 (apply_state (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)).
+{ have Hfx0 := fgn_inert_weaken _ _ _ _ Hsub Hfx.
+  apply: live_of_store Hload _ _; last by case: Hg0 => _ [_ [H _]].
+  move=> y /=.
+  by case=> [<-|[<-|[<-|[<-|[]]]]] //; inversion Hfxs. }
+split.
+  apply: aw_cofix; econstructor; [exact: Hsub|exact: Hfr|by []|exact: Hm|exact: Hcl|split=> //].
+  have [_ [_ [_ [_ Hgd]]]] := Hg0.
+  exact: (reentry_pre ge D G R na (sn_m X) (apply_st (rs_side ge R) c w [wx] h0) _ _ HR Hpre
+    Hgd Hload Hb Hgs Hh).
+exact: (reentry_post_fgn sl X (apply_st (rs_side ge R) c w [wx] h0) _ _ W' v' h1 r Hs0 Hg0 Hload Hlv
+  Hb Hgs Hh HW Hvw Hsto' Hrun).
 Qed.
 
 (** The type of the function [j] of a block of fixpoints

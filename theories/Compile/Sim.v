@@ -1328,16 +1328,21 @@ Definition cofix_clos (n l0 : nat) (fvs : list value) (tcs : list codeptr) (lb :
   Vclos (Cpos (lpos lb)) closure_info (map Vref (seq l0 n) ++ fvs ++ [Vcodes tcs]).
 
 (** One unfolding of a cofixpoint ([L.force_cofix]): the value of its
-    body on its arguments, which the VM memoises. It is stated with
-    [eval_ok], not [eval_sl sl]: a later forcing ([force_sl sl]) computes
-    the same value by determinism of evaluation ([cofix_unfold_det]),
-    and the store invariant is then monotone in the slots
-    (Main/VrelMono.v). *)
+    body on its first [#|ids|] arguments, which the VM memoises. It is
+    stated with [eval_ok], not [eval_sl sl]: a later forcing ([force_sl
+    sl]) computes the same value by determinism of evaluation
+    ([cofix_unfold_det]), and the store invariant is then monotone in the
+    slots (Main/VrelMono.v). The cell may have more arguments than its
+    body abstracts: ACCUMULATE on an evaluated cell copies its atom, memo
+    included, into a cell with more arguments (the η-expansion of the
+    conversion test, vm.ml:176-179, applies it to a fresh variable). L1
+    never forces such a cofixpoint ([L.force_cofix] needs exactly
+    [#|ids|] arguments). *)
 Definition cofix_unfold (v r : L.value) : Prop :=
   exists ρ defs i args ty bd ids b,
     v = L.Vcofix ρ defs i args /\ nth_error defs i = Some (ty, bd) /\
-    decompose_Llam bd = (ids, b) /\ #|args| = #|ids| /\
-    eval_ok (List.rev args ++ L.cofix_env ρ defs) b r.
+    decompose_Llam bd = (ids, b) /\ #|ids| <= #|args| /\
+    eval_ok (List.rev (firstn #|ids| args) ++ L.cofix_env ρ defs) b r.
 
 (** The world entry of the self accumulator of [Vmvalues.mk_cofix_body]
     (vmvalues.ml:600-605): a fresh accumulator of atom
@@ -7655,13 +7660,13 @@ Qed.
     determinism of evaluation. *)
 Lemma cofix_unfold_det ρ defs i args ty bd ids b v r :
   nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
-  eval_sl sl (List.rev args ++ L.cofix_env ρ defs) b v ->
-  cofix_unfold (L.Vcofix ρ defs i args) r -> r = v /\ #|args| = #|ids|.
+  #|args| = #|ids| -> eval_sl sl (List.rev args ++ L.cofix_env ρ defs) b v ->
+  cofix_unfold (L.Vcofix ρ defs i args) r -> r = v.
 Proof.
-move=> Hd Hb Hv [ρ' [defs' [i' [args' [ty' [bd' [ids' [b' [[<- <- <- <-] [Hd' [Hb' [Hlen Hr]]]]]]]]]]]].
+move=> Hd Hb Hl Hv [ρ' [defs' [i' [args' [ty' [bd' [ids' [b' [[<- <- <- <-] [Hd' [Hb' [_ Hr]]]]]]]]]]]].
 rw Hd in Hd'; case: Hd' => ? ?; subst ty' bd'.
 rw Hb in Hb'; case: Hb' => ? ?; subst ids' b'.
-split => //.
+rw -Hl firstn_all in Hr.
 exact: (eval_ok_det G).1 _ _ _ Hr _ ((eval_sl_ok G sl).1 _ _ _ Hv).
 Qed.
 
@@ -8284,7 +8289,7 @@ have [cl [f [Hok [Hat [Hcv Hcw]]]]] : exists cl f,
   case: Hat => // -[r [w [_ [[ρ' [defs' [i' [args' [ty' [bd' [ids' [b' [[<- <- <- <-] [Hd' [Hb' [Hl' _]]]]]]]]]]]] _]]]].
   rw Hd in Hd'; case: Hd' => ? ?; subst ty' bd'.
   rw Hb in Hb'; case: Hb' => ? ?; subst ids' b'.
-  by move: Hlen; rw length_app Hl'; case: (vs) Hne => //= *; lia. }
+  by move: Hlen Hl'; rw length_app; case: (vs) Hne => //= *; lia. }
 have Hca : is_cofix_atom (cell_atom cl) = true by rw Hat.
 set cl1 := mkCell (cell_atom cl) (cell_args cl ++ ws).
 have Hok1 : cofix_cellW W' σ (L.Vcofix ρ defs i (args ++ vs)) cl1 :=
@@ -8344,7 +8349,7 @@ have [md [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [Hfa [Hcc [Hmo [Hwf [HFV [Huf [Hc
 have [Hf1 Hf2] := Hfp R l cl HpR Ea Hcl.
 case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
 - (* evaluated: the memoised result is the value of the body *)
-  have [Er _] := cofix_unfold_det _ _ _ _ _ _ _ _ _ _ Hd Hb Hev Hun; subst r.
+  have Er := cofix_unfold_det _ _ _ _ _ _ _ _ _ _ Hd Hb Hlen Hev Hun; subst r.
   have Hs1 := Hf2 _ _ Hat.
   have [W1 [ww [s' [HW1 [Hs' [Hvww [Hinv1 Es]]]]]]] :=
     IHf W' HW rp (set_accu R wr) wr Hfp HpR Hvr erefl Hinv.
@@ -8459,8 +8464,8 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     left; exists md3, ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 9 (split => //).
     split; last exact: cofix_block_sto (sto_le_set _ _ _ _ _ Hcl3 Hca Hset) Hbl3.
     right; exists v, wr; split => //; split => //.
-    exists ρ, defs, i, args, ty, bd, ids, b; do 4 (split => //).
-    exact: (eval_sl_ok G sl).1 _ _ _ Hev.
+    exists ρ, defs, i, args, ty, bd, ids, b; do 3 (split => //); split; first lia.
+    rw -Hlen firstn_all; exact: (eval_sl_ok G sl).1 _ _ _ Hev.
   (* the result is forced again *)
   have [W2 [ww [s' [HW2 [Hs' [Hvww [Hinv2 Es]]]]]]] :=
     IHf W1 (wle_trans _ _ _ HW HW1) rp (set_store (set_accu R wr) σ4) wr Hfp HpR Hvr erefl Hinv4.
