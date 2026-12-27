@@ -931,6 +931,114 @@ apply: cw3_cofix_app => //.
     (Forall2_rreads_fgn_U _ _ _ _ _ _ _ Ea2) Hya1 Hya2 Hg1 Hg2 (Ha1 _ erefl) (Ha2 _ erefl)).
 Qed.
 
+Lemma whd_head_f (ge : glob_env) (R : rside) sl X h d v :
+  whd_reads_f ge R sl X h d v -> forall w, whd_head d = Some w -> rreads_fgn ge R sl X h w v.
+Proof.
+case: d => //=.
+- by move=> f [Hf _] w [<-].
+- by move=> w0 a stk [Hw _] w [<-].
+- by move=> w0 f o [Hw _] w [<-].
+- by move=> w0 cw o [Hw _] w [<-].
+Qed.
+
+Lemma whd_reads_f_cofix (ge : glob_env) (R : rside) sl X h d ρ defs i args :
+  whd_reads_f ge R sl X h d (Vcofix ρ defs i args) ->
+  exists w cw o, d = W3cofix w cw o /\ rreads_fgn ge R sl X h w (Vcofix ρ defs i args).
+Proof.
+case: d => /=.
+- by move=> ? ? [? [? [E _]]].
+- by move=> ? [_ [? [? [? E]]]].
+- by move=> n [? [E _]].
+- by move=> ? ? [? [? [E _]]].
+- by move=> ? ? ? [_ [? [? [? [? [E _]]]]]].
+- by move=> ? ? ? [_ [? [? [? [? [E _]]]]]].
+- by move=> w cw o [Hw _]; exists w, cw, o.
+Qed.
+
+
+(** One side of [cw3_eta]. *)
+Lemma side_eta (ge : glob_env) {GG : ge_global ge} (R : rside) na sl X h k d h' r v :
+  side_ok ge D (ccode Σ) R -> pre_ok ge R na -> rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h ->
+  whd_wok (rs_B ge R) (sn_m X) h d -> rdy sl k v -> whd_reads_f ge R sl X h d v ->
+  apply_whd3 D (rs_side ge R) h k d h' r ->
+  apply_whd3_with run3_safe D (rs_side ge R) h k d h' r /\
+  exists X' w, rsnap ge (ccode Σ) R sl X' h' /\ rreads_fgn ge R sl X' h' r w /\ rdy sl (S k) w /\
+    rgood ge R na X' h' /\ wok (rs_B ge R) (sn_m X') h' r.
+Proof.
+move=> Hok Hp Hs Hg Hwd Hy Hd Ha.
+have Hgd := so_const_gd _ _ _ _ Hok.
+have Hjunk : forall ρ defs i args0 xs, v = Vcofix ρ defs i (args0 ++ xs) ->
+    vready Σ sl k (Vcofix ρ defs i args0) -> cofix_sat (Vcofix ρ defs i args0) ->
+    (forall x, In x xs -> exists j, x = fresh_var j) ->
+    apply_whd3_with run3_safe D (rs_side ge R) h k d h' r /\
+    exists X' w, rsnap ge (ccode Σ) R sl X' h' /\ rreads_fgn ge R sl X' h' r w /\ rdy sl (S k) w /\
+      rgood ge R na X' h' /\ wok (rs_B ge R) (sn_m X') h' r.
+{ move=> ρ defs i args0 xs Ev Hy0 Hsat Hxs; subst v.
+  have [w [cw [o [Ed Hr]]]] := whd_reads_f_cofix _ _ _ _ _ _ _ _ _ _ Hd; subst d.
+  have [Ha' Hpost] := cofix_app_pre ge R na sl X h k w cw o ρ defs i (args0 ++ xs) h' r Hok Hp Hs Hg
+    (proj1 Hwd) Hr Ha.
+  split => //.
+  have [X' [_ [Hs' [Hr' [Hg' Hw']]]]] := Hpost.
+  exists X', (Vcofix ρ defs i (args0 ++ xs ++ [fresh_var k])); rw -app_assoc in Hr'.
+  do 2 (split => //); split => //.
+  right; exists ρ, defs, i, args0, (xs ++ [fresh_var k]); split => //; split; first by case: (xs).
+  split; first by rw -Nat.add_1_r; exact: vready_weaken.
+  split => // x; rw in_app_iff => -[Hx|[<-|//]]; [exact: Hxs|by exists k]. }
+case: Hy => [Hy|[ρ [defs [i [args0 [xs [Ev [_ [Hy0 [Hsat Hxs]]]]]]]]]]; last exact: Hjunk Ev Hy0 Hsat Hxs.
+case: (eta_ok_or_sat v) => [He|[ρ [defs [i [args [Ev Hsat]]]]]].
+- have [Ha' [w [_ [Hpost [Hy' _]]]]] := eta_side_pre Σ wfΣ Hmk HPT ge ge D Hgd Hpay R na Hok Hp sl X h k d
+    h' r v Hs Hg Hwd Hy (whd_reads_f_r _ _ _ _ _ _ _ Hd) (whd_head_f _ _ _ _ _ _ _ Hd) He Ha.
+  split => //.
+  have [X' [_ [Hs' [Hr' [Hg' Hw']]]]] := Hpost.
+  by exists X', w; do 2 (split => //); split => //; left.
+- apply: (Hjunk ρ defs i args []); first by rw app_nil_r.
+  + by rw -Ev.
+  + by exists ρ, defs, i, args.
+  + by [].
+Qed.
+
+Lemma case_eta pb k h1 d1 h2 d2 h1' r1 h2' r2 :
+  xorb (is_fun3 d1) (is_fun3 d2) = true ->
+  apply_whd3 D S1 h1 k d1 h1' r1 -> apply_whd3 D S2 h2 k d2 h2' r2 ->
+  M_conv Conv (S k) h1' r1 h2' r2 -> M_whd pb k h1 d1 h2 d2.
+Proof.
+move=> Hx Ha1 Ha2 IH sl X1 X2 v1 v2 Hs1 Hs2 Hd1 Hd2 _ _ Hy1 Hy2 Hg1 Hg2 Hw1 Hw2.
+have [HA1 [X1' [w1 [Hs1' [Hr1 [Hy1' [Hg1' Hw1']]]]]]] :=
+  side_eta ge1 R1 na1 sl X1 h1 k d1 h1' r1 v1 HR1 Hpre1 Hs1 Hg1 Hw1 Hy1 Hd1 Ha1.
+have [HA2 [X2' [w2 [Hs2' [Hr2 [Hy2' [Hg2' Hw2']]]]]]] :=
+  side_eta ge2 R2 na2 sl X2 h2 k d2 h2' r2 v2 HR2 Hpre2 Hs2 Hg2 Hw2 Hy2 Hd2 Ha2.
+apply: (cw3_eta _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hx HA1 HA2).
+exact: (IH sl X1' X2' w1 w2).
+Qed.
+
+Lemma case_cf3 pb k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 :
+  whd_val3 S1 h1 f1 (W3fun f1) -> whd_val3 S2 h2 f2 (W3fun f2) ->
+  closure_arity3 S1 h1 f1 = Some a1 -> closure_arity3 S2 h2 f2 = Some a2 ->
+  (0 < Z.min a1 a2)%Z ->
+  apply_fresh3 D S1 h1 f1 k (Z.to_nat (Z.min a1 a2)) h1' r1 ->
+  apply_fresh3 D S2 h2 f2 k (Z.to_nat (Z.min a1 a2)) h2' r2 ->
+  M_conv pb (k + Z.to_nat (Z.min a1 a2)) h1' r1 h2' r2 -> M_fun pb k h1 f1 h2 f2.
+Proof.
+move=> Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 IH sl X1 X2 v1 v2 Hs1 Hs2 Hr1 Hr2 Hy1 Hy2 Hg1 Hg2 Hk1 Hk2.
+have [[_ [ρ1 [n1 [b1 E1]]]] _] := side_whd ge1 R1 na1 sl X1 h1 f1 v1 _ k HR1 Hs1 Hr1 (or_introl Hy1) Hg1 Hk1 Hw1.
+have [[_ [ρ2 [n2 [b2 E2]]]] _] := side_whd ge2 R2 na2 sl X2 h2 f2 v2 _ k HR2 Hs2 Hr2 (or_introl Hy2) Hg2 Hk2 Hw2.
+subst v1 v2.
+have [Ea1 Hn1] := clos_arity_reads Σ ge1 D R1 sl X1 h1 f1 ρ1 n1 b1 a1 HR1 (rreads_fgn_r _ _ _ _ _ _ _ Hr1) Ha1.
+have [Ea2 Hn2] := clos_arity_reads Σ ge2 D R2 sl X2 h2 f2 ρ2 n2 b2 a2 HR2 (rreads_fgn_r _ _ _ _ _ _ _ Hr2) Ha2.
+have Em : Z.to_nat (Z.min a1 a2) = Nat.min n1 n2 by subst; lia.
+have Hgd1 := so_const_gd _ _ _ _ HR1; have Hgd2 := so_const_gd _ _ _ _ HR2.
+move: (Hap1) (Hap2); rw Em => Hap1' Hap2'.
+have [HA1 [w1 [_ [[X1' [_ [Hs1' [Hr1' [Hg1' Hw1']]]]] Hy1']]]] :=
+  fun_side_pre Σ wfΣ Hmk HPT ge1 ge1 D Hgd1 Hpay R1 na1 HR1 Hpre1 sl X1 h1 k f1 ρ1 n1 b1 (Nat.min n1 n2)
+    h1' r1 Hs1 Hg1 Hk1 Hy1 Hr1 ltac:(lia) ltac:(lia) Hap1'.
+have [HA2 [w2 [_ [[X2' [_ [Hs2' [Hr2' [Hg2' Hw2']]]]] Hy2']]]] :=
+  fun_side_pre Σ wfΣ Hmk HPT ge2 ge2 D Hgd2 Hpay R2 na2 HR2 Hpre2 sl X2 h2 k f2 ρ2 n2 b2 (Nat.min n1 n2)
+    h2' r2 Hs2 Hg2 Hk2 Hy2 Hr2 ltac:(lia) ltac:(lia) Hap2'.
+rw -Em in HA1 HA2 Hy1' Hy2'.
+apply: (cf3 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hw1 Hw2 Ha1 Ha2 Hm HA1 HA2).
+exact: (IH sl X1' X2' w1 w2 Hs1' Hs2' Hr1' Hr2' (or_introl Hy1') (or_introl Hy2')).
+Qed.
+
 End Ind.
 
 End PrimTable.
