@@ -1,3 +1,9 @@
+(** * The precondition of the C loop at the re-entries of a stuck match
+    and of a block of cofixpoints
+
+    For each re-entry, the L2 start state has its code pointers at
+    boundaries and its live foreign words inert, so the run satisfies
+    [run3_pre] and its result is [rpost_good]. *)
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
@@ -393,11 +399,63 @@ Context {cf : checker_flags} (Σ : global_env_ext) {UB : univs_bounded Σ}.
 Variables (ge : glob_env) (D : odec).
 Context {GG : ge_global ge}.
 Hypothesis (Hpay : pay_inert D).
+(** [ConvL3Typed.fresh_repr_self], with the foreign words of the
+    readings. *)
+Lemma fresh_repr_self_fgn (R : rside) sl X h0 k ws l bs bat :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R sl X h0 -> fresh_ok D (rs_side ge R) h0 k ws ->
+  base.lookup bs h0 = Some (Model.Block Model.Closure_tag [Model.WCode (rs_acc R); Model.WInt 2; Model.WPtr bat]) ->
+  base.lookup bat h0 = Some (Model.Block Model.Atom_cofix_tag [Model.WInt 0]) ->
+  exists xs, Forall2 (Repr.repr_val (rs_acc R) (rs_fw R) (base.insert l bs (sn_m X)) h0) xs ws /\
+    Forall2 (rs_vrel ge R sl (sn_W X)) (fresh k #|ws|) xs /\
+    forall y, base.elem_of y xs -> fgn_inert (rs_fw R) h0 y.
+Proof.
+move=> Hok Hs + Hbs Hbat; elim: ws k => [|w ws IH] k /=.
+  by move=> _; exists []; split => //; split => // y /list_basics.list.elem_of_nil.
+move=> [[b [ba [p [-> [Hb [Hba [Hp Hpok]]]]]]] /IH [xs [Hxs [Hvs Hfx]]]].
+have Hin := Hpay _ _ _ Hp Hpok.
+have [key [Ep Ek]] := so_rel_fw _ _ _ _ Hok _ _ _ Hp; subst p.
+have Hbb : b <> bs.
+  by move=> E; subst b; move: Hb; rw Hbs => -[E]; subst ba; rw Hbat in Hba.
+have Hbab : ba <> bs by move=> E; subst ba; rw Hbs in Hba.
+exists (Values.accu_of (Values.atom_id key) [] :: xs); split; [|split].
+- constructor => //.
+  have Hnb := rel_accu_not_cell _ _ _ _ _ _ _ _ _ Hs Hb Hba.
+  have Hnba := rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hba ltac:(by []).
+  apply: Repr.repr_clos Hb _ _ _ (not_cell_ins _ _ _ _ Hnb Hbb) => //.
+  constructor => //.
+  apply: Repr.RBlock Hba _ (not_cell_ins _ _ _ _ Hnba Hbab).
+  constructor => //; apply: Repr.RForeign.
+  move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
+  case: (rs_fw R key) => //= bp [bl [Hbl Ht]]; split; first by exists bl.
+  case: bl Hbl Ht => t fs /= Hbl Ht.
+  apply: not_cell_ins (rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hbl Ht) _.
+  by move=> E; subst bp; move: Hbl; rw Hbs => -[E _]; apply: Ht.
+- constructor => //.
+  apply: Sim.vr_accu => //; apply: Sim.ar_rel => // kn Ekn; subst key.
+  exact: so_const_norel _ _ _ _ Hok _ _ _ Hp.
+- move=> y /list_basics.list.elem_of_cons [->|Hy]; last exact: Hfx.
+  by move=> k' /= [<-|[]].
+Qed.
+
+Lemma fgn_store_snoc fw m h st b c :
+  fgn_store fw m h st -> fgn_cell fw h c -> fgn_store fw (base.insert (length st) b m) h (st ++ [c]).
+Proof.
+move=> Hs Hc l c' Hl Hn.
+case: (Nat.eq_dec l (length st)) => [E|Ne].
+- by subst l; move: Hn; rw nth_error_app2 // Nat.sub_diag => -[<-].
+- have Hlt : l < length st.
+    by have := nth_error_Some_length Hn; rw length_app /=; lia.
+  move: Hn; rw nth_error_app1 // => Hn; apply: Hs _ _ _ Hn.
+  have E : base.lookup l (base.insert (length st) b m) = base.lookup l m.
+    by apply: stdpp.fin_maps.lookup_insert_ne; congruence.
+  by rw -E.
+Qed.
+
 (** The body [j] of a block of cofixpoints that [mk_cofix_body3] runs
     ([ConvL3Typed.cofix_body_run]). *)
-Lemma cofix_body_pre (R : rside) na K sl X h cw md ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs k j ty bd
+Lemma cofix_body_pre (R : rside) na sl X h cw md ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs k j ty bd
     lbj h1 r :
-  side_ok ge D (ccode Σ) R -> pre_ok ge R na -> rsnap ge (ccode Σ) R sl X h -> rgood ge R na K X h ->
+  side_ok ge D (ccode Σ) R -> pre_ok ge R na -> rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h ->
   wok (rs_B ge R) (sn_m X) h cw ->
   cofix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) md defs lbls tcs FVT ->
   mode_ok md ρ -> wf_lamM md #|ρ| (Lcofix i defs) ->
@@ -405,6 +463,7 @@ Lemma cofix_body_pre (R : rside) na K sl X h cw md ρ defs i lbls tcs FVT fvs l0
      nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl (sn_W X) v w) ->
   univ_fv ge ρ FVT fvs ->
   rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) cw ->
+  fgn_inert (rs_fw R) h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) ->
   read_cofix (rs_side ge R) h cw fs tcs3 cfs ->
   nth_error defs j = Some (ty, bd) -> nth_error lbls j = Some lbj ->
   mk_cofix_body3 D (rs_side ge R) h k fs #|defs| (prog_lpos ge (rs_lam R) lbj) h1 r ->
@@ -412,10 +471,9 @@ Lemma cofix_body_pre (R : rside) na K sl X h cw md ρ defs i lbls tcs FVT fvs l0
      ~ SimBack.wrong (ccode Σ) sl (List.rev (fresh k #|defs|) ++ ρ) b) ->
   mk_cofix_body3_with run3_safe D (rs_side ge R) h k fs #|defs| (prog_lpos ge (rs_lam R) lbj) h1 r /\
   exists vb, cofix_body_ok Σ (List.rev (fresh k #|defs|) ++ ρ) (ty, bd) vb /\
-    exists X', wle (sn_W X) (sn_W X') /\ rsnap ge (ccode Σ) R sl X' h1 /\ rreads ge R sl X' h1 r vb /\
-      rgood ge R na K X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+    rpost_good ge (ccode Σ) R na sl X h1 r vb.
 Proof.
-move=> Hok Hp Hs [Hco [Hcb [Hki Hgd]]] Hwc Hcc Hmo Hwf HFV Huf Hx Hrc Hd Hl Hmcb Hnw.
+move=> Hok Hp Hs [Hco [Hcb [Hfc [Hfg Hgd]]]] Hwc Hcc Hmo Hwf HFV Huf Hx Hfx Hrc Hd Hl Hmcb Hnw.
 have [_ [b [ws [Ecw [Efs Hws]]]]] := read_cofix_types ge R X h cw #|defs| l0 fvs tcs lb fs tcs3 cfs Hx Hrc.
 have [Hwfs _] := read_cofix_wok _ _ _ _ _ _ _ _ Hco Hwc Hrc.
 subst fs.
@@ -448,7 +506,7 @@ rw Eh0 in Hsi0 Hext.
 set m0 := base.insert (length σ) bs m in Hsi0 Hext Hmm.
 have Hext0 : forall v w, rrepr R X h v w -> Repr.repr_val (rs_acc R) (rs_fw R) m0 h0 v w.
   by move=> v w H; apply: Hext; exact: Repr.repr_val_weaken HsubA H.
-have [xs [Hxs Hvs]] := fresh_repr_self Σ ge D R sl X h0 k rels (length σ) bs bat Hok
+have [xs [Hxs [Hvs Hfxs]]] := fresh_repr_self_fgn R sl X h0 k rels (length σ) bs bat Hok
   (rsnap_weaken ge (ccode Σ) _ _ _ _ _ Hsub Hs) Hfr Hbs0 Hbat0.
 rw Hlr in Hvs.
 have [ws1 [ws2 [Hws1 [Hws2 Ews]]]] := Forall2_app_inv_l _ _ Hws; subst ws.
@@ -514,14 +572,25 @@ have Hb : CodeBound.binv (rs_B ge R) s0.
 { apply: binv_cofix_body_state => //.
   all: try exact: (po_stop _ _ _ Hp).
   all: by rw /rs_B /CodeBound.with_makeaccu Static.bset_lpos. }
+have Hfcl : fgn_inert (rs_fw R) h0
+    (Values.Vclos (Values.Cpos (lpos lbj)) Values.closure_info (xs ++ fvs ++ [Values.Vcodes tcs])).
+{ apply/fgn_inert_list => y /list_basics.list.elem_of_app [/Hfxs //|/list_basics.list.elem_of_app [Hy|]].
+  - apply: fgn_inert_weaken Hsub _; apply: fgn_clos Hfx _.
+    by apply/list_basics.list.elem_of_app; right; apply/list_basics.list.elem_of_app; left.
+  - by move=> /list_basics.list.elem_of_cons [->|/list_basics.list.elem_of_nil]. }
+have Hfs : fgn_live (rs_fw R) h0 s0.
+{ apply: (live_of_store ge D (ccode Σ) R _ _ _ Hok Hload).
+  - apply: fgn_roots => //= v.
+    by move=> [[<-]|[//|[[<-]|[//|[]]]]] ? [].
+  - apply: fgn_store_snoc; first exact: fgn_store_weaken Hsub Hfc.
+    by split => /=; [move=> ? []|move=> y /list_basics.list.elem_of_nil]. }
 have Hrun_safe : run3_safe (rs_side ge R) σ0 h1' r'.
   split => //; apply: (reentry_pre ge D (ccode Σ) R na m0 _ _ _ Hok Hp _ Hload Hb Hgs Hh); exact: Hgd0.
 split; first exact: (mcb _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hsub Hbe Hbat Hbs Hne Hfr Hlr Hbe0 Hbat0 Hbs0 Hrun_safe).
 exists vb; split => //.
-apply: (reentry_post ge D (ccode Σ) Hfgn_run R na K sl (sn_W X) m0 _ _ _ W' vb h1' r' Hok Hp
-  (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Hrun).
-- exact: Hgd0.
-- exact: keys_inert_weaken _ _ _ _ Hsub Hki.
+apply: (reentry_post_fgn_m ge D (ccode Σ) R na Hok Hp sl (sn_W X) m0 _ _ _ W' vb h1' r'
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hload _ Hb Hgs Hh HW Hv Hsto' Hrun) => //.
+exact: fgn_list_weaken Hsub Hfg.
 Qed.
 
 End CofixBody.
