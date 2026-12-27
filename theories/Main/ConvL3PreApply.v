@@ -218,4 +218,114 @@ split=> //. by exists (Machine.st_accu s').
 Qed.
 
 End Run.
+
+Section Typed.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
+(** As in [ConvL3Typed.fun_side_r]: the side runs in [ge], the [machine_*]
+    facts are about programs compiled in [gem]. *)
+Variables (ge gem : glob_env) (D : odec).
+Context {GG : ge_global ge} {GGm : ge_global gem}.
+Hypotheses (Hgem : const_gd_ok gem) (Hpay : pay_inert D).
+Variables (R : rside) (na : nat).
+Hypotheses (HR : side_ok ge D (ccode Σ) R) (Hpre : pre_ok ge R na).
+Hypothesis (Hfw_run : forall σ0 σ1,
+  relations.rtc (ModelInt63.vm_step_pi (rs_prog ge R) (rs_acc R) (rs_gdp R)) σ0 σ1 ->
+  fw_ok (rs_fw R) (Model.st_heap σ0) -> fw_ok (rs_fw R) (Model.st_heap σ1)).
+
+#[local] Abbreviation B := (rs_B ge R).
+#[local] Abbreviation Am :=
+  (fun f vs v => apply_ok (ccode Σ) f vs v /\ machine_apply gem Σ f vs v).
+#[local] Abbreviation rpost_good := (rpost_good ge (ccode Σ) R na).
+#[local] Abbreviation apply_pre :=
+  (apply_pre (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R na HR Hpre Hfw_run Hpay).
+
+(** [ConvL3Typed.fun_side_r] with the precondition of the run. *)
+Lemma fun_side_pre sl X h k f ρ n b m h' r :
+  rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h -> wok B (sn_m X) h f ->
+  vready Σ sl k (Vclos ρ n b) -> rreads ge R sl X h f (Vclos ρ n b) -> 0 < m -> m <= n ->
+  apply_fresh3 D (rs_side ge R) h f k m h' r ->
+  apply_fresh3_with run3_safe D (rs_side ge R) h f k m h' r /\
+  exists w, Am (Vclos ρ n b) (fresh k m) w /\ rpost_good sl X h' r w /\
+    vready Σ sl (k + m) w.
+Proof.
+move=> Hs Hg Hwf Hy Hf Hm Hmn Haf.
+inversion Hy as [ρ' n' b' Hc| | | | | |]; subst.
+have [Hnw Hres] := clos_reentry Σ wfΣ Hmk HPT sl k ρ n b m Hc Hm Hmn.
+have [w Hw] := back_apply3 ge D (ccode Σ) R sl X h f _ k m h' r HR Hf Hs Haf Hm Hnw.
+have [Ha Hp] := apply_pre sl X h f _ k m h' r w Hf Hs Hg Hwf Haf Hw.
+have Hw' := (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw.
+split=> //; exists w; split.
+  by split => //; apply: (machine_apply_of_ok gem Σ Hgem (UB := UB) (GG := GGm)).
+by split => //; apply: Hres.
+Qed.
+
+(** [ConvL3Typed.eta_side_r] with the precondition of the run. *)
+Lemma eta_side_pre sl X h k d h' r v :
+  rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h -> whd_wok B (sn_m X) h d ->
+  vready Σ sl k v -> whd_reads ge R sl X h d v -> eta_ok v ->
+  apply_whd3 D (rs_side ge R) h k d h' r ->
+  apply_whd3_with run3_safe D (rs_side ge R) h k d h' r /\
+  exists w, Am v [fresh_var k] w /\ rpost_good sl X h' r w /\
+    vready Σ sl (S k) w /\ is_fun3 d = is_clos v.
+Proof.
+move=> Hs Hg Hwd Hy Hd Heta Ha.
+have Hgen : forall f h1 r1, rreads ge R sl X h f v -> wok B (sn_m X) h f ->
+    apply_fresh3 D (rs_side ge R) h f k 1 h1 r1 ->
+    (exists w, apply_sl (ccode Σ) sl v [fresh_var k] w /\ vready Σ sl (S k) w) ->
+    apply_fresh3_with run3_safe D (rs_side ge R) h f k 1 h1 r1 /\
+    exists w, Am v [fresh_var k] w /\ rpost_good sl X h1 r1 w /\ vready Σ sl (S k) w.
+{ move=> f h1 r1 Hf Hw Haf [w [Hok Hy']].
+  have [Ha' Hp] := apply_pre sl X h f v k 1 h1 r1 w Hf Hs Hg Hw Haf Hok.
+  split=> //; exists w; split; last by [].
+  have Hok' := (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hok.
+  by split => //; apply: (machine_apply_of_ok gem Σ Hgem (UB := UB) (GG := GGm)). }
+case: Ha Hd Hwd => [f h1 r1 Haf|w0 a stk h1 r1 Haf|w0 f0 o h1 r1 Haf|w0 cf0 o h1 r1 Haf] /=.
+- move=> [Hr [ρ [n [b Ev]]]] Hw; subst v.
+  inversion Hy as [ρ' n' b' Hc| | | | | |]; subst.
+  have [Hnw Hres] := clos_reentry Σ wfΣ Hmk HPT sl k ρ n b 1 Hc ltac:(lia) ltac:(case: Hc; lia).
+  have [w Hw'] := back_apply3 ge D (ccode Σ) R sl X h f _ k 1 h1 r1 HR Hr Hs Haf ltac:(lia) Hnw.
+  have Hy1 : vready Σ sl (S k) w.
+    by rw -Nat.add_1_r; apply: Hres; exact: (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw'.
+  have [Ha' Hp] := Hgen f h1 r1 Hr Hw Haf (ex_intro _ w (conj Hw' Hy1)).
+  split; first exact: aw_fun.
+  by case: Hp => w' [H1 [H2 H3]]; exists w'.
+- move=> [Hr [la [args [lh [lstk [Ev _]]]]]] [Hw _]; subst v.
+  have Hex : exists w, apply_sl (ccode Σ) sl (Vaccu la args) [fresh_var k] w /\
+      vready Σ sl (S k) w.
+  { exists (Vaccu la (args ++ [fresh_var k])); split; first by apply: sl_apply_accu.
+    inversion Hy as [| | |a' args' Ha' Hargs| | |]; subst.
+    rw -Nat.add_1_r; apply: rd_accu; first exact: (vready_weaken_all Σ wfΣ HPT sl k 1).2.
+    move=> v; rw in_app_iff => -[Hv|[<-|//]].
+      exact: (vready_weaken Σ wfΣ HPT sl _ _ _ (Hargs _ Hv)).
+    exact: vready_fresh. }
+  have [Ha' Hp] := Hgen w0 h1 r1 Hr Hw Haf Hex.
+  split; first exact: aw_accu.
+  by case: Hp => w' [H1 [H2 H3]]; exists w'.
+- move=> [Hr [ρ [defs [i [args [Ev _]]]]]] [Hw _]; rw Ev in Hy Hr Hgen *.
+  inversion Hy as [| | | |? ? ? ? Hft _| |]; subst.
+  have [Hnw Hres] := fix_eta_reentry Σ wfΣ Hmk HPT sl k ρ defs i args Hft.
+  have [w Hw'] := back_apply3 ge D (ccode Σ) R sl X h w0 _ k 1 h1 r1 HR Hr Hs Haf ltac:(lia) Hnw.
+  have [Ha' Hp] := Hgen w0 h1 r1 Hr Hw Haf
+    (ex_intro _ w (conj Hw' (Hres w ((eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw')))).
+  split; first exact: aw_fix.
+  by case: Hp => w' [H1 [H2 H3]]; exists w'.
+- move=> [Hr [ρ [defs [i [args [Ev _]]]]]] [Hw _]; rw Ev in Hy Hr Heta Hgen *.
+  inversion Hy as [| | | | |? ? ? ? Hct Hya|]; subst.
+  have Hcp := Heta _ _ _ _ erefl.
+  have [ty [bd [ids [b [Hd [Hb Hlt]]]]]] := Hcp.
+  have Hex : exists w, apply_sl (ccode Σ) sl (Vcofix ρ defs i args) [fresh_var k] w /\
+      vready Σ sl (S k) w.
+  { exists (Vcofix ρ defs i (args ++ [fresh_var k])); split.
+    + apply: sl_apply_cofix Hd Hb _ => //; rw length_app /=; lia.
+    + exact: cofix_fresh_vready. }
+  have [Ha' Hp] := Hgen w0 h1 r1 Hr Hw Haf Hex.
+  split; first exact: aw_cofix.
+  by case: Hp => w' [H1 [H2 H3]]; exists w'.
+Qed.
+
+End Typed.
+
 End PrimTable.
