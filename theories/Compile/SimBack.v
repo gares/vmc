@@ -2103,7 +2103,11 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
 - (* evaluated: the memoised value is the value of the body *)
   have [s1 [Hst1 [Hdy1 Hs1]]] := Hfps R l cl _ _ HpR Ea Hcl Hat.
   have [m [Em Hfm]] := fin_step_star _ _ _ _ _ _ Hfin Hst1 Hdy1 Hs1.
-  move: Hun => [ρ' [defs' [i' [args' [ty [bd [ids [b [[<- <- <- <-] [Hd [Hb [Hlen Hr]]]]]]]]]]]].
+  move: Hun => [ρ' [defs' [i' [args' [ty [bd [ids [b [[<- <- <- <-] [Hd [Hb [_ Hr]]]]]]]]]]]].
+  have Hlen : #|args| = #|ids|.
+    case: (Nat.eq_dec #|args| #|ids|) => // H; exfalso; apply: Hnw.
+    exact: (wfo_arity _ _ _ _ _ _ _ _ Hd Hb H).
+  rw -Hlen firstn_all in Hr.
   have Hnwr : ~ wrong_force sl r.
     move=> H; apply: Hnw.
     exact: (wfo_next _ _ _ _ _ _ _ _ _ Hd Hb Hlen Hr H).
@@ -2193,8 +2197,8 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     left; exists md3, ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 9 (split => //).
     split; last by apply: cofix_block_sto Hbl3; exact: sto_le_set Hcl3 Hca Hset.
     right; exists v, wr; split => //; split => //.
-    exists ρ, defs, i, args, ty, bd, ids, b; do 4 (split => //).
-    exact: ok_of_sl Hv.
+    exists ρ, defs, i, args, ty, bd, ids, b; do 3 (split => //); split; first lia.
+    rw -Hlen firstn_all; exact: ok_of_sl Hv.
   (* its value is forced, at a lower level *)
   have Hfin4 : fin m (at_pc rp (set_store (set_accu R wr) σ4)).
     exact: fin_star Hfm (Dyn.gstar_trans _ _ _ _ _ Hs3 Hs4).
