@@ -12,8 +12,8 @@
     the heap ([wok_weaken]), unchanged by writes into cells ([wok_heap]),
     monotone in the location map ([wok_locs]), and
     implies [wgood] ([wok_wgood]). Conversely a reading [x] with [vb B x]
-    gives [wok] ([wok_of_repr]), when the foreign words are [inert]
-    ([fw_ok]) and the [accumulate] code is in [B]; hence two readings of
+    gives [wok] ([wok_of_repr]), when the foreign words of [x] are
+    [inert] ([fgn_inert]) and the [accumulate] code is in [B]; hence two readings of
     one word agree on [vb] ([repr_val_vb_det]).
 
     [cells_ok B m h]: the blocks of the cells are [wok] blocks; with it,
@@ -57,7 +57,25 @@ Definition inert (h : heap) (w : word) : Prop :=
   | _ => True
   end.
 
-Definition fw_ok (h : heap) : Prop := ∀ k, inert h (fw k).
+(** The foreign keys of a value. *)
+Fixpoint fkeys (x : value) : list nat :=
+  match x with
+  | Vforeign k => [k]
+  | Vblock _ fs | Vclos _ _ fs | Vinfix _ fs _ => flat_map fkeys fs
+  | _ => []
+  end.
+
+(** The foreign words of the value [x] are [inert] in [h]. This is a
+    condition on a reading, not on the heap: a block at the position of a
+    foreign pointer [fw k] can be read as [Vforeign k] whatever it holds
+    ([Repr.fgn_ok]), and allocations may put any block there. *)
+Definition fgn_inert (h : heap) (x : value) : Prop := ∀ k, In k (fkeys x) → inert h (fw k).
+
+(** A set [K] of keys whose foreign words are [inert] in [h]. *)
+Definition keys_inert (K : nat → Prop) (h : heap) : Prop := ∀ k, K k → inert h (fw k).
+
+Definition fgn_cell (h : heap) (c : cell) : Prop :=
+  fgn_inert h (cell_atom c) ∧ ∀ y, y ∈ cell_args c → fgn_inert h y.
 
 Definition cells_ok (m : locmap) (h : heap) : Prop :=
   ∀ l b, m !! l = Some b → ∃ t ws, h !! b = Some (Block t ws) ∧
@@ -116,10 +134,10 @@ Proof.
   - by move=> c /list_elem_of_fmap [n [? _]].
 Qed.
 
-Lemma no_code m h x c : fw_ok h → repr_val acc_pc fw m h x (WCode c) → False.
+Lemma no_code m h x c : fgn_inert h x → repr_val acc_pc fw m h x (WCode c) → False.
 Proof.
   move=> Hfw H. inversion H; subst.
-  - have := Hfw k. by rw H0.
+  - have := Hfw k (or_introl erefl). by rw H0.
   - move: H0. rw /ptr_word. by case_bool_decide.
 Qed.
 
@@ -228,66 +246,98 @@ Proof.
     apply: cps_ok Hc _ => c' Hc'. apply: H2. exact: list_elem_of_fmap_2.
 Qed.
 
+Lemma fgn_inert_list h fs :
+  (∀ k, In k (flat_map fkeys fs) → inert h (fw k)) ↔ ∀ y, y ∈ fs → fgn_inert h y.
+Proof.
+  split.
+  - move=> H y Hy k Hk. apply: H. apply/in_flat_map. exists y. split=> //. exact/list_elem_of_In.
+  - move=> H k /in_flat_map [y [Hy Hk]]. exact: H _ (proj2 (list_elem_of_In _ _) Hy) _ Hk.
+Qed.
+
+Lemma fgn_inert_weaken h h' x : h ⊆ h' → fgn_inert h x → fgn_inert h' x.
+Proof. move=> Hs H k Hk. exact: inert_weaken Hs (H k Hk). Qed.
+
+(** The keys of [x] are among those of [y]. *)
+Lemma fgn_inert_keys h x y :
+  (∀ k, In k (fkeys x) → In k (fkeys y)) → fgn_inert h y → fgn_inert h x.
+Proof. move=> Hk H k Hx. exact: H _ (Hk _ Hx). Qed.
+
+Lemma keys_inert_weaken K h h' : h ⊆ h' → keys_inert K h → keys_inert K h'.
+Proof. move=> Hs H k Hk. exact: inert_weaken Hs (H k Hk). Qed.
+
+Lemma fgn_inert_of_keys K h x : keys_inert K h → (∀ k, In k (fkeys x) → K k) → fgn_inert h x.
+Proof. move=> H Hx k Hk. exact: H _ (Hx _ Hk). Qed.
+
+(** The values whose foreign words are immediates (e.g. [Load.plain] ones). *)
+Lemma fgn_inert_int h x : (∀ k, In k (fkeys x) → ∃ n, fw k = WInt n) → fgn_inert h x.
+Proof. move=> H k Hk. by case: (H k Hk) => n ->. Qed.
+
 Lemma forall2_wok m h xs ws :
-  Forall2 (λ x w, vb x = true → wok m h w) xs ws → forallb vb xs = true →
+  Forall2 (λ x w, fgn_inert h x → vb x = true → wok m h w) xs ws →
+  (∀ y, y ∈ xs → fgn_inert h y) → forallb vb xs = true →
   ∀ w, w ∈ ws → wok m h w.
 Proof.
-  elim=> [|x w xs' ws' Hx _ IH] /= H w'; first by move=> /elem_of_nil.
-  move: H => /andb_prop [H1 H2] /elem_of_cons [->|Hin]; [exact: Hx|exact: IH].
+  elim=> [|x w xs' ws' Hx _ IH] /= Hf H w'; first by move=> /elem_of_nil.
+  move: H => /andb_prop [H1 H2] /elem_of_cons [->|Hin].
+  - exact: Hx (Hf _ (list_elem_of_here _ _)) H1.
+  - apply: IH _ H2 _ Hin => y Hy. apply: Hf. exact: list_elem_of_further.
 Qed.
 
 Lemma forall2_no_code m h xs ws c :
-  fw_ok h → Forall2 (repr_val acc_pc fw m h) xs ws → WCode c ∈ ws → False.
+  (∀ y, y ∈ xs → fgn_inert h y) → Forall2 (repr_val acc_pc fw m h) xs ws → WCode c ∈ ws → False.
 Proof.
   move=> Hfw Hxs /list_elem_of_lookup [j Hj].
-  case: (Forall2_lookup_r _ _ _ _ _ Hxs Hj) => x [_ Hx]. exact: no_code Hfw Hx.
+  case: (Forall2_lookup_r _ _ _ _ _ Hxs Hj) => x [Hxj Hx].
+  exact: no_code (Hfw _ (list_elem_of_lookup_2 _ _ _ Hxj)) Hx.
 Qed.
 
 Lemma wok_of_repr m h x w :
-  fw_ok h → B acc_pc = true → repr_val acc_pc fw m h x w → vb x = true → wok m h w.
+  fgn_inert h x → B acc_pc = true → repr_val acc_pc fw m h x w → vb x = true → wok m h w.
 Proof.
-  move=> Hfw HB Hx. elim/repr_val_ind': Hx; try by constructor.
-  - move=> t fs b ws Hb Hfs IH Hn /= Hv. apply: (wok_block _ _ (WPtr b) b t ws erefl Hb).
-    + exact: forall2_wok IH Hv.
-    + move=> c Hc. by case: (forall2_no_code _ _ _ _ _ Hfw Hfs Hc).
-  - move=> cp info env b c ws Hb Hc Hfs IH Hn /= /andb_prop [Hcp Hv].
+  move=> Hf0 HB Hx. move: Hf0. elim/repr_val_ind': Hx; try by constructor.
+  - move=> t fs b ws Hb Hfs IH Hn /= /fgn_inert_list Hf Hv.
+    apply: (wok_block _ _ (WPtr b) b t ws erefl Hb).
+    + exact: forall2_wok IH Hf Hv.
+    + move=> c Hc. by case: (forall2_no_code _ _ _ _ _ Hf Hfs Hc).
+  - move=> cp info env b c ws Hb Hc Hfs IH Hn /= /fgn_inert_list Hf /andb_prop [Hcp Hv].
     apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
     + move=> w' /elem_of_cons [->|/elem_of_cons [->|Hw']]; try by constructor.
-      exact: forall2_wok IH Hv _ Hw'.
+      exact: forall2_wok IH Hf Hv _ Hw'.
     + move=> c' /elem_of_cons [[->]|/elem_of_cons [//|Hw']]; first exact: B_of_cp Hc Hcp.
-      by case: (forall2_no_code _ _ _ _ _ Hfw Hfs Hw').
-  - move=> k _ _. exact: inert_wok.
-  - move=> cp b c Hb Hc Hn /= Hcp. apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
+      by case: (forall2_no_code _ _ _ _ _ Hf Hfs Hw').
+  - move=> k _ Hf _. exact: inert_wok (Hf k (or_introl erefl)).
+  - move=> cp b c Hb Hc Hn _ /= Hcp. apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
     + move=> w' /list_elem_of_singleton ->. by constructor.
     + move=> c' /list_elem_of_singleton [->]. exact: B_of_cp Hc Hcp.
-  - move=> cps env i b cs ws Hb Hc Hfs IH Hi Hl Hn /= /andb_prop [Hcp Hv].
+  - move=> cps env i b cs ws Hb Hc Hfs IH Hi Hl Hn /= /fgn_inert_list Hf /andb_prop [Hcp Hv].
     apply: (wok_block _ _ _ b _ _ (word_blk_ptr_word _ _) Hb).
     + move=> w' /elem_of_app [/rec_funs_elem [[c [_ ->]]|[n ->]]|Hw']; try by constructor.
-      exact: forall2_wok IH Hv _ Hw'.
+      exact: forall2_wok IH Hf Hv _ Hw'.
     + move=> c' /elem_of_app [/rec_funs_elem [[c [Hc' [->]]]|[n //]]|Hw'].
       * exact: B_of_cps HB Hc Hcp _ Hc'.
-      * by case: (forall2_no_code _ _ _ _ _ Hfw Hfs Hw').
-  - move=> cps b cs Hb Hc Hn /= Hcp. apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
+      * by case: (forall2_no_code _ _ _ _ _ Hf Hfs Hw').
+  - move=> cps b cs Hb Hc Hn _ /= Hcp. apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
     + move=> w' /list_elem_of_fmap [c [-> _]]. by constructor.
     + move=> c' /list_elem_of_fmap [c [[->] Hc']]. exact: B_of_cps HB Hc Hcp _ Hc'.
-  - move=> l b Hl _. exact: (wok_cell _ _ (WPtr b) l b erefl Hl).
+  - move=> l b Hl _ _. exact: (wok_cell _ _ (WPtr b) l b erefl Hl).
 Qed.
 
 Lemma wgood_of_repr m h x w :
-  fw_ok h → B acc_pc = true → repr_val acc_pc fw m h x w → vb x = true → wgood m h w.
+  fgn_inert h x → B acc_pc = true → repr_val acc_pc fw m h x w → vb x = true → wgood m h w.
 Proof. move=> Hfw HB Hx Hv. apply: wok_wgood. exact: wok_of_repr Hx Hv. Qed.
 
 (** Two readings of one word agree on [vb]. *)
 Lemma repr_val_vb_det m h x x' w :
-  fw_ok h → B acc_pc = true →
+  fgn_inert h x → B acc_pc = true →
   repr_val acc_pc fw m h x w → repr_val acc_pc fw m h x' w → vb x = true → vb x' = true.
 Proof. move=> Hfw HB Hx Hx' Hv. exact: wgood_of_repr Hfw HB Hx Hv _ Hx'. Qed.
 
 Lemma wgood_weaken m h h' x w :
-  h ⊆ h' → fw_ok h' → B acc_pc = true →
+  h ⊆ h' → fgn_inert h x → B acc_pc = true →
   repr_val acc_pc fw m h x w → wgood m h w → wgood m h' w.
 Proof.
-  move=> Hs Hfw HB Hx Hg. exact: (wgood_of_repr _ _ _ _ Hfw HB (repr_val_weaken Hs Hx) (Hg _ Hx)).
+  move=> Hs Hfw HB Hx Hg.
+  exact: (wgood_of_repr _ _ _ _ (fgn_inert_weaken _ _ _ Hs Hfw) HB (repr_val_weaken Hs Hx) (Hg _ Hx)).
 Qed.
 
 (** The fields of a block read as a [Vblock]. *)
@@ -307,21 +357,23 @@ Qed.
 (** ** Cells *)
 
 Lemma cells_ok_of_store m h st :
-  fw_ok h → B acc_pc = true → store_inv acc_pc fw m h st → forallb (CodeBound.cb B) st = true →
-  cells_ok m h.
+  Forall (fgn_cell h) st → B acc_pc = true → store_inv acc_pc fw m h st →
+  forallb (CodeBound.cb B) st = true → cells_ok m h.
 Proof.
-  move=> Hfw HB [_ Hc] /forallb_forall Hst l b Hl.
+  move=> /Forall_forall Hfw HB [_ Hc] /forallb_forall Hst l b Hl.
   case: (Hc _ _ Hl) => c [wa [ws [Hn [Hb [Ha Hws]]]]].
   move: (Hst _ (nth_error_In _ _ Hn)) => /andb_prop [Hva Hvs].
-  have IH : Forall2 (λ x w, vb x = true → wok m h w) (cell_args c) ws.
-  { elim: Hws {Hn Hvs} => [|x w' xs ws' Hx _ IH]; constructor=> // Hv. exact: wok_of_repr Hx Hv. }
+  case: (Hfw _ (proj2 (list_elem_of_In _ _) (nth_error_In _ _ Hn))) => Hfa Hfs.
+  have IH : Forall2 (λ x w, fgn_inert h x → vb x = true → wok m h w) (cell_args c) ws.
+  { elim: Hws {Hn Hvs Hfs} => [|x w' xs ws' Hx _ IH]; constructor=> // Hf Hv.
+    exact: wok_of_repr Hf HB Hx Hv. }
   exists Closure_tag, (WCode acc_pc :: WInt closure_info :: wa :: ws). split=> //. split.
   - move=> w /elem_of_cons [->|/elem_of_cons [->|/elem_of_cons [->|Hw]]]; try by constructor.
-    + exact: wok_of_repr Ha Hva.
-    + exact: forall2_wok IH Hvs _ Hw.
+    + exact: wok_of_repr Hfa HB Ha Hva.
+    + exact: forall2_wok IH Hfs Hvs _ Hw.
   - move=> c' /elem_of_cons [[->] //|/elem_of_cons [//|/elem_of_cons [Hw|Hw]]].
-    + subst wa. by case: (no_code _ _ _ _ Hfw Ha).
-    + by case: (forall2_no_code _ _ _ _ _ Hfw Hws Hw).
+    + subst wa. by case: (no_code _ _ _ _ Hfa Ha).
+    + by case: (forall2_no_code _ _ _ _ _ Hfs Hws Hw).
 Qed.
 
 (** The store of a state whose cells are all in the location map. *)
