@@ -16,7 +16,7 @@ From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram
 From VMC.Compile Require StaticSyn Static.
 From VMC.Repr Require Model ModelInt63.
 From VMC.Refine Require Repr SimSwitch SimInt63 Boundary ProgCheck.
-From VMC.Refine Require Import ConvL3 ReprGood.
+From VMC.Refine Require Import ConvL3 ReprGood ForeignKeep.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix ConvM ConvL3Read ConvL3Reentry
   ConvL3Back ConvL3Fix ReadyDefs ConvL3Typed ConvL3Pre ReentryPre.
 From VMC.Lambda Require Import Syntax Eval Conv Denote Ctable CtableSound.
@@ -106,7 +106,7 @@ Qed.
 
 Section Post.
 Variables (R : rside) (na : nat).
-Hypotheses (HR : side_ok ge D G R) (Hpre : pre_ok ge R na) (Hfgn : fgn_run_ok ge R).
+Hypotheses (HR : side_ok ge D G R) (Hpre : pre_ok ge R na).
 
 #[local] Abbreviation B := (rs_B ge R).
 #[local] Abbreviation prog := (rs_prog ge R).
@@ -125,7 +125,7 @@ Lemma reentry_post_fgn_m sl W m σ0 s0 sf W' v h1 r :
   const_slotsW ge prog gd (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G W ->
   Forall (fgn_inert fw (Model.st_heap σ0)) gd ->
   SimSwitch.repr_gd_n gd (rs_acc R) fw (rs_gdp R) na m (Model.st_heap σ0) ->
-  Repr.repr_state (rs_acc R) fw m σ0 s0 -> fgn_state fw (Model.st_heap σ0) s0 ->
+  Repr.repr_state (rs_acc R) fw m σ0 s0 -> fgn_live fw (Model.st_heap σ0) s0 ->
   CodeBound.binv B s0 ->
   Dyn.gstar (off:=0) prog gd s0 sf -> Machine.step_rel prog gd sf (Machine.Halt sf) ->
   wle W W' -> rs_vrel ge R sl W' v (Machine.st_accu sf) ->
@@ -136,15 +136,17 @@ Lemma reentry_post_fgn_m sl W m σ0 s0 sf W' v h1 r :
 Proof.
 move=> Hcs Hfgd Hgd Hload Hfs Hb Hgs Hh HW Hv Hsto [σ1 [Hrun [Hfin <-]]].
 have Hst := Dyn.gstar_star _ _ _ _ Hgs.
-have [s' [m' [Hs' [Hr' Hgd']]]] := SimInt63.vm_star_pi_refine prog gd (rs_acc R) fw
-  (rs_gdp R) (so_acc _ _ _ _ HR) (so_int32 _ _ _ _ HR)
-  (compile_program_tailcall ge (so_const_gd _ _ _ _ HR) _) σ0 σ1 s0 Hload Hgd Hrun
-  (halt_safe _ _ _ _ Hst Hh) (accu_ok_of_halt _ _ _ _ Hgs Hh).
+have [s' [m' [Hs' [Hr' [Hgd' [Hdom [Hlive Hfg]]]]]]] := fgn_star prog gd (rs_acc R) fw (rs_gdp R)
+  (so_acc _ _ _ _ HR) (so_int32 _ _ _ _ HR) (compile_program_tailcall ge (so_const_gd _ _ _ _ HR) _)
+  (na := na) m σ0 σ1 s0 Hload Hgd (halt_safe _ _ _ _ Hst Hh) (accu_ok_of_halt _ _ _ _ Hgs Hh)
+  Hfs Hfgd Hrun.
 have [Hh' Hv1] := VMC.Refine.Sim.final_refine prog gd (rs_acc R) fw (so_acc _ _ _ _ HR)
   _ _ _ Hr' Hfin.
 have E := halt_unique _ _ _ _ _ Hs' Hh' Hst Hh; subst s'.
 have Hb' := CodeBound.binv_star _ _ _ _ (pre_lcheck R na Hpre) (pre_gd_vb R na Hpre) _ _ Hb Hst.
-have [Hfa [Hfc Hfg]] := Hfgn _ _ _ _ _ _ Hload Hfs Hfgd Hst Hh Hrun Hfin.
+have Hfa : fgn_inert fw (Model.st_heap σ1) (Machine.st_accu sf) by apply: (proj1 Hlive); left.
+have Hfc : fgn_store fw m' (Model.st_heap σ1) (Machine.st_store sf).
+  by move=> l c Hl Hc; exact: (proj2 Hlive) l c (Hdom l Hl) Hc.
 have HB := po_acc _ _ _ Hpre.
 have Hsi : Repr.store_inv (rs_acc R) fw m' (Model.st_heap σ1) (Machine.st_store sf)
   by case: Hr'.
@@ -161,7 +163,7 @@ Qed.
 (** The same from a snapshot of the start heap. *)
 Lemma reentry_post_fgn sl X σ0 s0 sf W' v h1 r :
   rsnap ge G R sl X (Model.st_heap σ0) -> rgood ge R na X (Model.st_heap σ0) ->
-  Repr.repr_state (rs_acc R) fw (sn_m X) σ0 s0 -> fgn_state fw (Model.st_heap σ0) s0 ->
+  Repr.repr_state (rs_acc R) fw (sn_m X) σ0 s0 -> fgn_live fw (Model.st_heap σ0) s0 ->
   CodeBound.binv B s0 ->
   Dyn.gstar (off:=0) prog gd s0 sf -> Machine.step_rel prog gd sf (Machine.Halt sf) ->
   wle (sn_W X) W' -> rs_vrel ge R sl W' v (Machine.st_accu sf) ->
