@@ -14,6 +14,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix ConvM ConvL3
 From VMC.Lambda Require Import Syntax Eval Conv Denote Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
+From stdpp Require list.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 
@@ -123,7 +124,66 @@ Qed.
 
 End Generic.
 
-Lemma probe_xx : True.
-Proof. Admitted.
+(** ** The re-entries of a stuck match and of a block of cofixpoints *)
+
+Section Kinds.
+Variables (ge : glob_env) (D : odec) (G : ctable).
+Context {UB : ctable_univs_bounded G} {GG : ge_global ge}.
+Hypothesis (Hpay : pay_inert D).
+(** The foreign words stay inert along a run of a re-entry. *)
+Hypothesis (Hfw_run : forall (R : rside) σ0 h1 r, run3 (rs_side ge R) σ0 h1 r ->
+  fw_ok (rs_fw R) (Model.st_heap σ0) -> fw_ok (rs_fw R) h1).
+
+Lemma vbs_of_wok (R : rside) X h xs ws :
+  Forall2 (rrepr R X h) xs ws -> (forall w, base.elem_of w ws -> wok (rs_B ge R) (sn_m X) h w) ->
+  forallb (CodeBound.vb (rs_B ge R)) xs.
+Proof.
+elim=> [|x w xs' ws' Hx _ IH] //= Hw; apply/andP; split.
+- exact: wok_wgood (Hw _ (stdpp.base.list_elem_of_here _ _)) _ Hx.
+- by apply: IH => w' Hw'; apply: Hw; apply: stdpp.base.list_elem_of_further.
+Qed.
+
+Lemma type_pre (R : rside) na sl X h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
+  side_ok ge D G R -> pre_ok ge R na ->
+  rs_arel ge R sl (sn_W X) (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
+  rrepr R X h xz zw -> read_switch h zw sw3 -> rsnap ge G R sl X h ->
+  rgood ge R na X h -> wok (rs_B ge R) (sn_m X) h zw ->
+  eval_sl G sl ρ pt vt -> type_of_switch3 (rs_side ge R) h sw3 h1 r ->
+  type_of_switch3_with run3_safe (rs_side ge R) h sw3 h1 r /\
+  exists X', wle (sn_W X) (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r vt /\
+    rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+Proof.
+move=> Hok Hp Har Hz Hrs Hs [Hco [Hcb [Hfw Hgd]]] Hwz Hev Ht.
+have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ _ Har; subst xz.
+have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ _ Hz Hrs.
+have [HBt [_ [_ [Hwe Hws]]]] := read_switch_wok _ _ _ _ _ Hco Hwz Hrs.
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (type_st sw3 h)
+    (type_state (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) []
+       (sn_sto X)).
+{ constructor => /=.
+  - by [].
+  - by rw app_nil_r; apply/Repr.repr_stack_vals.
+  - exact: Repr.RInt.
+  - exact: He.
+  - by [].
+  - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
+have Hcs := rsnap_consts ge G R sl X h Hs.
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
+have [W' [s' [HW [Hgs [Hh [Hv Hsto']]]]]] := type_reentry_gs (UB := UB) (GG := GG) ge _ _ _ (rs_ak R) sl G
+  (sn_W X) Hcs acc ci ρ pt brs xacc _ _ vt [] (sn_sto X) Har erefl Hev Hsto.
+have Hb : CodeBound.binv (rs_B ge R)
+    (type_state (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) []
+       (sn_sto X)).
+{ apply: binv_type_state => //=; first by rw -Etc.
+  - exact: vbs_of_wok Hsv Hws.
+  - exact: wok_wgood Hwe _ He. }
+split; first split => //.
+  by apply: (reentry_pre ge D G R na (sn_m X) _ _ _ Hok Hp _ Hload Hb Hgs Hh).
+apply: (reentry_post ge D G R na sl (sn_W X) (sn_m X) _ _ _ W' vt h1 r Hok Hp
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Ht (Hfw_run R _ _ _ Ht Hfw)).
+exact: Hgd.
+Qed.
+
+End Kinds.
 
 End PrimTable.
