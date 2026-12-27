@@ -574,7 +574,7 @@ Section run.
     repr_state acc_pc fw m σ s → repr_gd m (st_heap σ) →
     (∀ v, In v (root_vals s) → fgn_inert fw (st_heap σ) v) →
     fgn_store fw m (st_heap σ) (M.st_store s) → fgn_live fw gd (st_heap σ) s.
-  Proof.
+  Proof using prog_acc prog_int32 gd_tailcall.
     move=> Hr Hgd Hv Hs. split=> // l c Hl Hc. exact: Hs _ _ (lreach_mapped _ _ _ _ Hr Hgd Hl) Hc.
   Qed.
 

@@ -71,9 +71,6 @@ Fixpoint fkeys (x : value) : list nat :=
     ([Repr.fgn_ok]), and allocations may put any block there. *)
 Definition fgn_inert (h : heap) (x : value) : Prop := ∀ k, In k (fkeys x) → inert h (fw k).
 
-(** A set [K] of keys whose foreign words are [inert] in [h]. *)
-Definition keys_inert (K : nat → Prop) (h : heap) : Prop := ∀ k, K k → inert h (fw k).
-
 Definition fgn_cell (h : heap) (c : cell) : Prop :=
   fgn_inert h (cell_atom c) ∧ ∀ y, y ∈ cell_args c → fgn_inert h y.
 
@@ -265,12 +262,6 @@ Proof. move=> Hs H k Hk. exact: inert_weaken Hs (H k Hk). Qed.
 Lemma fgn_inert_keys h x y :
   (∀ k, In k (fkeys x) → In k (fkeys y)) → fgn_inert h y → fgn_inert h x.
 Proof. move=> Hk H k Hx. exact: H _ (Hk _ Hx). Qed.
-
-Lemma keys_inert_weaken K h h' : h ⊆ h' → keys_inert K h → keys_inert K h'.
-Proof. move=> Hs H k Hk. exact: inert_weaken Hs (H k Hk). Qed.
-
-Lemma fgn_inert_of_keys K h x : keys_inert K h → (∀ k, In k (fkeys x) → K k) → fgn_inert h x.
-Proof. move=> H Hx k Hk. exact: H _ (Hx _ Hk). Qed.
 
 (** The values whose foreign words are immediates (e.g. [Load.plain] ones). *)
 Lemma fgn_inert_int h x : (∀ k, In k (fkeys x) → ∃ n, fw k = WInt n) → fgn_inert h x.
