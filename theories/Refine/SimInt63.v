@@ -816,7 +816,7 @@ Section sim_int63.
     repr_state m σ0 s0 → repr_gd m (st_heap σ0) → safe prog gd s0 →
     stack_ok prog gd = true → inv (need_table prog) s0 cap →
     (∀ s, M.star prog gd s0 s → l2_ok_n prog gd na s) →
-    (∀ s, M.star prog gd s0 s → l2_pending s) →
+    (∀ s s', M.star prog gd s0 s → M.step_rel prog gd s (M.Continue s') → l2_pending s) →
     (∀ s, M.star prog gd s0 s → l2_pi_ok prog s) →
     accu_ok prog gd s0 →
     vm_safe_pi prog acc_pc gdp cap σ0.
@@ -826,7 +826,7 @@ Section sim_int63.
     case: (cap_run_pi_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe Hacc) => /= s [ms [Hcs [Hrs Hgds]]].
     have Hs := cstar_star _ _ _ _ _ _ Hcs.
     have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (Hok t Ht)) Hcs.
-    case: (Hok _ Hs) => _ Hl. have Hpd := Hpend _ Hs. have Hco := Hcok _ Hs.
+    case: (Hok _ Hs) => _ Hl. have Hco := Hcok _ Hs.
     have [o /M.step_sound Ho] := Hsafe _ Hs.
     have Hlen := Forall2_length _ _ _ (rs_stack _ _ _ _ Hrs).
     split; first by clear -Hcap Hlen; move: Hcap; rw /margin; lia.
@@ -872,6 +872,7 @@ Section sim_int63.
     have Hprog := progress_pi _ _ _ Hrs Hgds (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Ho.
     clear Href.
     case: o Ho Hprog => s' Ho /=; last by left.
+    have Hpd := Hpend _ _ Hs (M.step_complete _ _ _ _ Ho).
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split; first exact: handler_pi_op Hh.
     split; first exact Hop. split; first exact Hh.

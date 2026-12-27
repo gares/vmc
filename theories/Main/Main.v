@@ -478,7 +478,7 @@ apply: (SimInt63.vm_safe_pi_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_sma
 - exact: Hstk.
 - exact: Hinit.
 - exact: Hl2.
-- exact: Hpend.
+- exact: (fun s _ Hs _ => Hpend s Hs).
 - exact: Hco.
 - exact: Hacc.
 Qed.
