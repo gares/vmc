@@ -68,12 +68,15 @@ Record pre_ok (ge : glob_env) (R : rside) (na : nat) : Prop := {
   po_small : Boundary.prog_small (rs_prog ge R);
   po_stack : StackCheck.stack_ok (rs_prog ge R) (pg_globals (rs_P ge R)) = true;
   po_reentry : ProgCheck.reentry_check (rs_prog ge R) (Static.image_bounds ge (rs_lam R)) na = true;
-  po_acc : rs_B ge R (rs_acc R) = true }.
+  po_acc : rs_B ge R (rs_acc R) = true;
+  po_stop : rs_B ge R (rs_stop R) = true;
+  po_popstop : forall n p, rs_popstop R n = Some p -> rs_B ge R p = true }.
 
-(** The heap of a snapshot: good cells, inert foreign words, an atom table
-    of at least [na] entries. *)
+(** The heap of a snapshot: good cells, a good store, inert foreign
+    words, an atom table of at least [na] entries. *)
 Definition rgood (ge : glob_env) (R : rside) (na : nat) (X : snap) (h : heap) : Prop :=
-  cells_ok (rs_B ge R) (sn_m X) h /\ fw_ok (rs_fw R) h /\
+  cells_ok (rs_B ge R) (sn_m X) h /\ forallb (CodeBound.cb (rs_B ge R)) (sn_sto X) /\
+  fw_ok (rs_fw R) h /\
   SimSwitch.repr_gd_n (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_gdp R) na (sn_m X) h.
 
 Variables (na1 na2 : nat).
