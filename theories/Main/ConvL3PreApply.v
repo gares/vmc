@@ -11,8 +11,7 @@
     ([fix_bodies_good]).
 
     The readings of the words compared are [rreads_fgn]; the foreign words
-    after a run are given by the hypothesis [fgn_run_ok]
-    (ConvL3PreRun.v). *)
+    after a run are given by [ForeignKeep.fgn_star] (ConvL3PreRun.v). *)
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
@@ -26,6 +25,11 @@ From VMC.Refine Require Repr SimSwitch SimInt63 Boundary ProgCheck.
 From VMC.Refine Require Import ConvL3 ReprGood.
 From VMC.Main Require Import Slice Reentry ReentryFix ConvM ConvL3Read ConvL3Reentry ReadyDefs
   ReadyClos ReadyFix ConvL3Back ConvL3Fix ConvL3Typed ConvL3Pre ReentryPre ConvL3PreRun.
+From VMC.Refine Require Import ForeignKeep.
+From VMC.Machine Require Import Opcodes.
+From VMC.Compile Require Import SimEmit SimBack.
+From VMC.Main Require Import ReentrySwitch ConvL3Code ReentryBack VrelMono ConvL3Whd.
+From VMC.Util Require StdppLists.
 From VMC.Lambda Require Import Syntax Eval Conv Denote Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
@@ -56,7 +60,27 @@ Lemma fresh_repr_fgn (R : rside) sl X h k ws :
   exists xs, Forall2 (rrepr R X h) xs ws /\ Forall2 (rs_vrel ge R sl (sn_W X)) (Conv.fresh k #|ws|) xs /\
     Forall (fgn_inert (rs_fw R) h) xs.
 Proof.
-Admitted.
+move=> Hpay Hok Hs; elim: ws k => [|w ws IH] k /=; first by exists [].
+move=> [[b [ba [p [-> [Hb [Hba [Hp Hpok]]]]]]] /IH [xs [Hxs [Hvs Hfs]]]].
+have Hin := Hpay _ _ _ Hp Hpok.
+have [key [Ep Ek]] := so_rel_fw _ _ _ _ Hok _ _ _ Hp; subst p.
+exists (Values.accu_of (Values.atom_id key) [] :: xs); split; [|split].
+- constructor => //.
+  have Hnb := rel_accu_not_cell _ _ _ _ _ _ _ _ _ Hs Hb Hba.
+  have Hnba := rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hba ltac:(by []).
+  apply: Repr.repr_clos Hb _ _ _ Hnb => //.
+  constructor => //.
+  apply: Repr.RBlock Hba _ Hnba.
+  constructor => //; apply: Repr.RForeign.
+  move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
+  case: (rs_fw R key) => //= bp [bl [Hbl Ht]]; split; first by exists bl.
+  by case: bl Hbl Ht => t fs /= Hbl Ht; exact: rsnap_not_cell_tag Hs Hbl Ht.
+- constructor => //.
+  apply: Sim.vr_accu => //; apply: Sim.ar_rel => // kn Ekn; subst key.
+  exact: so_const_norel _ _ _ _ Hok _ _ _ Hp.
+- constructor => //.
+  by move=> k' /= [<-|[]].
+Qed.
 
 Lemma read_fix_reads_fgn (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
   (forall key c, rs_fw R key <> Model.WCode c) ->
@@ -133,7 +157,7 @@ subst cs1.
 split => //; split => //; split => //.
 exists md, lbls, FVT, fvs, (ws1 ++ [Model.WPtr bt]); do 6 (split => //).
 rw -app_assoc; do 3 (split => //).
-move=> key Hk; apply: Hfx; rw /= flat_map_app in_app_iff; by left.
+move=> key Hk; apply: Hfx => /=; rw !flat_map_app !in_app_iff /=; tauto.
 Qed.
 
 Lemma read_fix_env_fgn (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
@@ -157,7 +181,7 @@ have [_ [Hntc [Einf [md [lbls [FVT [fvs [ws [Hfc [Hmo [Hwf [HFV [Huf [Ecs [Efs [
 exists md, lbls, FVT, fvs; do 5 (split => //).
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
-split; last by move=> key; rw /= flat_map_app in_app_iff /= => -[Hk|[]]; exact: Hff.
+split; last by move=> key Hk; apply: Hff; move: Hk => /=; rw !flat_map_app !in_app_iff /=; tauto.
 have -> : (inf - 2 = 3 * Z.of_nat (#|defs| - 1))%Z by lia.
 inversion Hrf as [? ? ? ? ? ? ? _ Hb]; subst.
 apply: Repr.RInfix; first exact: Hb.
@@ -238,17 +262,16 @@ split.
     - exact: (add_grabrec_short _ _ _ _ _ _ _ _ _ Hpl E).1.
     - exact: (add_grabrec_words' _ _ _ _ _ _ _ _ _ Hpl ltac:(by rw E)).1. }
   have Hncj : Repr.not_cell (sn_m X) bj.
-    by apply: (rsnap_not_cell_field0 R sl X h0 bj _ _ _ RESTART Hok Hs0 Hbj erefl Hrs).
+    by apply: (rsnap_not_cell_field0 ge D G R sl X h0 bj _ _ _ RESTART Hok Hs0 Hbj erefl Hrs).
   have [p0 Ep0] : is_Some (ps !! 0) by apply: lookup_lt_is_Some_2; lia.
   have Hncb : Repr.not_cell (sn_m X) b'.
-  { apply: (rsnap_not_cell_field0 R sl X h0 b' _ _ p0 MAKEACCU Hok Hs0 Hb' _ _) => //.
+  { apply: (rsnap_not_cell_field0 ge D G R sl X h0 b' _ _ p0 MAKEACCU Hok Hs0 Hb' _ _) => //.
     - rw (Model.rec_funs_code ps ws 0); last lia.
       by rw (list_lookup_total_correct _ _ _ Ep0).
     - by have [/is_op_fetch H _] := Hps _ _ Ep0. }
-  eexists; split; last split; last 1 first.
-  + move=> key; rw /= flat_map_app in_app_iff /= => -[[Hk|[]]|[]].
-    exact: inert_weaken Hsub (Hff _ Hk).
-  + exact: Hv.
+  eexists; split; last split; [|exact: Hv|].
+  2: { move=> key Hk; apply: inert_weaken Hsub (Hff _ _); move: Hk => /=.
+       rw !flat_map_app !in_app_iff /=; tauto. }
   apply: Repr.RClos; [exact: Hbj|by []| |exact: Hncj].
   constructor; last by constructor.
   have -> : (inf - 2 = 3 * Z.of_nat (#|defs| - 1))%Z by lia.
@@ -267,7 +290,7 @@ Section Run.
 Variables (ge : glob_env) (D : odec) (G : ctable).
 Context {UB : ctable_univs_bounded G} {GG : ge_global ge}.
 Variables (R : rside) (na : nat).
-Hypotheses (HR : side_ok ge D G R) (Hpre : pre_ok ge R na) (Hfgn : fgn_run_ok ge R).
+Hypotheses (HR : side_ok ge D G R) (Hpre : pre_ok ge R na).
 Hypothesis (Hpay : pay_inert D).
 
 #[local] Abbreviation B := (rs_B ge R).
@@ -278,18 +301,28 @@ Hypothesis (Hpay : pay_inert D).
 Lemma B_lcheck q : B q -> CodeBound.lcheck B na gd prog q.
 Proof. exact: pre_lcheck. Qed.
 
+Lemma live_of_store m σ s :
+  Repr.repr_state (rs_acc R) fw m σ s ->
+  (forall v, In v (root_vals s) -> fgn_inert fw (Model.st_heap σ) v) ->
+  fgn_store fw m (Model.st_heap σ) (Machine.st_store s) -> fgn_live fw (Model.st_heap σ) s.
+Proof.
+exact: (fgn_live_of_store prog gd (rs_acc R) fw (rs_gdp R) (so_acc _ _ _ _ HR) (so_int32 _ _ _ _ HR)
+  (compile_program_tailcall ge (so_const_gd _ _ _ _ HR) _) (na := na)).
+Qed.
+
 Lemma rgood_weaken X h h' : stdpp.base.subseteq h h' -> rgood ge R na X h -> rgood ge R na X h'.
 Proof.
 move=> Hs [Hc [Hst [Hfc [Hfg Hgd]]]]; split; first exact: cells_ok_weaken Hs Hc.
 split=> //; split.
-  apply: Forall_impl Hfc => c [Ha Hargs]; split; first exact: fgn_inert_weaken Hs Ha.
+  move=> l c Hl Hcl; have [Ha Hargs] := Hfc l c Hl Hcl.
+  split; first exact: fgn_inert_weaken Hs Ha.
   by move=> y Hy; apply: fgn_inert_weaken Hs (Hargs y Hy).
-split; first by apply: Forall_impl Hfg => v; exact: fgn_inert_weaken Hs.
+split; first by elim: Hfg => // v vs Hv _ IH; constructor => //; exact: fgn_inert_weaken Hs Hv.
 exact: SimSwitch.repr_gd_weaken Hs Hgd.
 Qed.
 
 #[local] Abbreviation rpost_good := (rpost_good ge G R na).
-#[local] Abbreviation reentry_post_fgn := (reentry_post_fgn ge D G R na HR Hpre Hfgn).
+#[local] Abbreviation reentry_post_fgn := (reentry_post_fgn ge D G R na HR Hpre).
 
 (** A closure applied to fresh variables. *)
 Lemma apply_pre sl X h f vf k m h1 r w :
@@ -334,15 +367,18 @@ have Hxsv : forallb (CodeBound.vb B) xs.
 have Hb := binv_apply_state B (rs_stop R) x xs [] (sn_sto X)
   (wok_wgood _ _ _ _ _ _ (wok_weaken _ _ _ _ _ Hsub Hf) _ Hx0) Hxsv (po_stop _ _ _ Hpre) erefl
   (proj1 (proj2 Hg0)).
-have Hfs : fgn_state fw h0 (apply_state (rs_stop R) x xs [] (sn_sto X)).
+have Hfs : fgn_live fw h0 (apply_state (rs_stop R) x xs [] (sn_sto X)).
 { have Hfx0 := fgn_inert_weaken _ _ _ _ Hsub Hfx.
-  split=> //; split=> //; split; last by case: Hg0 => _ [_ [H _]].
-  apply: Forall_app; split; last by repeat constructor => //= ? [].
-  by elim: Hfxs => //= y ys Hy _ IH; constructor. }
+  apply: live_of_store Hload _ _; last by case: Hg0 => _ [_ [H _]].
+  move=> y /=; rw flat_map_app /= => -[<-|[<-|]] //.
+  rw in_app_iff => -[|[<-|[]]]; last by move=> ? [].
+  elim: Hfxs => //= z zs Hz _ IH [<-|]; [exact: Hz|exact: IH]. }
 have [_ [_ [_ [_ Hgd]]]] := Hg0.
-have Hpre0 := reentry_pre ge D G R na _ _ _ _ HR Hpre Hgd Hload Hb Hgs Hhf.
+have Hpre0 := reentry_pre ge D G R na (sn_m X) (apply_st (rs_side ge R) c f ws h0) _ _ HR Hpre
+  Hgd Hload Hb Hgs Hhf.
 split; first by econstructor; eauto; split.
-exact: reentry_post_fgn Hs0 Hg0 Hload Hfs Hb Hgs Hhf HW Hvw Hsto' Hrun.
+exact: (reentry_post_fgn sl X (apply_st (rs_side ge R) c f ws h0) _ _ W' w h1 r Hs0 Hg0 Hload Hfs
+  Hb Hgs Hhf HW Hvw Hsto' Hrun).
 Qed.
 
 (** The type of the function [j] of a block of fixpoints
@@ -382,12 +418,14 @@ have Hb : CodeBound.binv B (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
   - have Hb0 : base.lookup b h = Some (Model.Block Model.Closure_tag fs) by case: Hrf.
     exact: (wok_wgood _ _ _ _ _ _ (wok_ptr B (sn_m X) h b (inf - 2) _ _ Hb0 Hfs Hcfs) _ He).
   - exact: (proj1 (proj2 Hg)). }
-have Hfs : fgn_state fw h (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
-{ split; first by move=> ? [].
-  split=> //; split=> //; by case: Hg => _ [_ [H _]]. }
+have Hlv : fgn_live fw h (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
+{ apply: live_of_store Hload _ _; last by case: Hg => _ [_ [H _]].
+  by move=> y /= [<-|[<-|[]]] //; move=> ? []. }
 have [_ [_ [_ [_ Hgd]]]] := Hg.
-split; first exact: reentry_pre HR Hpre Hgd Hload Hb Hgs Hh.
-exact: reentry_post_fgn Hs Hg Hload Hfs Hb Hgs Hh HW Hvw Hsto' Hrun.
+split; first exact: (reentry_pre ge D G R na (sn_m X)
+  (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ _ HR Hpre Hgd Hload Hb Hgs Hh).
+exact: (reentry_post_fgn sl X (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ _ W' vt h1 r Hs Hg
+  Hload Hlv Hb Hgs Hh HW Hvw Hsto' Hrun).
 Qed.
 
 (** The copy of a block of fixpoints and the closures of its functions
@@ -442,14 +480,14 @@ Variables (ge gem : glob_env) (D : odec).
 Context {GG : ge_global ge} {GGm : ge_global gem}.
 Hypotheses (Hgem : const_gd_ok gem) (Hpay : pay_inert D).
 Variables (R : rside) (na : nat).
-Hypotheses (HR : side_ok ge D (ccode Σ) R) (Hpre : pre_ok ge R na) (Hfgn : fgn_run_ok ge R).
+Hypotheses (HR : side_ok ge D (ccode Σ) R) (Hpre : pre_ok ge R na).
 
 #[local] Abbreviation B := (rs_B ge R).
 #[local] Abbreviation Am :=
   (fun f vs v => apply_ok (ccode Σ) f vs v /\ machine_apply gem Σ f vs v).
 #[local] Abbreviation rpost_good := (rpost_good ge (ccode Σ) R na).
 #[local] Abbreviation apply_pre :=
-  (apply_pre (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R na HR Hpre Hfgn Hpay).
+  (apply_pre (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R na HR Hpre Hpay).
 
 (** [ConvL3Typed.fun_side_r] with the precondition of the run. *)
 Lemma fun_side_pre sl X h k f ρ n b m h' r :
@@ -569,7 +607,7 @@ have Hone : forall j tc hr, nth_error tcs j = Some tc ->
   have [vt [Hev _]] := fix_type_run ge D (ccode Σ) R sl X h f ρ defs i0 b i fs cs tcs inf
     j d tc hr.1 hr.2 (so_fw_code _ _ _ _ HR) HR (rreads_of_fgn _ _ _ _ _ _ _ Hr) Hs Hrf Ed Etc Hrun Hnw.
   have [Hp Hpost] := fixtype_pre (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R na
-    HR Hpre Hfgn Hpay sl X h f ρ defs i0 b i fs cs tcs inf j d tc hr.1 hr.2 vt Hr Hs Hg Hwf Hrf Ed Etc Hev
+    HR Hpre sl X h f ρ defs i0 b i fs cs tcs inf j d tc hr.1 hr.2 vt Hr Hs Hg Hwf Hrf Ed Etc Hev
     Hrun.
   have Hev' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev.
   exists d; do 2 (split => //); exists vt; split.
