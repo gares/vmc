@@ -230,7 +230,7 @@ Definition l2_dyn_ok (prog : list Z) (s : M.state) : Prop :=
     l2_dyn prog op p s.
 
 Lemma l2_ok_of_bound (B : Z → bool) prog gd s0 :
-  (∀ q, B q = true → CodeBound.lcheck B gd prog q) →
+  (∀ q, B q = true → CodeBound.lcheck B 0 gd prog q) →
   (∀ q, B q = true → 0 ≤ q ≤ Z.of_nat (length prog)) →
   prog_small prog → forallb (CodeBound.vb B) gd = true → CodeBound.binv B s0 →
   safe prog gd s0 →
@@ -239,7 +239,7 @@ Lemma l2_ok_of_bound (B : Z → bool) prog gd s0 :
 Proof.
 move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst.
 case: (Hdyn s Hst) => Hpam Hd. split=> // op p Hpc Hop.
-have Hb := CodeBound.binv_star B prog gd Hc Hgd _ _ Hb0 Hst.
+have Hb := CodeBound.binv_star B 0 prog gd Hc Hgd _ _ Hb0 Hst.
 have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
 apply: (l2_instr_bound prog gd B Hc Hr Hs op p s Hpc Hp Hop _ (Hd _ _ Hpc Hop)).
 case: (Hsafe s Hst) => o Ho. exists o. exact: M.step_sound.

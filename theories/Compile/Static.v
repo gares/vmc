@@ -21,8 +21,8 @@
     The code after the program ([Emit.static_code]: the POP n; STOP
     fragments, the MAKEACCU fragments and ACCUMULATE) is checked by
     decoding it ([static_lcheck]). The MAKEACCU fragments are not in
-    [bset]: no instruction of the image leads to them, and [lcheck] rejects
-    MAKEACCU. [compiled_msb_saved]: it has a fragment for the size
+    [bset]: no instruction of the image leads to them, and [lcheck] with an
+    atom table of length [0] rejects MAKEACCU. [compiled_msb_saved]: it has a fragment for the size
     of every MAKESWITCHBLOCK of the image. *)
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
@@ -190,13 +190,13 @@ Lemma lcheck_succ q d p :
   | Iclosurerec _ _ _ _ | Iclosurecofix _ _ _ _ | Imakeswitchblock _ _ _ _ | Igrabrec _
   | Iconst _ | Ipushconst _ | Iensurestackcapacity _ | Imakeaccu _ => False
   | _ => True
-  end -> lcheck B gd c q.
+  end -> lcheck B 0 gd c q.
 Proof.
 move=> Hd Hp. rw /lcheck Hd. by case: d {Hd}. Qed.
 
 Lemma emit_instr_lcheck i q rest :
   kok i -> (forall x, i <> Klabel x) -> placed q (emit_instr i ++ rest) ->
-  B (q + isize (emit_instr i)) -> lcheck B gd c q.
+  B (q + isize (emit_instr i)) -> lcheck B 0 gd c q.
 Proof.
 move=> Hk Hl Hp HB.
 case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|u|kn|po kn];
@@ -269,19 +269,19 @@ Lemma lcheck_of_decode q d p :
   | Ipushoffsetclosure _ | Ipushconst _ | Ipushgetglobal _ => true
   | _ => false
   end ->
-  lcheck B gd c q.
+  lcheck B 0 gd c q.
 Proof. move=> Hd Hp H1 H2. rw /lcheck Hd. by case: d {Hd} H1 H2. Qed.
 
 Lemma step1_lcheck l q rest :
   Forall (fun i => kok i) l -> l <> [] ->
   placed q ((step1 l).1 ++ rest) -> B (q + isize (step1 l).1) ->
-  (exists x, (step1 l).1 = [Ldef x]) \/ lcheck B gd c q.
+  (exists x, (step1 l).1 = [Ldef x]) \/ lcheck B 0 gd c q.
 Proof.
 case: l => [//|i l] /Forall_cons_iff [Hi Hl] _.
 have Hdef : ~~ (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end) ->
     step1 (i :: l) = (emit_instr i, l) by case: i {Hi}.
 have Hemit : forall J, kok J -> (forall x, J <> Klabel x) ->
-    placed q (emit_instr J ++ rest) -> B (q + isize (emit_instr J)) -> lcheck B gd c q.
+    placed q (emit_instr J ++ rest) -> B (q + isize (emit_instr J)) -> lcheck B 0 gd c q.
 { move=> J HJ HJl Hp HB. exact: emit_instr_lcheck HJ HJl Hp HB. }
 case Hc: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end); last first.
 { rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?|?||?|?|?|?|? ?] Hi;
@@ -339,7 +339,7 @@ Lemma wins_lcheck W q0 rest :
   (forall w, In w W -> exists l', l' <> [] /\ Forall (fun i => kok i) l' /\ w = (step1 l').1) ->
   placed q0 (concat W ++ rest) ->
   (forall q, In q (starts q0 W) -> B q) ->
-  forall q, In q (starts q0 W) -> q = (q0 + isize (concat W))%Z \/ lcheck B gd c q.
+  forall q, In q (starts q0 W) -> q = (q0 + isize (concat W))%Z \/ lcheck B 0 gd c q.
 Proof.
 elim: W q0 => [|w W IH] q0 HW Hp HB q /=.
 - case=> // <-. left. lia.
@@ -350,8 +350,8 @@ elim: W q0 => [|w W IH] q0 HW Hp HB q /=.
   move: (Hp0) => /placed_app [Hp1 Hp2].
   have HB' : forall q, In q (starts (q0 + isize w) W) -> B q by move=> q' Hq'; apply: HB; right.
   have IH' := IH _ HW' Hp2 HB'.
-  have Hend : forall x, x = (q0 + isize w + isize (concat W))%Z \/ lcheck B gd c x ->
-              x = (q0 + isize (w ++ concat W))%Z \/ lcheck B gd c x.
+  have Hend : forall x, x = (q0 + isize w + isize (concat W))%Z \/ lcheck B 0 gd c x ->
+              x = (q0 + isize (w ++ concat W))%Z \/ lcheck B 0 gd c x.
   { move=> x [->|H]; [left; rw isize_app; lia|by right]. }
   case=> [<-|Hq]; last exact: Hend (IH' _ Hq).
   have Hp1' : placed q0 ((step1 l').1 ++ concat W ++ rest) by rw -Ew.
@@ -413,7 +413,7 @@ Proof. move=> Hd Hok Hp. exact: (decode_instr ge c gd lpos I d q rest Hd Hok Hp)
 Lemma seg_lcheck seg qs rest :
   seg_ok seg -> (1 <= qs)%Z -> placed qs (emit_code seg ++ rest) ->
   (forall q, In q (starts qs (wins_code seg)) -> B q) ->
-  forall q, In q (starts qs (wins_code seg)) -> q = (qs + isize (emit_code seg))%Z \/ lcheck B gd c q.
+  forall q, In q (starts qs (wins_code seg)) -> q = (qs + isize (emit_code seg))%Z \/ lcheck B 0 gd c q.
 Proof.
 move=> [h [b [-> [Hh Hb]]]] Hqs.
 have Hbody := wins_lcheck (wins_code b) _ rest (kok_wins b Hb).
@@ -480,7 +480,7 @@ case: Hh => [->|[[l [n ->]]|[[l ->]|[l [r [n ->]]]]]]; cbn [app] => Hp Hst.
   have B2 : B (qs + 2) by apply: Hst; right; right; left.
   have B3 : B (qs + 3) by apply: Hstb; exact: starts_head.
   rw emit_code_wins in Hpb.
-  have Hgr : lcheck B gd c qs.
+  have Hgr : lcheck B 0 gd c qs.
   { rw /lcheck. rw Hd1. split=> //. split=> //. split => //.
     by rw (_ : (qs + 2 + 1 = qs + 3)%Z); first lia. }
   move=> q [<-|[<-|[<-|Hq]]]; try by right.
@@ -525,7 +525,7 @@ case: Hh => [->|[[l [n ->]]|[[l ->]|[l [r [n ->]]]]]]; cbn [app] => Hp Hst.
   have B4 : B (qs + 4) by apply: Hst; do 4 right; left.
   have B6 : B (qs + 6) by apply: Hstb; exact: starts_head.
   rw emit_code_wins in Hpb.
-  have Hgr : lcheck B gd c (qs + 1).
+  have Hgr : lcheck B 0 gd c (qs + 1).
   { rw /lcheck. rw Hd2. split; first lia. split=> //. split.
     - by rw (_ : (qs + 3 + 1 = qs + 4)%Z); first lia.
     - move=> _. by rw (_ : (qs + 3 - 3 = qs)%Z); first lia. }
@@ -545,7 +545,7 @@ Lemma segs_lcheck segs qs rest :
   placed qs (concat (map emit_code segs) ++ rest) ->
   (forall q, In q (starts qs (concat (map wins_code segs))) -> B q) ->
   forall q, In q (starts qs (concat (map wins_code segs))) ->
-    q = (qs + isize (concat (map emit_code segs)))%Z \/ lcheck B gd c q.
+    q = (qs + isize (concat (map emit_code segs)))%Z \/ lcheck B 0 gd c q.
 Proof.
 elim: segs qs => [|seg segs IH] qs Hok Hqs Hp Hst q /=.
 - case=> // <-. left. lia.
@@ -556,7 +556,7 @@ elim: segs qs => [|seg segs IH] qs Hok Hqs Hp Hst q /=.
   { move=> q' Hq'. apply: Hst. apply/in_starts_app. right. by rw Ew. }
   have Hq1 : (1 <= qs + isize (emit_code seg))%Z by have := isize_nonneg (emit_code seg); lia.
   have H2 : forall q, In q (starts (qs + isize (emit_code seg)) (concat (map wins_code segs))) ->
-      q = (qs + isize (emit_code seg ++ concat (map emit_code segs)))%Z \/ lcheck B gd c q.
+      q = (qs + isize (emit_code seg ++ concat (map emit_code segs)))%Z \/ lcheck B 0 gd c q.
   { move=> q' Hq'. case: (IH _ Hok Hq1 Hp2 Hst2 q' Hq') => [->|H]; last by right.
     left. rw isize_app. lia. }
   move/in_starts_app. rw Ew. case=> Hq; last exact: H2.
@@ -750,7 +750,7 @@ case: Hq => [<-|[<-|//]].
 Qed.
 
 Lemma static_lcheck (B : Z -> bool) gd q : (forall x, In x (static_starts e N M) -> B x) ->
-  In q (e :: static_starts e N M) -> lcheck B gd c q.
+  In q (e :: static_starts e N M) -> lcheck B 0 gd c q.
 Proof.
 move=> HB /static_decode [d [p [Hd H]]]; rw /lcheck Hd.
 by case: d {Hd} H => // n /HB.
@@ -831,7 +831,7 @@ Qed.
 Definition link_wf : Prop := Forall (fun kb => link_ok kb /\ wf_branches kb.2) (ge_link ge).
 
 Theorem compiled_lcheck n : wf_lam n lam -> wf_branches lam -> link_wf ->
-  forall q, bset q -> lcheck bset (pg_globals (compile_program ge lam)) (pg_code (compile_program ge lam)) q.
+  forall q, bset q -> lcheck bset 0 (pg_globals (compile_program ge lam)) (pg_code (compile_program ge lam)) q.
 Proof.
 move=> Hwf Hwb Hlk q Hq.
 have Hlpos := bset_lpos.
@@ -844,7 +844,7 @@ have Hpl := image_placed ge lam id n code relocs Hwf
 have {}Hpl := placed_prefix _ _ (code ++ static_code prog_saved (ge_makeaccu ge)) _ _ _ _ _ (ex_intro _ (static_code _ _) erefl) (prefix_refl _) Hpl.
 (* the code after the program: [static_code] *)
 have Hs : forall x, In x (isize (prog_items ge lam) :: static_starts (isize (prog_items ge lam)) prog_saved (ge_makeaccu ge)) ->
-    lcheck bset (globals ge relocs) (code ++ static_code prog_saved (ge_makeaccu ge)) x.
+    lcheck bset 0 (globals ge relocs) (code ++ static_code prog_saved (ge_makeaccu ge)) x.
 { rw Hn => x; apply: static_lcheck => y Hy; apply/bset_spec; right; by rw Hn. }
 case: Hq => [Hq|Hq]; last by apply: Hs; right.
 have {Hs} Hend := Hs _ (or_introl erefl).
@@ -878,7 +878,7 @@ have Hstf : forall q, In q (starts (isize (emit_code main)) (concat (map wins_co
 { move=> q' Hq'. apply: Hst. apply/in_starts_app. right. by rw -emit_code_wins Z.add_0_l. }
 move=> /(_ Hstf) Hf.
 have H2 : forall q, In q (starts (isize (emit_code main)) (concat (map wins_code funs))) ->
-    lcheck bset (globals ge relocs) code q.
+    lcheck bset 0 (globals ge relocs) code q.
 { move=> q' Hq'. case: (Hf q' Hq') => [->|//]. by rw isize_app in Hend. }
 move/in_starts_app: Hq => [Hq|Hq]; last by apply: H2; rw -emit_code_wins Z.add_0_l in Hq.
 rw emit_code_wins in Hpl.

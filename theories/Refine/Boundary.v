@@ -63,7 +63,7 @@ Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
 
 Section bound.
 Context (prog : list Z) (gd : list value) (B : Z → bool).
-Hypothesis Hc : ∀ q, B q = true → lcheck B gd prog q.
+Hypothesis Hc : ∀ q, B q = true → lcheck B 0 gd prog q.
 Hypothesis Hr : ∀ q, B q = true → 0 ≤ q ≤ Z.of_nat (length prog).
 Hypothesis Hs : prog_small prog.
 
@@ -182,8 +182,8 @@ case: op {Hop Hf}; rw /l2_instr /l2_dyn; cbn beta iota zeta; try (by move=> _ _ 
   split; last by (split; [exact: Hd1 | split; [exact: Hd2 | by move=> an' [<-]]]).
   move=> tofs' sofs' sz' H1 H2 H4. rw (fetch_op _ _ _ E1 H1) (fetch_op _ _ _ E2 H2).
   have := rangeB _ Ht. have := rangeB _ Hsw. have := small_op _ _ H4. lia.
-- (* MAKEACCU: excluded by [lcheck], never emitted by the compiler *)
-  by case: M.fetch_count => // ? [<- _] [].
+- (* MAKEACCU: excluded by [lcheck] with no atom table *)
+  by case: M.fetch_count => // ? [<- _] /= /Nat.nlt_0_r.
 Qed.
 End bound.
 
