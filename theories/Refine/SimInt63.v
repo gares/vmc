@@ -184,7 +184,8 @@ Section sim_int63.
   Local Abbreviation repr_item := (repr_item acc_pc fw).
   Local Abbreviation repr_state := (repr_state acc_pc fw).
   Local Abbreviation store_inv := (store_inv acc_pc fw).
-  Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
+  Context {na : nat}.
+  Local Abbreviation repr_gd := (repr_gd_n gd acc_pc fw gdp na).
 
   (** ** The words of the immediates *)
 
@@ -635,7 +636,7 @@ Section sim_int63.
   Theorem progress_pi {m} σ s o :
     repr_state m σ s → repr_gd m (st_heap σ) →
     (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-       l2_instr prog gd op p s ∧ l2_instr_pi prog op p s) →
+       l2_instr_n prog gd na op p s ∧ l2_instr_pi prog op p s) →
     M.step prog gd s = Some o →
     match o with
     | M.Halt _ => final prog σ (st_accu σ)
@@ -814,7 +815,7 @@ Section sim_int63.
   Theorem vm_safe_pi_of_l2 {m} cap σ0 s0 :
     repr_state m σ0 s0 → repr_gd m (st_heap σ0) → safe prog gd s0 →
     stack_ok prog gd = true → inv (need_table prog) s0 cap →
-    (∀ s, M.star prog gd s0 s → l2_ok prog gd s) →
+    (∀ s, M.star prog gd s0 s → l2_ok_n prog gd na s) →
     (∀ s, M.star prog gd s0 s → l2_pending s) →
     (∀ s, M.star prog gd s0 s → l2_pi_ok prog s) →
     accu_ok prog gd s0 →

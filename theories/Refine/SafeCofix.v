@@ -92,7 +92,8 @@ Section safe_cofix.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
 
   Local Abbreviation repr_state := (repr_state acc_pc fw).
-  Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
+  Context {na : nat}.
+  Local Abbreviation repr_gd := (repr_gd_n gd acc_pc fw gdp na).
 
   Local Abbreviation repr_val := (repr_val acc_pc fw).
   Local Abbreviation repr_item := (repr_item acc_pc fw).
@@ -200,7 +201,7 @@ Section safe_cofix.
   Theorem progress_co {m} σ s o :
     repr_state m σ s → repr_gd m (st_heap σ) →
     (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-       l2_instr prog gd op p s ∧ l2_instr_co prog op p s) →
+       l2_instr_n prog gd na op p s ∧ l2_instr_co prog op p s) →
     M.step prog gd s = Some o →
     match o with
     | M.Halt _ => final prog σ (st_accu σ)
@@ -395,7 +396,7 @@ Section safe_cofix.
 
   Theorem progress_c_ok_co {m} σ s s' op :
     repr_state m σ s → operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) →
-    (∀ p, M.st_pc s = Cpos p → l2_instr prog gd op p s ∧ l2_instr_co prog op p s) →
+    (∀ p, M.st_pc s = Cpos p → l2_instr_n prog gd na op p s ∧ l2_instr_co prog op p s) →
     l2_extra s →
     M.step prog gd s = Some (M.Continue s') → (∃ o', M.step prog gd s' = Some o') →
     c_ok_co prog op (Loop.fetched σ).
@@ -531,7 +532,7 @@ Section safe_cofix.
   Theorem vm_safe_co_of_l2 {m} cap σ0 s0 :
     repr_state m σ0 s0 → repr_gd m (st_heap σ0) → safe prog gd s0 →
     stack_ok prog gd = true → inv (need_table prog) s0 cap →
-    (∀ s, M.star prog gd s0 s → l2_ok prog gd s) →
+    (∀ s, M.star prog gd s0 s → l2_ok_n prog gd na s) →
     (∀ s, M.star prog gd s0 s → l2_pending s) →
     (∀ s, M.star prog gd s0 s → l2_co_ok prog s) →
     accu_ok prog gd s0 →

@@ -65,10 +65,12 @@ Definition l2_nocofix_ok (prog : list Z) (s : M.state) : Prop :=
     l2_nocofix op s.
 
 (** The conditions on reachable L2 states that L2 safety does not give. *)
-Definition l2_ok (prog : list Z) (gd : list value) (s : M.state) : Prop :=
+Definition l2_ok_n (prog : list Z) (gd : list value) (na : nat) (s : M.state) : Prop :=
   pam_ok prog s ∧
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-    l2_instr prog gd op p s.
+    l2_instr_n prog gd na op p s.
+
+Abbreviation l2_ok prog gd := (l2_ok_n prog gd 0).
 
 (** The pending arguments are on the stack (at the code positions; at
     [accumulate], ACCUMULATE needs no bound): with the capacity bound
@@ -229,17 +231,17 @@ Definition l2_dyn_ok (prog : list Z) (s : M.state) : Prop :=
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_dyn prog op p s.
 
-Lemma l2_ok_of_bound (B : Z → bool) prog gd s0 :
-  (∀ q, B q = true → CodeBound.lcheck B 0 gd prog q) →
+Lemma l2_ok_of_bound (B : Z → bool) {na} prog gd s0 :
+  (∀ q, B q = true → CodeBound.lcheck B na gd prog q) →
   (∀ q, B q = true → 0 ≤ q ≤ Z.of_nat (length prog)) →
   prog_small prog → forallb (CodeBound.vb B) gd = true → CodeBound.binv B s0 →
   safe prog gd s0 →
   (∀ s, M.star prog gd s0 s → l2_dyn_ok prog s) →
-  ∀ s, M.star prog gd s0 s → l2_ok prog gd s.
+  ∀ s, M.star prog gd s0 s → l2_ok_n prog gd na s.
 Proof.
 move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst.
 case: (Hdyn s Hst) => Hpam Hd. split=> // op p Hpc Hop.
-have Hb := CodeBound.binv_star B 0 prog gd Hc Hgd _ _ Hb0 Hst.
+have Hb := CodeBound.binv_star B na prog gd Hc Hgd _ _ Hb0 Hst.
 have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
 apply: (l2_instr_bound prog gd B Hc Hr Hs op p s Hpc Hp Hop _ (Hd _ _ Hpc Hop)).
 case: (Hsafe s Hst) => o Ho. exists o. exact: M.step_sound.

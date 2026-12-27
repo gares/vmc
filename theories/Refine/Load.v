@@ -195,7 +195,7 @@ Section load.
     have [] := alloc_val_ok envv He h2. rw {}E3 => /= H3 Hwe.
     have {}Ha : repr_val h3 (Vblock default_tag (map rel_atom (seq 0 N))) wa.
     { apply: repr_val_weaken Ha. by transitivity h2. }
-    split; last by split=> //; split; [exact: repr_val_weaken Hg|exists N].
+    split; last by split=> //; split; [exact: repr_val_weaken Hg|exists N; split; [lia|]].
     by split=> //=; constructor.
   Qed.
 End load.
