@@ -186,16 +186,53 @@ Definition code_check (c : code) (gd : list value) : bool :=
 Theorem code_check_ok c gd : code_check c gd = true -> prog_small c /\ stack_ok c gd = true.
 Proof. by rw /code_check stack_ok_fast_ok => /andb_prop [/prog_smallb_ok H1 H2]. Qed.
 
+(** ** The re-entries *)
+
+Definition decode_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) ->
+    codeptr -> option (instr * Z) :=
+  ltac:(let t := eval cbv beta delta [decode fetch_count] in (decode []) in
+        let t := eval pattern (fetch []), (fetch_labels []) in t in
+        match t with ?f _ _ => exact f end).
+
+Lemma decode_with_ok c : decode c = decode_with (fetch c) (fetch_labels c).
+Proof. reflexivity. Qed.
+
+Definition entry_ok_with : (Z -> option needs) -> Z -> bool :=
+  ltac:(let t := eval cbv beta delta [entry_ok need_le] in (entry_ok []) in
+        let t := eval pattern (need []) in t in
+        match t with ?f _ => exact f end).
+
+Lemma entry_ok_with_ok T : entry_ok T = entry_ok_with (need T).
+Proof. reflexivity. Qed.
+
+Definition reentry_at (D : codeptr -> option (instr * Z)) (E : Z -> bool) (na : nat) (q : Z) : bool :=
+  if D (Cpos q) is Some (Imakeaccu n, _) then Nat.ltb n na && E q else true.
+
 (** The checks of the code for the re-entries of the conversion test:
     every boundary of [bounds] and every MAKEACCU position is an entry of
     the stack table, and every MAKEACCU reads an entry below [na] of the
     atom table. *)
-Definition reentry_check (c : code) (bounds : list Z) (na : nat) : bool.
-Admitted. (* INTERFACE: to define *)
+Definition reentry_check (c : code) (bounds : list Z) (na : nat) : bool :=
+  let W := code_map c 0 in
+  let len := length c in
+  let T := sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) len 8
+             (repeat (Some (0, 0)%nat) len) in
+  let E := entry_ok_with (tab_get (tab_map T 0)) in
+  forallb E bounds && zall (reentry_at (decode_with (fetch_in W) (fetch_labels_in W)) E na) len 0.
 
 Theorem reentry_check_ok c bounds na : reentry_check c bounds na = true ->
   makeaccu_ok c na = true /\
   forall q, with_makeaccu (fun q => existsb (Z.eqb q) bounds) c q = true ->
     entry_ok (need_table c) q = true.
 Proof.
-Admitted. (* INTERFACE: to prove *)
+rw /reentry_check; cbv zeta.
+rw -fetch_in_eq -fetch_labels_in_eq -need_at_with_ok sweeps_in_ok -/(need_table c) -need_get.
+rw -entry_ok_with_ok -decode_with_ok (zall_ok _ _ 0) => /andb_prop [/forallb_forall Hb /forallb_forall Hm].
+split.
+- apply/forallb_forall => k /Hm. rw /reentry_at. case: decode => [[[] ?]|] //= n /andb_prop [] //.
+- move=> q /orb_prop [/existsb_exists [x [Hx /Z.eqb_eq ->]]|]; first exact: Hb.
+  rw /is_makeaccu. case E: decode => [[[] ?]|] // _.
+  have Hr := decode_range _ _ _ E.
+  have := Hm (Z.to_nat q) ltac:(apply/in_seq; lia). rw Z2Nat.id; last lia.
+  by rw /reentry_at E => /andb_prop [].
+Qed.
