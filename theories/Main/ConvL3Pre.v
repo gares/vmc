@@ -3,7 +3,7 @@
     [run3_pre Sd σ0]: the precondition [ModelInt63.vm_safe_pi] of the C
     loop holds from [σ0] for every capacity that leaves [stack_threshold]
     free words above its stack ([CHECK_STACK(0)] at the entry of
-    [rocq_interprete]). [conv3_pre_typed]: under the hypotheses of
+    [rocq_interprete]). [ConvL3PreInd.conv3_pre_typed]: under the hypotheses of
     [ConvL3Typed.conv3_refines_typed] and the checks of the code of each
     side ([pre_ok]), a comparison [conv3] is a comparison whose runs all
     start from a state satisfying [run3_pre] ([conv3_with run3_safe]).
@@ -90,20 +90,6 @@ Definition rgood (ge : glob_env) (R : rside) (na : nat) (X : snap) (h : heap) : 
   fgn_store (rs_fw R) (sn_m X) h (sn_sto X) /\
   Forall (fgn_inert (rs_fw R) h) (pg_globals (rs_P ge R)) /\
   SimSwitch.repr_gd_n (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_gdp R) na (sn_m X) h.
-
-Variables (na1 na2 : nat).
-Hypotheses (Hpre1 : pre_ok ge1 R1 na1) (Hpre2 : pre_ok ge2 R2 na2).
-
-Theorem conv3_pre_typed pb k h1 w1 h2 w2 X1 X2 v1 v2 :
-  conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb k h1 w1 h2 w2 ->
-  rsnap ge1 (ccode Σ) R1 noslot X1 h1 -> rsnap ge2 (ccode Σ) R2 noslot X2 h2 ->
-  rreads_fgn ge1 R1 noslot X1 h1 w1 v1 -> rreads_fgn ge2 R2 noslot X2 h2 w2 v2 ->
-  vready Σ noslot k v1 -> vready Σ noslot k v2 ->
-  rgood ge1 R1 na1 X1 h1 -> rgood ge2 R2 na2 X2 h2 ->
-  wok (rs_B ge1 R1) (sn_m X1) h1 w1 -> wok (rs_B ge2 R2) (sn_m X2) h2 w2 ->
-  conv3_with run3_safe (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb k h1 w1 h2 w2.
-Proof.
-Admitted. (* INTERFACE: to prove *)
 
 End Pre.
 End PrimTable.

@@ -7,7 +7,13 @@
     [whd_reads_f], [zip_reads_f]: a field of a reading whose foreign words
     are inert has them inert, [fgn_inert_keys]), the heaps satisfy [rgood]
     and the words are [wok]; each run is a re-entry of ConvL3PreApply.v or
-    ConvL3PreSwitch.v, whose result satisfies [rpost_good]. *)
+    ConvL3PreSwitch.v, whose result satisfies [rpost_good].
+
+    Eta on a cofixpoint with all its arguments has no L1 value: the VM
+    goes on with the accumulator applied to a fresh variable, a value
+    [cofix_junk] that is not [vready]; the compared values are [rdy]
+    ([vready] or [cofix_junk]). [conv3_pre_typed]: the statement for the
+    hypotheses of [ConvL3Typed.conv3_refines_typed]. *)
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
@@ -1460,6 +1466,84 @@ have Hnd : #|defs1| = #|defs2| by rw -Hl1 -Hl2.
 apply: (ccofix3 _ _ _ _ k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2) => //.
 - exact: (IHt sl _ _ Hrd1 Hrd2).
 - rw Hl1 in IHb *; rw -Hnd in Hbr2; exact: (IHb sl _ _ Hbr1 Hbr2).
+Qed.
+
+(** ** The induction *)
+
+Theorem conv3_pre_all pb k h1 w1 h2 w2 :
+  conv3 (compare_sort Σ) D S1 S2 pb k h1 w1 h2 w2 -> M_conv pb k h1 w1 h2 w2.
+Proof.
+move=> H.
+apply: (conv3_mut (compare_sort Σ) D S1 S2
+  (fun pb k h1 w1 h2 w2 _ => M_conv pb k h1 w1 h2 w2)
+  (fun pb k h1 d1 h2 d2 _ => M_whd pb k h1 d1 h2 d2)
+  (fun pb k h1 f1 h2 f2 _ => M_fun pb k h1 f1 h2 f2)
+  (fun pb k h1 a1 s1 h2 a2 s2 _ => M_atom pb k h1 a1 s1 h2 a2 s2)
+  (fun k h1 s1 h2 s2 _ => M_stack k h1 s1 h2 s2)
+  (fun k h1 sw1 tc1 h2 sw2 tc2 rt _ => M_branches k h1 sw1 tc1 h2 sw2 tc2 rt)
+  (fun k h1 ws1 h2 ws2 _ => M_args k h1 ws1 h2 ws2)
+  (fun k h1 f1 h2 f2 _ => M_fix k h1 f1 h2 f2)
+  (fun k h1 cf1 h2 cf2 _ => M_cofix k h1 cf1 h2 cf2)
+  (fun k tys1 tys2 _ => M_tys k tys1 tys2)
+  (fun k h1 bs1 h2 bs2 _ => M_funs k h1 bs1 h2 bs2)) H.
+- by move=> pb' k' h1' w1' h2' w2' d1 d2 Hd1 Hd2 _ IH; exact: case_whd Hd1 Hd2 IH.
+- by move=> pb' k' h1' d1 c1 h2' d2 c2 _ IHd _ IHc; exact: case_prod IHd IHc.
+- by move=> pb' k' h1' f1 h2' f2 _ IH; exact: case_fun IH.
+- by move=> *; exact: case_const.
+- by move=> pb' k' h1' h2' tag fs1 fs2 _ IH; exact: case_block IH.
+- by move=> pb' k' h1' w1' a1 s1 h2' w2' a2 s2 Hca IH; exact: case_accu Hca IH.
+- by move=> pb' k' h1' d1 h2' d2 h1'' r1 h2'' r2 Hx Ha1 Ha2 _ IH; exact: case_eta Hx Ha1 Ha2 IH.
+- by move=> pb' k' h1' w1' f1 h2' w2' f2 _ IH; exact: case_fix IH.
+- by move=> pb' k' h1' w1' f1 a1 h2' w2' f2 a2 Hl _ IHf _ IHa; exact: case_fix_app Hl IHf IHa.
+- by move=> pb' k' h1' w1' cf1 h2' w2' cf2 _ IH; exact: case_cofix IH.
+- by move=> pb' k' h1' w1' cf1 a1 h2' w2' cf2 a2 Hl _ IHc _ IHa; exact: case_cofix_app Hl IHc IHa.
+- move=> pb' k' h1' f1 h2' f2 a1 a2 h1'' r1 h2'' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH.
+  exact: case_cf3 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 IH.
+- by move=> pb' k' h1' p1 s1 h2' p2 s2 ind Hp1 Hp2 Hc _ IH; exact: case_atom_ind Hp1 Hp2 Hc IH.
+- by move=> pb' k' h1' a1 s1 h2' a2 s2 n Hp1 Hp2 Hc _ IH; exact: case_atom_rel Hp1 Hp2 Hc IH.
+- by move=> pb' k' h1' p1 s1 h2' p2 s2 kn Hp1 Hp2 Hc _ IH; exact: case_atom_const Hp1 Hp2 Hc IH.
+- by move=> pb' k' h1' p1 s1 h2' p2 s2 so1 so2 Hp1 Hp2 Hso; exact: case_atom_sort Hp1 Hp2 Hso.
+- by move=> pb' k' h1' a1 s1 h2' a2 s2 so1 so2 Hp1 Hp2 Hso; exact: case_atom_sort_inst Hp1 Hp2 Hso.
+- move=> pb' k' h1' p1 a1 args1 s1 h2' p2 a2 args2 s2 kn ls1 ls2 Hp1 Hp2 Hc Hi1 Hi2 Hic _ IHs _ IHa.
+  exact: case_atom_const_inst Hp1 Hp2 Hc Hi1 Hi2 Hic IHs IHa.
+- move=> pb' k' h1' p1 a1 args1 s1 h2' p2 a2 args2 s2 ind ls1 ls2 Hp1 Hp2 Hc Hi1 Hi2 Hic _ IHs _ IHa.
+  exact: case_atom_ind_inst Hp1 Hp2 Hc Hi1 Hi2 Hic IHs IHa.
+- by move=> *; exact: case_stack_nil.
+- by move=> k' h1' a1 s1 h2' a2 s2 _ IHa _ IHs; exact: case_stack_app IHa IHs.
+- move=> k' h1' z1 s1 h2' z2 s2 sw1 sw2 rt1 rt2 tc1 tc2 h1'' vt1 h2'' vt2 Hsw1 Hsw2 Han1 Han2 Ert
+    Ht1 Ht2 _ IHt _ IHb _ IHs.
+  exact: case_stack_switch Hsw1 Hsw2 Han1 Han2 Ert Ht1 Ht2 IHt IHb IHs.
+- by move=> k' h1' f1 a1 s1 h2' f2 a2 s2 _ IHf _ IHa _ IHs; exact: case_stack_fix IHf IHa IHs.
+- by move=> k' h1' n s1 h2' s2 _ IHs; exact: case_stack_proj IHs.
+- by move=> *; exact: case_branches_nil.
+- move=> k' h1' sw1 tc1 h2' sw2 tc2 tag ar rt h1a a1 h1'' r1 h2a a2 h2'' r2 Hb1 Hb2 Has1 Has2 _ IHc _ IHb.
+  exact: case_branches_cons Hb1 Hb2 Has1 Has2 IHc IHb.
+- by move=> *; exact: case_args_nil.
+- by move=> k' h1' w1' ws1 h2' w2' ws2 Hc IHw _ IHws; exact: case_args_cons Hc IHw IHws.
+- move=> k' h1' f1 h2' f2 b1 i fs1 cs1 tcs1 inf1 b2 fs2 cs2 tcs2 inf2 tys1 tys2 h1'' bs1 h2'' bs2
+    Hrf1 Hrf2 Hn Hra Hty1 Hty2 Hmb1 Hmb2 _ IHt _ IHf.
+  exact: case_cfix Hrf1 Hrf2 Hn Hra Hty1 Hty2 Hmb1 Hmb2 IHt IHf.
+- move=> k' h1' cf1 h2' cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2 Hrc1 Hrc2 Hcur1 Hcur2 Hn
+    Hty1 Hty2 Hbd1 Hbd2 _ IHt _ IHb.
+  exact: case_ccofix Hrc1 Hrc2 Hcur1 Hcur2 Hn Hty1 Hty2 Hbd1 Hbd2 IHt IHb.
+- by move=> *; exact: case_tys_nil.
+- by move=> k' h1' w1' t1 h2' w2' t2 _ IHc _ IHt; exact: case_tys_cons IHc IHt.
+- by move=> *; exact: case_funs_nil.
+- by move=> k' h1' f1 fs1 h2' f2 fs2 Hcf IHcf _ IHfs; exact: case_funs_cons Hcf IHcf IHfs.
+Qed.
+
+(** The comparison of [ConvL3Typed.conv3_refines_typed]: its runs satisfy [run3_pre]. *)
+Theorem conv3_pre_typed pb k h1 w1 h2 w2 X1 X2 v1 v2 :
+  conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb k h1 w1 h2 w2 ->
+  rsnap ge1 (ccode Σ) R1 noslot X1 h1 -> rsnap ge2 (ccode Σ) R2 noslot X2 h2 ->
+  rreads_fgn ge1 R1 noslot X1 h1 w1 v1 -> rreads_fgn ge2 R2 noslot X2 h2 w2 v2 ->
+  vready Σ noslot k v1 -> vready Σ noslot k v2 ->
+  rgood ge1 R1 na1 X1 h1 -> rgood ge2 R2 na2 X2 h2 ->
+  wok (rs_B ge1 R1) (sn_m X1) h1 w1 -> wok (rs_B ge2 R2) (sn_m X2) h2 w2 ->
+  conv3_with run3_safe (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb k h1 w1 h2 w2.
+Proof.
+move=> H Hs1 Hs2 Hr1 Hr2 Hy1 Hy2.
+exact: (conv3_pre_all pb k h1 w1 h2 w2 H noslot X1 X2 v1 v2 Hs1 Hs2 Hr1 Hr2 (or_introl Hy1) (or_introl Hy2)).
 Qed.
 
 End Ind.
