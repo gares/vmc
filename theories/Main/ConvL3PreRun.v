@@ -125,7 +125,7 @@ Lemma reentry_post_fgn_m sl W m σ0 s0 sf W' v h1 r :
   const_slotsW ge prog gd (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G W ->
   Forall (fgn_inert fw (Model.st_heap σ0)) gd ->
   SimSwitch.repr_gd_n gd (rs_acc R) fw (rs_gdp R) na m (Model.st_heap σ0) ->
-  Repr.repr_state (rs_acc R) fw m σ0 s0 -> fgn_live fw (Model.st_heap σ0) s0 ->
+  Repr.repr_state (rs_acc R) fw m σ0 s0 -> fgn_live fw gd (Model.st_heap σ0) s0 ->
   CodeBound.binv B s0 ->
   Dyn.gstar (off:=0) prog gd s0 sf -> Machine.step_rel prog gd sf (Machine.Halt sf) ->
   wle W W' -> rs_vrel ge R sl W' v (Machine.st_accu sf) ->
@@ -163,7 +163,7 @@ Qed.
 (** The same from a snapshot of the start heap. *)
 Lemma reentry_post_fgn sl X σ0 s0 sf W' v h1 r :
   rsnap ge G R sl X (Model.st_heap σ0) -> rgood ge R na X (Model.st_heap σ0) ->
-  Repr.repr_state (rs_acc R) fw (sn_m X) σ0 s0 -> fgn_live fw (Model.st_heap σ0) s0 ->
+  Repr.repr_state (rs_acc R) fw (sn_m X) σ0 s0 -> fgn_live fw gd (Model.st_heap σ0) s0 ->
   CodeBound.binv B s0 ->
   Dyn.gstar (off:=0) prog gd s0 sf -> Machine.step_rel prog gd sf (Machine.Halt sf) ->
   wle (sn_W X) W' -> rs_vrel ge R sl W' v (Machine.st_accu sf) ->

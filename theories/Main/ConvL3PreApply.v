@@ -323,9 +323,9 @@ Lemma B_lcheck q : B q -> CodeBound.lcheck B na gd prog q.
 Proof. exact: pre_lcheck. Qed.
 
 Lemma live_of_store m σ s :
-  Repr.repr_state (rs_acc R) fw m σ s ->
+  Repr.repr_state (rs_acc R) fw m σ s -> SimSwitch.repr_gd_n gd (rs_acc R) fw (rs_gdp R) na m (Model.st_heap σ) ->
   (forall v, In v (root_vals s) -> fgn_inert fw (Model.st_heap σ) v) ->
-  fgn_store fw m (Model.st_heap σ) (Machine.st_store s) -> fgn_live fw (Model.st_heap σ) s.
+  fgn_store fw m (Model.st_heap σ) (Machine.st_store s) -> fgn_live fw gd (Model.st_heap σ) s.
 Proof.
 exact: (fgn_live_of_store prog gd (rs_acc R) fw (rs_gdp R) (so_acc _ _ _ _ HR) (so_int32 _ _ _ _ HR)
   (compile_program_tailcall ge (so_const_gd _ _ _ _ HR) _) (na := na)).
@@ -388,9 +388,9 @@ have Hxsv : forallb (CodeBound.vb B) xs.
 have Hb := binv_apply_state B (rs_stop R) x xs [] (sn_sto X)
   (wok_wgood _ _ _ _ _ _ (wok_weaken _ _ _ _ _ Hsub Hf) _ Hx0) Hxsv (po_stop _ _ _ Hpre) erefl
   (proj1 (proj2 Hg0)).
-have Hfs : fgn_live fw h0 (apply_state (rs_stop R) x xs [] (sn_sto X)).
+have Hfs : fgn_live fw gd h0 (apply_state (rs_stop R) x xs [] (sn_sto X)).
 { have Hfx0 := fgn_inert_weaken _ _ _ _ Hsub Hfx.
-  apply: live_of_store Hload _ _; last by case: Hg0 => _ [_ [H _]].
+  apply: live_of_store Hload (proj2 (proj2 (proj2 (proj2 Hg0)))) _ _; last by case: Hg0 => _ [_ [H _]].
   move=> y /=; rw flat_map_app /= => -[<-|[<-|]] //.
   rw in_app_iff => -[|[<-|[]]]; last by move=> ? [].
   elim: Hfxs => //= z zs Hz _ IH [<-|]; [exact: Hz|exact: IH]. }
@@ -477,9 +477,9 @@ have Hxsv : forallb (CodeBound.vb B) [xf].
 have Hb := binv_apply_state B (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)
   (wok_wgood _ _ _ _ _ _ (wok_weaken _ _ _ _ _ Hsub Hf) _ Hx0) Hxsv (po_stop _ _ _ Hpre) erefl
   (proj1 (proj2 Hg0)).
-have Hlv : fgn_live fw h0 (apply_state (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)).
+have Hlv : fgn_live fw gd h0 (apply_state (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)).
 { have Hfx0 := fgn_inert_weaken _ _ _ _ Hsub Hfx.
-  apply: live_of_store Hload _ _; last by case: Hg0 => _ [_ [H _]].
+  apply: live_of_store Hload (proj2 (proj2 (proj2 (proj2 Hg0)))) _ _; last by case: Hg0 => _ [_ [H _]].
   move=> y /=.
   by case=> [<-|[<-|[<-|[<-|[]]]]] //; inversion Hfxs. }
 split.
@@ -528,8 +528,8 @@ have Hb : CodeBound.binv B (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
   - have Hb0 : base.lookup b h = Some (Model.Block Model.Closure_tag fs) by case: Hrf.
     exact: (wok_wgood _ _ _ _ _ _ (wok_ptr B (sn_m X) h b (inf - 2) _ _ Hb0 Hfs Hcfs) _ He).
   - exact: (proj1 (proj2 Hg)). }
-have Hlv : fgn_live fw h (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
-{ apply: live_of_store Hload _ _; last by case: Hg => _ [_ [H _]].
+have Hlv : fgn_live fw gd h (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
+{ apply: live_of_store Hload (proj2 (proj2 (proj2 (proj2 Hg)))) _ _; last by case: Hg => _ [_ [H _]].
   by move=> y /= [<-|[<-|[]]] //; move=> ? []. }
 have [_ [_ [_ [_ Hgd]]]] := Hg.
 split; first exact: (reentry_pre ge D G R na (sn_m X)

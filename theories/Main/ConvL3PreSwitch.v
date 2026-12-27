@@ -86,13 +86,15 @@ Variables (ge : glob_env) (D : odec) (G : ctable).
 Context {UB : ctable_univs_bounded G} {GG : ge_global ge}.
 Hypothesis (Hpay : pay_inert D).
 
-Lemma live_of_store (R : rside) m σ s : side_ok ge D G R ->
+Lemma live_of_store (R : rside) {na0} m σ s : side_ok ge D G R ->
   Repr.repr_state (rs_acc R) (rs_fw R) m σ s ->
+  SimSwitch.repr_gd_n (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_gdp R) na0 m (Model.st_heap σ) ->
   (forall v, In v (root_vals s) -> fgn_inert (rs_fw R) (Model.st_heap σ) v) ->
-  fgn_store (rs_fw R) m (Model.st_heap σ) (Machine.st_store s) -> fgn_live (rs_fw R) (Model.st_heap σ) s.
+  fgn_store (rs_fw R) m (Model.st_heap σ) (Machine.st_store s) ->
+  fgn_live (rs_fw R) (pg_globals (rs_P ge R)) (Model.st_heap σ) s.
 Proof.
 move=> Hok; exact: (fgn_live_of_store _ _ _ _ (rs_gdp R) (so_acc _ _ _ _ Hok) (so_int32 _ _ _ _ Hok)
-  (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)) (na := 0)).
+  (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)) (na := na0)).
 Qed.
 
 Lemma vbs_of_wok (R : rside) X h xs ws :
@@ -238,8 +240,8 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (type_st sw3 h) s0.
   - exact: He.
   - by [].
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
-have Hfs : fgn_live (rs_fw R) h s0.
-{ apply: (live_of_store R _ _ _ Hok Hload) => //.
+have Hfs : fgn_live (rs_fw R) (pg_globals (rs_P ge R)) h s0.
+{ apply: (live_of_store R _ _ _ Hok Hload Hgd) => //.
   apply: fgn_roots => //=; try exact: fgn_int.
   by move=> v /in_sval_app [/Hfsv|[]]. }
 have Hcs := rsnap_consts ge G R sl X h Hs.
@@ -311,8 +313,8 @@ have Hmain : forall ps, (tc = false -> rs_popstop R (length (s3_stk sw3)) = Some
       by rw app_nil_r; apply/Repr.repr_stack_vals.
     - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hsa. }
   have Eh : Model.st_heap (branch_st (rs_side ge R) sw3 tc ps a ha) = ha by rw /branch_st; case: (tc).
-  have Hfs : fgn_live (rs_fw R) ha s0.
-  { have := live_of_store R _ _ _ Hok Hload; rw Eh; apply; last by rw /s0 /branch_state; case: (tc).
+  have Hfs : fgn_live (rs_fw R) (pg_globals (rs_P ge R)) ha s0.
+  { have := live_of_store R (na0 := na) _ _ _ Hok Hload; rw Eh => /(_ Hgda); apply; last by rw /s0 /branch_state; case: (tc).
     rw /s0 /branch_state; case: (tc); apply: fgn_roots => //= v.
     - by move=> /in_sval_app [/Hfsv'|/in_sval_frame [->|[]]] //; exact: fgn_int.
     - by move=> /in_sval_frame [->|/in_sval_app [/Hfsv'|[]]] //; exact: fgn_int. }
@@ -375,8 +377,8 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (fixtype_st tc cf h) 
   - exact: Hx.
   - by [].
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
-have Hfs : fgn_live (rs_fw R) h s0.
-{ apply: (live_of_store R _ _ _ Hok Hload) => //.
+have Hfs : fgn_live (rs_fw R) (pg_globals (rs_P ge R)) h s0.
+{ apply: (live_of_store R _ _ _ Hok Hload Hgd) => //.
   by apply: fgn_roots => //=; try exact: fgn_int. }
 have Hcs := rsnap_consts ge G R sl X h Hs.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
@@ -583,8 +585,8 @@ have Hfcl : fgn_inert (rs_fw R) h0
   - apply: fgn_inert_weaken Hsub _; apply: fgn_clos Hfx _.
     by apply/list_basics.list.elem_of_app; right; apply/list_basics.list.elem_of_app; left.
   - by move=> /list_basics.list.elem_of_cons [->|/list_basics.list.elem_of_nil]. }
-have Hfs : fgn_live (rs_fw R) h0 s0.
-{ apply: (live_of_store ge D (ccode Σ) R _ _ _ Hok Hload).
+have Hfs : fgn_live (rs_fw R) (pg_globals (rs_P ge R)) h0 s0.
+{ apply: (live_of_store ge D (ccode Σ) R _ _ _ Hok Hload Hgd0).
   - apply: fgn_roots => //= v.
     by move=> [[<-]|[//|[[<-]|[//|[]]]]] ? [].
   - apply: fgn_store_snoc; first exact: fgn_store_weaken Hsub Hfc.
