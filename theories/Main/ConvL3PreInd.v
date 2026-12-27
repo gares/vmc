@@ -1272,6 +1272,85 @@ apply: (cb3_cons _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hb1 Hb2 HA1 HA2).
   + by exists acc2, xacc2, xz2; repeat split.
 Qed.
 
+Lemma conv3_fgn_l pb k h1 w1 h2 w2 sl X v :
+  rreadsU_fgn ge1 R1 sl X h1 w1 v -> conv3 (compare_sort Σ) D S1 S2 pb k h1 w1 h2 w2 ->
+  rreads_fgn ge1 R1 sl X h1 w1 v.
+Proof.
+move=> Hr Hc; have [x [Hx [[Hv|Hu] Hf]]] := Hr; first by exists x.
+have Hr' := conv3_reads_l ge1 D _ _ _ _ _ R1 _ _ _ _ _ _ _ (rreadsU_fgn_r _ _ _ _ _ _ _ Hr) Hc.
+by case: Hu => u [Ev _]; case: (rreads_not_uinst ge1 _ _ _ _ _ _ Hr' u).
+Qed.
+
+Lemma conv3_fgn_r pb k h1 w1 h2 w2 sl X v :
+  rreadsU_fgn ge2 R2 sl X h2 w2 v -> conv3 (compare_sort Σ) D S1 S2 pb k h1 w1 h2 w2 ->
+  rreads_fgn ge2 R2 sl X h2 w2 v.
+Proof.
+move=> Hr Hc; have [x [Hx [[Hv|Hu] Hf]]] := Hr; first by exists x.
+have Hr' := conv3_reads_r ge2 D _ _ _ _ _ R2 _ _ _ _ _ _ _ (rreadsU_fgn_r _ _ _ _ _ _ _ Hr) Hc.
+by case: Hu => u [Ev _]; case: (rreads_not_uinst ge2 _ _ _ _ _ _ Hr' u).
+Qed.
+
+Lemma case_args_nil k h1 h2 : M_args k h1 [] h2 [].
+Proof. by move=> *; apply: ca3_nil. Qed.
+
+Lemma case_args_cons k h1 w1 ws1 h2 w2 ws2 :
+  conv3 (compare_sort Σ) D S1 S2 Conv k h1 w1 h2 w2 ->
+  M_conv Conv k h1 w1 h2 w2 -> M_args k h1 ws1 h2 ws2 -> M_args k h1 (w1 :: ws1) h2 (w2 :: ws2).
+Proof.
+move=> Hc IHw IHws sl X1 X2 vs1 vs2 Hs1 Hs2 H1 H2 Hy1 Hy2 Hg1 Hg2 Hk1 Hk2.
+inversion H1 as [|? v1 ? vs1' Hr1 H1']; subst; clear H1.
+inversion H2 as [|? v2 ? vs2' Hr2 H2']; subst; clear H2.
+apply: ca3_cons.
+- apply: (IHw sl X1 X2 v1 v2 Hs1 Hs2 (conv3_fgn_l _ _ _ _ _ _ _ _ _ Hr1 Hc)
+    (conv3_fgn_r _ _ _ _ _ _ _ _ _ Hr2 Hc)) => //.
+  + by left; apply: Hy1; left.
+  + by left; apply: Hy2; left.
+  + exact: (Hk1 _ (elem_of_head _ _)).
+  + exact: (Hk2 _ (elem_of_head _ _)).
+- apply: (IHws sl X1 X2 vs1' vs2') => //.
+  + by move=> v Hv; apply: Hy1; right.
+  + by move=> v Hv; apply: Hy2; right.
+  + by move=> w Hw; apply: Hk1; apply: elem_of_tail.
+  + by move=> w Hw; apply: Hk2; apply: elem_of_tail.
+Qed.
+
+Lemma case_tys_nil k : M_tys k [] [].
+Proof. by move=> *; apply: ct3_nil. Qed.
+
+Lemma case_tys_cons k h1 w1 t1 h2 w2 t2 :
+  M_conv Conv k h1 w1 h2 w2 -> M_tys k t1 t2 -> M_tys k ((h1, w1) :: t1) ((h2, w2) :: t2).
+Proof.
+move=> IHc IHt sl vts1 vts2 H1 H2.
+inversion H1 as [|? vt1 ? vts1' [X1 [Hs1 [Hr1 [Hy1 [Hg1 Hw1]]]]] H1']; subst.
+inversion H2 as [|? vt2 ? vts2' [X2 [Hs2 [Hr2 [Hy2 [Hg2 Hw2]]]]] H2']; subst.
+apply: ct3_cons.
+- exact: (IHc sl X1 X2 vt1 vt2 Hs1 Hs2 Hr1 Hr2 (or_introl Hy1) (or_introl Hy2)).
+- exact: (IHt sl _ _ H1' H2').
+Qed.
+
+Lemma case_funs_nil k h1 h2 : M_funs k h1 [] h2 [].
+Proof. by move=> *; apply: cfs3_nil. Qed.
+
+Lemma case_funs_cons k h1 f1 fs1 h2 f2 fs2 :
+  conv_fun3 (compare_sort Σ) D S1 S2 Conv k h1 f1 h2 f2 ->
+  M_fun Conv k h1 f1 h2 f2 -> M_funs k h1 fs1 h2 fs2 -> M_funs k h1 (f1 :: fs1) h2 (f2 :: fs2).
+Proof.
+move=> Hcf IHcf IHfs sl X1 X2 vs1 vs2 Hs1 Hs2 H1 H2 Hg1 Hg2 Hk1 Hk2.
+inversion H1 as [|? v1 ? vs1' Hb1 H1']; subst.
+inversion H2 as [|? v2 ? vs2' Hb2 H2']; subst.
+case: Hb1 => [[Hr1 [Hy1 _]]|Hz1]; last first.
+  by inversion Hcf as [? ? ? ? ? ? a1 a2 ? ? ? ? _ _ Ha1 Ha2 Hm]; subst; move: Ha1; rw Hz1 => -[?]; lia.
+case: Hb2 => [[Hr2 [Hy2 _]]|Hz2]; last first.
+  by inversion Hcf as [? ? ? ? ? ? a1 a2 ? ? ? ? _ _ Ha1 Ha2 Hm]; subst; move: Ha2; rw Hz2 => -[?]; lia.
+apply: cfs3_cons.
+- apply: (IHcf sl X1 X2 v1 v2 Hs1 Hs2 Hr1 Hr2 Hy1 Hy2 Hg1 Hg2).
+  + exact: (Hk1 _ (elem_of_head _ _)).
+  + exact: (Hk2 _ (elem_of_head _ _)).
+- apply: (IHfs sl X1 X2 vs1' vs2' Hs1 Hs2 H1' H2' Hg1 Hg2).
+  + by move=> w Hw; apply: Hk1; apply: elem_of_tail.
+  + by move=> w Hw; apply: Hk2; apply: elem_of_tail.
+Qed.
+
 End Ind.
 
 End PrimTable.
