@@ -49,6 +49,18 @@ Section Generic.
 Variables (ge : glob_env) (D : odec) (G : ctable).
 Context {UB : ctable_univs_bounded G} {GG : ge_global ge}.
 
+(** The foreign words of a re-entry run: the keys [K] stay inert, and the
+    result and the cells of the final store are [fgn_inert] in the final
+    heap. *)
+Hypothesis (Hfgn_run : forall (R : rside) K m σ0 s0 σ1 sf m',
+  keys_inert (rs_fw R) K (Model.st_heap σ0) -> Repr.repr_state (rs_acc R) (rs_fw R) m σ0 s0 ->
+  Machine.star (rs_prog ge R) (pg_globals (rs_P ge R)) s0 sf ->
+  relations.rtc (ModelInt63.vm_step_pi (rs_prog ge R) (rs_acc R) (rs_gdp R)) σ0 σ1 ->
+  Repr.repr_state (rs_acc R) (rs_fw R) m' σ1 sf ->
+  keys_inert (rs_fw R) K (Model.st_heap σ1) /\
+  fgn_inert (rs_fw R) (Model.st_heap σ1) (Machine.st_accu sf) /\
+  Forall (fgn_cell (rs_fw R) (Model.st_heap σ1)) (Machine.st_store sf)).
+
 (** The checks of [pre_ok] give the hypotheses of the local check. *)
 Lemma pre_lcheck (R : rside) na : pre_ok ge R na ->
   forall q, rs_B ge R q -> CodeBound.lcheck (rs_B ge R) na (pg_globals (rs_P ge R)) (rs_prog ge R) q.
@@ -90,7 +102,7 @@ Qed.
 
 (** The result of such a run, in the final heap: a snapshot that reads it,
     with good cells and the atom table, and the result is [wok]. *)
-Lemma reentry_post (R : rside) na sl W m σ0 s0 sf W' v h1 r :
+Lemma reentry_post (R : rside) na K sl W m σ0 s0 sf W' v h1 r :
   side_ok ge D G R -> pre_ok ge R na ->
   const_slotsW ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G W ->
   SimSwitch.repr_gd_n (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_gdp R) na m (Model.st_heap σ0) ->
@@ -100,11 +112,11 @@ Lemma reentry_post (R : rside) na sl W m σ0 s0 sf W' v h1 r :
   wle W W' -> rs_vrel ge R sl W' v (Machine.st_accu sf) ->
   store_invW ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl G W'
     (Machine.st_store sf) ->
-  run3 (rs_side ge R) σ0 h1 r -> fw_ok (rs_fw R) h1 ->
+  run3 (rs_side ge R) σ0 h1 r -> keys_inert (rs_fw R) K (Model.st_heap σ0) ->
   exists X', wle W (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r v /\
-    rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+    rgood ge R na K X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
 Proof.
-move=> Hok Hp Hcs Hgd Hr Hb Hs Hh HW Hv Hsto [σ1 [Hrun [Hfin <-]]] Hfw.
+move=> Hok Hp Hcs Hgd Hr Hb Hs Hh HW Hv Hsto [σ1 [Hrun [Hfin <-]]] HK.
 have Hst := Dyn.gstar_star _ _ _ _ Hs.
 have [s1 [m' [Hs1 [Hr1 Hgd1]]]] := SimInt63.vm_star_pi_refine _ _ _ _ _ (so_acc _ _ _ _ Hok)
   (so_int32 _ _ _ _ Hok) (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)) _ _ _ Hr Hgd Hrun
@@ -113,14 +125,15 @@ have [Hh1 Hv1] := Sim.final_refine _ (pg_globals (rs_P ge R)) _ _ (so_acc _ _ _ 
 have E := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs1 Hst Hh) Hh1; subst s1.
 have Hbf := CodeBound.binv_star _ _ _ _ (pre_lcheck R na Hp) (pre_gd_vb R na Hp) _ _ Hb Hst.
 have HB : rs_B ge R (rs_acc R) by exact: po_acc Hp.
+have [HK1 [Hfa Hfc]] := Hfgn_run R K _ _ _ _ _ _ HK Hr Hst Hrun Hr1.
 exists (mk_snap W' (Machine.st_store sf) m'); split => //=.
 split; first exact: (snap_inv_final ge (rs_ak R) (rs_acc R) (rs_fw R) G (rs_lam R) (rs_gdp R) sl W W' m' σ1 sf
   HW Hcs Hsto Hr1 (repr_gd_n_0 _ _ _ _ _ _ _ Hgd1)).
 split; first by exists (Machine.st_accu sf).
-split; last exact: wok_of_repr Hfw HB Hv1 (CodeBound.bi_accu _ _ Hbf).
+split; last exact: wok_of_repr Hfa HB Hv1 (CodeBound.bi_accu _ _ Hbf).
 have Hcb := CodeBound.bi_store _ _ Hbf.
 split; last by do 2 (split => //).
-exact: cells_ok_of_store Hfw HB (Repr.rs_store _ _ _ _ Hr1) Hcb.
+exact: cells_ok_of_store Hfc HB (Repr.rs_store _ _ _ _ Hr1) Hcb.
 Qed.
 
 End Generic.
@@ -131,9 +144,15 @@ Section Kinds.
 Variables (ge : glob_env) (D : odec) (G : ctable).
 Context {UB : ctable_univs_bounded G} {GG : ge_global ge}.
 Hypothesis (Hpay : pay_inert D).
-(** The foreign words stay inert along a run of a re-entry. *)
-Hypothesis (Hfw_run : forall (R : rside) σ0 h1 r, run3 (rs_side ge R) σ0 h1 r ->
-  fw_ok (rs_fw R) (Model.st_heap σ0) -> fw_ok (rs_fw R) h1).
+Hypothesis (Hfgn_run : forall (R : rside) K m σ0 s0 σ1 sf m',
+  keys_inert (rs_fw R) K (Model.st_heap σ0) -> Repr.repr_state (rs_acc R) (rs_fw R) m σ0 s0 ->
+  Machine.star (rs_prog ge R) (pg_globals (rs_P ge R)) s0 sf ->
+  relations.rtc (ModelInt63.vm_step_pi (rs_prog ge R) (rs_acc R) (rs_gdp R)) σ0 σ1 ->
+  Repr.repr_state (rs_acc R) (rs_fw R) m' σ1 sf ->
+  keys_inert (rs_fw R) K (Model.st_heap σ1) /\
+  fgn_inert (rs_fw R) (Model.st_heap σ1) (Machine.st_accu sf) /\
+  Forall (fgn_cell (rs_fw R) (Model.st_heap σ1)) (Machine.st_store sf)).
+#[local] Abbreviation reentry_post := (reentry_post ge D G Hfgn_run).
 
 Lemma vbs_of_wok (R : rside) X h xs ws :
   Forall2 (rrepr R X h) xs ws -> (forall w, base.elem_of w ws -> wok (rs_B ge R) (sn_m X) h w) ->
@@ -144,15 +163,15 @@ elim=> [|x w xs' ws' Hx _ IH] //= Hw; apply/andP; split.
 - by apply: IH => w' Hw'; apply: Hw; apply: stdpp.base.list_elem_of_further.
 Qed.
 
-Lemma type_pre (R : rside) na sl X h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
+Lemma type_pre (R : rside) na K sl X h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
   side_ok ge D G R -> pre_ok ge R na ->
   rs_arel ge R sl (sn_W X) (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R X h xz zw -> read_switch h zw sw3 -> rsnap ge G R sl X h ->
-  rgood ge R na X h -> wok (rs_B ge R) (sn_m X) h zw ->
+  rgood ge R na K X h -> wok (rs_B ge R) (sn_m X) h zw ->
   eval_sl G sl ρ pt vt -> type_of_switch3 (rs_side ge R) h sw3 h1 r ->
   type_of_switch3_with run3_safe (rs_side ge R) h sw3 h1 r /\
   exists X', wle (sn_W X) (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r vt /\
-    rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+    rgood ge R na K X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
 Proof.
 move=> Hok Hp Har Hz Hrs Hs [Hco [Hcb [Hfw Hgd]]] Hwz Hev Ht.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ _ Har; subst xz.
@@ -180,27 +199,23 @@ have Hb : CodeBound.binv (rs_B ge R)
   - exact: wok_wgood Hwe _ He. }
 split; first split => //.
   by apply: (reentry_pre ge D G R na (sn_m X) _ _ _ Hok Hp _ Hload Hb Hgs Hh).
-apply: (reentry_post ge D G R na sl (sn_W X) (sn_m X) _ _ _ W' vt h1 r Hok Hp
-  (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Ht (Hfw_run R _ _ _ Ht Hfw)).
+apply: (reentry_post R na K sl (sn_W X) (sn_m X) _ _ _ W' vt h1 r Hok Hp
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Ht Hfw).
 exact: Hgd.
 Qed.
 
-Lemma fw_ok_weaken (R : rside) h h' :
-  base.subseteq h h' -> fw_ok (rs_fw R) h -> fw_ok (rs_fw R) h'.
-Proof. by move=> Hs Hf k; apply: inert_weaken Hs (Hf k). Qed.
-
-Lemma branch_pre (R : rside) na sl X h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
+Lemma branch_pre (R : rside) na K sl X h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
   side_ok ge D G R -> pre_ok ge R na ->
   rs_arel ge R sl (sn_W X) (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R X h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc ->
-  rsnap ge G R sl X h -> rgood ge R na X h -> wok (rs_B ge R) (sn_m X) h zw ->
+  rsnap ge G R sl X h -> rgood ge R na K X h -> wok (rs_B ge R) (sn_m X) h zw ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   apply_switch3 (rs_side ge R) ha sw3 tc a h1 r ->
   run_switch_sl G sl ρ brs (branch_arg k tag ar) w ->
   (Z.of_nat tag < 2 ^ 62)%Z ->
   apply_switch3_with run3_safe (rs_side ge R) ha sw3 tc a h1 r /\
   exists X', wle (sn_W X) (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r w /\
-    rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+    rgood ge R na K X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
 Proof.
 move=> Hok Hp Har Hz Hrs Hra Hs [Hco [Hcb [Hfw Hgd]]] Hwz Hba Has Hrun Htag.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ _ Har; subst xz.
@@ -215,7 +230,7 @@ have Hsa := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
 have Hsv' := Repr.repr_vals_weaken Hsub Hsv.
 have He' := Repr.repr_val_weaken Hsub He.
 have Hgda := SimSwitch.repr_gd_weaken _ _ _ _ _ _ Hsub Hgd.
-have Hfwa := fw_ok_weaken R _ _ Hsub Hfw.
+have Hfwa := keys_inert_weaken _ _ _ _ Hsub Hfw.
 have Htc : Machine.is_tailrec_switch (value_of_annot an) = Some tc by rw Etc'; exact: tailrec_annot.
 have Hcs := rsnap_consts ge G R sl X ha Hsa.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsa.
@@ -223,7 +238,7 @@ have Hmain : forall ps, (tc = false -> rs_popstop R (length (s3_stk sw3)) = Some
     run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r ->
     run3_pre (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) /\
     exists X', wle (sn_W X) (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r w /\
-      rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+      rgood ge R na K X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
 { move=> ps Hps0 Hr3.
   have Hps : tc = false -> popstop_at (rs_prog ge R) #|saved| ps.
     by move=> E; rw Esz; exact: so_popstop _ _ _ _ Hok _ _ (Hps0 E).
@@ -248,13 +263,11 @@ have Hmain : forall ps, (tc = false -> rs_popstop R (length (s3_stk sw3)) = Some
     - exact: wok_wgood Hwa _ Harg.
     - case: (tc) Hps0 => [_|Hps0]; first exact: po_stop Hp.
       exact: po_popstop Hp _ _ (Hps0 erefl). }
-  have Hfw1 : fw_ok (rs_fw R) h1.
-    by apply: (Hfw_run R _ _ _ Hr3); rw /branch_st; case: (tc).
   split; first by apply: (reentry_pre ge D G R na (sn_m X) _ _ _ Hok Hp _ Hload Hb Hgs Hh);
     rw /branch_st; case: (tc).
-  apply: (reentry_post ge D G R na sl (sn_W X) (sn_m X) _ _ _ W' w h1 r Hok Hp
-    (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Hr3 Hfw1).
-  by rw /branch_st; case: (tc). }
+  apply: (reentry_post R na K sl (sn_W X) (sn_m X) _ _ _ W' w h1 r Hok Hp
+    (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Hr3).
+  all: by rw /branch_st; case: (tc). }
 case: Has Hmain => [h1' r' Etrue Hr3|ps h1' r' Efalse Hps Hr3] Hmain.
 - move: Hr3; rw -Etrue => Hr3.
   have [H1 H2] := Hmain 0%Z (fun E => ltac:(congruence)) Hr3.
@@ -264,9 +277,9 @@ case: Has Hmain => [h1' r' Etrue Hr3|ps h1' r' Efalse Hps Hr3] Hmain.
   split => //; apply: as_pop Hps _ => //; by rw -Efalse.
 Qed.
 
-Lemma cofix_type_pre (R : rside) na sl X h cf md ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs j ty bd tc
+Lemma cofix_type_pre (R : rside) na K sl X h cf md ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs j ty bd tc
     h1 r :
-  side_ok ge D G R -> pre_ok ge R na -> rsnap ge G R sl X h -> rgood ge R na X h ->
+  side_ok ge D G R -> pre_ok ge R na -> rsnap ge G R sl X h -> rgood ge R na K X h ->
   wok (rs_B ge R) (sn_m X) h cf ->
   cofix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) md defs lbls tcs FVT ->
   mode_ok md ρ -> wf_lamM md #|ρ| (Lcofix i defs) ->
@@ -280,7 +293,7 @@ Lemma cofix_type_pre (R : rside) na sl X h cf md ρ defs i lbls tcs FVT fvs l0 l
   run3_safe (rs_side ge R) (fixtype_st tc cf h) h1 r /\
   exists vt, eval_sl G sl ρ ty vt /\
     exists X', wle (sn_W X) (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r vt /\
-      rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+      rgood ge R na K X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
 Proof.
 move=> Hok Hp Hs [Hco [Hcb [Hfw Hgd]]] Hwc Hcc Hmo Hwf HFV Huf Hx Hrc Hd Htc Hrun Hnw.
 have [vt [Hev _]] := cofix_type_run ge D G R sl X h cf md ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs j ty bd
@@ -309,13 +322,13 @@ have [W' [s' [HW [Hgs [Hh [Hv Hsto']]]]]] := cofixtype_reentry_gs (UB := UB) (GG
 have [_ [_ [HBt _]]] := read_cofix_wok _ _ _ _ _ _ _ _ Hco Hwc Hrc.
 have Hb : CodeBound.binv (rs_B ge R) s0.
 { apply: binv_fixtype_state => //=.
-  - by apply: HBt; apply: stdpp.base.list_elem_of_lookup_2; rw -StdppLists.nth_error_lookup; exact: Htc.
+  - by apply: HBt; apply: list_basics.list.list_elem_of_lookup_2; rw -StdppLists.nth_error_lookup; exact: Htc.
   - exact: wok_wgood Hwc _ Hx. }
 split; first split => //.
   by apply: (reentry_pre ge D G R na (sn_m X) _ _ _ Hok Hp _ Hload Hb Hgs Hh).
 exists vt; split => //.
-apply: (reentry_post ge D G R na sl (sn_W X) (sn_m X) _ _ _ W' vt h1 r Hok Hp
-  (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Hrun (Hfw_run R _ _ _ Hrun Hfw)).
+apply: (reentry_post R na K sl (sn_W X) (sn_m X) _ _ _ W' vt h1 r Hok Hp
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Hrun Hfw).
 exact: Hgd.
 Qed.
 
