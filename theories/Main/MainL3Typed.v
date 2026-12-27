@@ -64,12 +64,13 @@ Context `{PT : prim_table}.
 Section VMConvL3Typed.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env) (D : odec).
+Context {GG1 : ge_global ge1} {GG2 : ge_global ge2}.
 (** The eta inversions for the typing extended with the primitive rules
     (RewMeta.eta_inv_x). *)
-Context (Hmono : mono_inds Σ) (Hinv : @eta_inv_x prim_rules _ Σ).
+Context (Hnc : noncumul_inds Σ) (Hinv : @eta_inv_x prim_rules _ Σ).
 
 (** The value of a well-typed term is ready. *)
 Lemma vready_top Γ t T l v :
@@ -78,7 +79,8 @@ Lemma vready_top Γ t T l v :
 Proof.
 move=> HT0 Htrans He.
 pose proof (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ HT0) as HT.
-have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ) (fun _ _ _ H => H) _ _ Htrans.
+have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ) (fun _ _ _ H => H) _ _
+  (typing_insts_ok _ wfΣ _ _ _ HT0) Htrans.
 have Hwt : wt_in Σ Γ t by apply: wt_in_of; exists T; exact: HT.
 have Ho : is_open_term Γ t := subject_is_open_term (wfΣ := wfΣ) HT0.
 have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ) Hmk HPT Γ t l v El He Hwt Ho.
@@ -126,7 +128,7 @@ Theorem vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
 Proof.
 exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hmk HPT ge1 ge2
   (so_const_gd _ _ _ _ Hside1) (so_const_gd _ _ _ _ Hside2) (R_vm Σ)
-  (R_vm_vm_inv_of_inv_x Σ wfΣ Hmono Hinv HPT)
+  (R_vm_vm_inv_of_inv_x Σ wfΣ Hnc Hinv HPT)
   pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
   ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2

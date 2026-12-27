@@ -35,6 +35,7 @@ Context `{PT : prim_table}.
 
 Section Ran.
 Context {cf : checker_flags} (Σ : global_env_ext) (ge : glob_env) (D : odec).
+Context {UB : univs_bounded Σ}.
 
 Lemma store_invW_snap0 c gd lpos ak sl G :
   store_invW ge c gd lpos ak sl G (sn_W snap0) (sn_sto snap0).
@@ -54,7 +55,8 @@ Theorem vm_ran_load Γ t lam ak acc fw stop popstop envv N fuel s' gdp σ0
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) acc envv = true)
     (Hmem : Load.load_mem acc fw (pg_globals P) N envv = (gdp, σ0))
     (Hrun : Load.run_check fuel (pg_code P) (pg_globals P)
-              (Machine.mkState (Values.Cpos 0) nil (Values.Vint 0) envv 0 nil) = Some s') :
+              (Machine.mkState (Values.Cpos 0) nil (Values.Vint 0) envv 0 nil) = Some s')
+    (Hmode : ge_univ ge = Global) :
   exists σ1 r m',
     vm_ran Σ ge D Γ t R σ0 σ1 r /\
     Repr.repr_val acc fw m' (Model.st_heap σ1) (Machine.st_accu s') r /\

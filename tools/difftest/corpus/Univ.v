@@ -170,12 +170,68 @@ VMCDiff "let_pid" (let x := pid@{Set} nat 0 in pfst@{Set g} nat bn x (BN true x)
 VMCDiff "let_ax" (let x := pax@{g} in (pax_fun@{Set} nat 0, x)).
 VMCDiffOpen 1 "let_open" (fun n : nat => let f := pT2_mixed@{Set w} in f (Nat.eqb n 0)).
 
-(** Universe-polymorphic inductive types: outside the model. *)
+(** Non-cumulative universe-polymorphic inductive types: [Lind] applied
+    to its instance; constructors and matches carry no instance. *)
+Universe x y.
 Polymorphic Inductive pbox@{u} (A : Type@{u}) : Type@{u} := PBox (a : A).
+Polymorphic Inductive pw@{u} : Type@{u} := PW.
+Polymorphic Inductive pI@{u} : Type@{u+1} := pI0 | pI1 (T : Type@{u}).
+Polymorphic Inductive plist@{u} (A : Type@{u}) : Type@{u} := pnil | pcons (a : A) (l : plist A).
+#[projections(primitive)]
+Polymorphic Record prec@{u} (A : Type@{u}) : Type@{u} := PR { pr1 : A; pr2 : nat }.
+Arguments pr1 {A}.
+Arguments pr2 {A}.
+Polymorphic Cumulative Inductive cbox@{u} (A : Type@{u}) : Type@{u} := CBox (a : A).
+
 Polymorphic Definition punbox@{u} (A : Type@{u}) (b : pbox@{u} A) : A :=
   match b with PBox _ a => a end.
-VMCDiff "ind_poly_type" (pbox@{Set} nat).
-VMCDiff "ind_poly_ctor" (PBox@{Set} nat 0).
+Polymorphic Definition pkind@{u v | u < v} (A : Type@{u}) (b : pbox@{u} A) : Type@{v} :=
+  match b return Type@{v} with PBox _ _ => Type@{u} end.
+Polymorphic Definition pboxf@{u} : Type@{u} -> Type@{u} := pbox@{u}.
+Polymorphic Definition pbox_ty@{u v | u < v} : Type@{v} := pbox@{v} Type@{u}.
+Polymorphic Definition pbox_closed@{u} (A : Type@{u}) : Set := pbox@{Set} nat.
+Polymorphic Definition pbox_global@{u} (A : Type@{u}) : Type@{g} := pw@{g}.
+Polymorphic Definition pbox_mk@{u} (A : Type@{u}) (a : A) : pbox@{u} A := PBox@{u} A a.
+Polymorphic Definition pbox_part@{u} (A : Type@{u}) : A -> pbox@{u} A := PBox@{u} A.
+Polymorphic Definition pI_mk@{u v | u < v} : pI@{v} := pI1@{v} Type@{u}.
+Polymorphic Fixpoint plen@{u} (A : Type@{u}) (l : plist@{u} A) : nat :=
+  match l with pnil _ => 0 | pcons _ _ l => S (plen A l) end.
+Polymorphic Definition pr1_use@{u} (A : Type@{u}) (r : prec@{u} A) : A := r.(pr1).
+Polymorphic Definition pr_mk@{u} (A : Type@{u}) (a : A) : prec@{u} A := PR@{u} A a 0.
+Polymorphic Definition pbox_lam@{u} : Type@{u} -> Type@{u} := fun X => pbox@{u} X.
+
 VMCDiffBody "body_punbox" punbox.
+VMCDiffBody "body_pkind" pkind.
+VMCDiffBody "body_pboxf" pboxf.
+VMCDiffBody "body_pbox_ty" pbox_ty.
+VMCDiffBody "body_pbox_closed" pbox_closed.
+VMCDiffBody "body_pbox_global" pbox_global.
+VMCDiffBody "body_pbox_mk" pbox_mk.
+VMCDiffBody "body_pbox_part" pbox_part.
+VMCDiffBody "body_pI_mk" pI_mk.
+VMCDiffBody "body_plen" plen.
+VMCDiffBody "body_pr1_use" pr1_use.
+VMCDiffBody "body_pr_mk" pr_mk.
+VMCDiffBody "body_pbox_lam" pbox_lam.
+
+VMCDiff "ind_poly_type" (pbox@{Set} nat).
+VMCDiff "ind_poly_global" (pbox@{g} nat).
+VMCDiff "ind_poly_head" (@pbox@{g}).
+VMCDiff "ind_poly_noarg" (pw@{x}).
+VMCDiff "ind_poly_ctor" (PBox@{Set} nat 0).
+VMCDiff "ind_poly_ctor_part" (PBox@{g} nat).
+VMCDiff "ind_poly_ctor_type" (pI1@{g} Set).
+VMCDiff "ind_poly_match" (punbox@{Set} nat (PBox@{Set} nat 0)).
+VMCDiff "ind_poly_match_direct" (match PBox@{g} nat 0 with PBox _ a => a end).
+VMCDiff "ind_poly_match_sort" (pkind@{g w} nat (PBox@{g} nat 0)).
+VMCDiff "ind_poly_fix" (plen@{Set} nat (pcons@{Set} nat 0 (pnil@{Set} nat))).
+VMCDiff "ind_poly_proj" (pr1_use@{Set} nat (PR@{Set} nat 0 1)).
+VMCDiff "ind_poly_alias" (pboxf@{g} nat).
+VMCDiff "ind_poly_body_inst" (pbox_ty@{Set g}).
+VMCDiffOpen 1 "ind_poly_open" (fun b : pbox@{g} nat => match b with PBox _ a => S a end).
+VMCDiffOpen 1 "ind_poly_open_type" (fun n : nat => pbox@{x} (pbox@{x} nat)).
+
+(** A cumulative inductive type: outside the model. *)
+VMCDiff "ind_cumul" (cbox@{g} nat).
 
 VMCDiffSummary.

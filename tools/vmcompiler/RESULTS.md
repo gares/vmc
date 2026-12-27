@@ -383,3 +383,35 @@ these two files.
 What is left in the emitter: the relocation table is persistent, and the array
 of the labels and the patches of the final array use `PArray.set`, which allocates
 at each write.
+
+## Universe-polymorphic inductive types (2026-12-24)
+
+The glue now gives the extracted compiler the terms with non-cumulative
+universe-polymorphic inductive types (`Lind` with its instance); a term with
+a cumulative one still goes to Rocq's compiler. Builds of
+`scripts/vmbuild.sh` at the 9.3.1 pin, macOS arm64 (Apple M3 Max),
+`VMBUILD=../vmc-build-univ`.
+
+| Run | Before | Now |
+|---|---|---|
+| `vmtest.sh vm extracted` (169 files) | 169/169 | 169/169, 1 output difference (below) |
+| terms compiled, extracted / Rocq's (test-suite and extra files) | 14682 / 1319 | 14912 / 1226 |
+| the same, the 169 test-suite files only | | 14622 / 1220 |
+| `vmtest.sh all extracted`, `VMC_COMPILER=check` (2376 files) | | 2376/2376, 3 output differences (paths, profiler timings); 44917 terms with the same code and relocations as Rocq's, 2660 by Rocq's alone |
+
+The 1220 terms of the VM set left to Rocq's compiler are primitive strings,
+floats and arrays and the values of primitive types (727), section variables
+(202), sort qualities (165), primitive operations with a universe instance
+(107), 8 terms with a cumulative inductive type and 11 evars. In check mode
+the extracted compiler takes 3.4x the CPU time of Rocq's and allocates 2.3x
+its memory, on the terms both compile.
+
+The output difference of the VM set is `success/vm_univ_poly_match.v`, which
+sets `Dump Bytecode`: Rocq's compiler prints the code it builds, and the
+extracted compiler, which builds the words directly, prints nothing. The terms
+of that file use a universe-polymorphic class, so they went to Rocq's
+compiler before. The results of the file are the same.
+
+`tools/vmbuild/tests/PolyInd.v` (polymorphic inductive types, cumulative and
+not) passes in `check` mode: 80 terms with the same code as Rocq's, 1 with a
+cumulative type left to Rocq's compiler.

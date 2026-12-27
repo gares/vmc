@@ -101,7 +101,7 @@ VMCConv "unfold_head" (@pid@{Set}) with (@palias@{Set}).
 VMCConv "unfold_head_inst" (@pid@{Set}) with (@pid@{g}).
 VMCConv "unfold_partial" (pfst@{Set Set} nat nat 0) with (fun _ : nat => 0).
 
-(** Universe-polymorphic inductive types: outside the model. *)
+(** Universe-polymorphic inductive types (more in PolyIndPairs.v). *)
 Polymorphic Inductive pbox@{u} (A : Type@{u}) : Type@{u} := PBox (a : A).
 VMCConv "ind_poly" (pbox@{Set} nat) with (pbox@{Set} nat).
 VMCConv "ind_poly_ctor" (PBox@{Set} nat 0) with (PBox@{Set} nat 0).

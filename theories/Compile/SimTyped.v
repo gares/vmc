@@ -50,7 +50,7 @@ Import ListNotations.
 
 Section CaseInst.
 Context {cf : checker_flags} `{PT : prim_table} (Σ : global_env_ext) (wfΣ : wf Σ) (HPT : prim_table_wf Σ) (Γ : context).
-Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules} {CB : ctors_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules} {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Local Abbreviation denote := (denote Σ).
 Local Abbreviation otr := (otr Σ).
 Local Abbreviation wt := (welltyped_x Σ Γ).
@@ -167,7 +167,7 @@ Context (Hcc : ccode_sound Σ) (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
 (** The metatheory of PCUIC extended with the primitive rules (RewMeta.v):
     the terms are typed in the extended system ([typing_x]). *)
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Local Abbreviation eval := (eval (ccode Σ)).
 Local Abbreviation eval_args := (eval_args (ccode Σ)).
 Local Abbreviation apply := (apply (ccode Σ)).
@@ -698,7 +698,16 @@ Context (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok
 (** The metatheory of PCUIC extended with the primitive rules (RewMeta.v);
     the source term is typed by MetaRocq. *)
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
+Context {GG : ge_global ge}.
+
+(** No denotation is an instance, so the environment of the program has
+    no current instance ([mode_ok Global], Sim.v). *)
+Lemma denote_cur_inst ρ σ : Forall2 (denote Σ) ρ σ -> cur_inst ρ = None.
+Proof.
+move=> H; rw -(app_nil_r ρ) cur_inst_no_uinst //.
+elim: H => [|v t ρ' σ' Hd _ IH] w //= [<-|/IH //] u E; subst; inversion Hd.
+Qed.
 
 Theorem compile_program_correct_typed t σ T lam ρ v sp a envv x W sto :
   vm_lambda_of_term Σ (ccode Σ) t = Some lam -> eval (ccode Σ) ρ lam v ->
@@ -717,9 +726,9 @@ Theorem compile_program_correct_typed t σ T lam ρ v sp a envv x W sto :
      exists o, step (pg_code P) (pg_globals P) s1 = Some o).
 Proof.
 move=> Hl He Hρ HT Hwf P Hcs Hsto HFV.
-pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
-split; first exact: compile_program_correct ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok Hcs Hsto HFV.
-exact: (proj1 (compile_program_safe ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok Hcs Hsto HFV)).
+pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ HT) Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
+split; first exact: (compile_program_correct ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok (denote_cur_inst _ _ Hρ) Hcs Hsto HFV).
+exact: (proj1 (compile_program_safe ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok (denote_cur_inst _ _ Hρ) Hcs Hsto HFV)).
 Qed.
 
 (** The dynamic conditions of the C handlers on every state of the run. *)
@@ -736,8 +745,8 @@ Theorem compile_program_dyn_typed t σ T lam ρ v sp a envv x W sto :
     Dyn.dyn (pg_code P) s1.
 Proof.
 move=> Hl He Hρ HT Hwf P Hcs Hsto HFV.
-pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
-exact: compile_program_dyn ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok Hcs Hsto HFV.
+pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ HT) Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
+exact: (compile_program_dyn ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok (denote_cur_inst _ _ Hρ) Hcs Hsto HFV).
 Qed.
 
 End TypedProgram.

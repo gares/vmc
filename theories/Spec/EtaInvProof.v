@@ -380,6 +380,22 @@ Proof.
     by exists a', y; split.
 Qed.
 
+(** The instances of two inductive types related by [compare_eta]: the
+    variance of a non-cumulative inductive type is [AllEqual] in
+    [eta_variance_env Σ], at any number of arguments. *)
+Lemma compare_eta_ind_inst (Σ : global_env_ext) {wfΣ : wf Σ} i n u1 u2 :
+  cmp_global_instance (eta_variance_env Σ.1) (compare_universe (global_ext_constraints Σ)) Conv
+    (IndRef i) n u1 u2 ->
+  ind_inst_rel Σ i u1 u2.
+Proof.
+  move=> h mdecl idecl [hm hi] hv; move: h.
+  rw /cmp_global_instance_gen /global_variance_gen /lookup_inductive_gen /lookup_minductive_gen.
+  rw EtaJoinCmp.lookup_env_eta.
+  have := declared_minductive_to_gen (wfΣ := wfΣ) hm.
+  rw /PCUICLookup.declared_minductive_gen => -> /=.
+  by rw nth_error_map hi /= hv.
+Qed.
+
 Lemma hview_compare (HR : rew_rules_ok R) (Σ : global_env_ext) {wfΣ : wf Σ} Γ h1 h2 v w :
   rew_env Σ -> is_closed_context Γ -> noevar_ctx Γ -> is_open_term Γ h1 -> is_open_term Γ h2 ->
   noevar h1 -> noevar h2 -> hview Σ Γ h1 v -> hview Σ Γ h2 w ->
@@ -405,9 +421,9 @@ Proof.
     by case: (mkApps_tConst_not_prod _ _ _ _ _ _ E).
   - have [u' [args' [E _ _]]] := eq_mkApps_ind_l _ _ _ _ _ _ _ _ e.
     by case: (mkApps_tInd_not_prod _ _ _ _ _ _ (esym E)).
-  - have [u' [args' [E _ he]]] := eq_mkApps_ind_l _ _ _ _ _ _ _ _ e.
-    move: E => /mkApps_eq_inj /(_ isT isT) [[ei _] ea]; subst i2 args2'.
-    apply: ehx_ind.
+  - have [u' [args' [E hu he]]] := eq_mkApps_ind_l _ _ _ _ _ _ _ _ e.
+    move: E => /mkApps_eq_inj /(_ isT isT) [[ei ->] ea]; subst i2 args2'.
+    apply: ehx_ind; first exact: compare_eta_ind_inst hu.
     exact: (args_convηx HR Σ Γ _ _ _ _ hE hΓ hnΓ (open_mkApps_inv _ _ _ o1)
       (open_mkApps_inv _ _ _ o2) (noevar_mkApps_args _ _ n1) (noevar_mkApps_args _ _ n2) ha1 ha2 he).
   - have [u' [args' [E _ _]]] := eq_mkApps_ind_l _ _ _ _ _ _ _ _ e.

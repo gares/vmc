@@ -107,15 +107,18 @@ plugin instantiates the checker's parameters on the running Rocq:
   plugin counts these comparisons by problem and result, and the summary
   prints the counts. Universe instances: a level is read as a
   `Univ.Level.t` block, a sort applied to an instance is instantiated with
-  `UVars.subst_instance_sort` (as `whd_accu`), a constant is polymorphic
-  when its universe context is not empty (as `Vconv`'s
-  `table_key_instance`), and two instances are compared with
-  `Conversion.convert_instances ~flex:false` (as `Vconv`). The first
-  argument of a polymorphic constant is cross-checked as an instance
-  (`UVars.Instance.equal` on the decoded levels), and an instance met where
-  the cross-check reads values (a switch stack, an environment) is not read
-  as a value. A universe-polymorphic inductive type is left undecoded
-  (`OUTSIDE`): `conv3` has no rule for its instance.
+  `UVars.subst_instance_sort` (as `whd_accu`), a constant or an inductive
+  type is polymorphic when its universe context is not empty (the
+  checker's `const_poly` and `ind_poly`, as `Vconv`'s
+  `table_key_instance` and `conv_atom`), and two instances are compared
+  with `Conversion.convert_instances ~flex:false` (as `Vconv`, which
+  calls it for an inductive type without variance). The first argument
+  of a polymorphic constant or inductive type is cross-checked as an
+  instance (`UVars.Instance.equal` on the decoded levels), and an
+  instance met where the cross-check reads values (a switch stack, an
+  environment) is not read as a value. A cumulative inductive type is
+  left undecoded (`OUTSIDE`): `conv3` compares instances for equality,
+  `Vconv` with the variances.
 - **The primitives.** They are `Vmvalues.val_of_rel`, `Obj.new_block`, and
   one run of `Vmsymtable.vm_interp`, which is `interprete` of vm.ml. Before
   the run, the plugin sets up the stack as vm.ml does: `rocq_push_ra`,
@@ -230,7 +233,7 @@ A run takes a few seconds.
 | `AGREE` | `Vconv` and the checker give the same answer. The verdict is flagged if the standard conversion gives a different answer. |
 | `KNOWN` | One of two known cases. (1) `Vconv` says convertible, while `conv3` and the standard conversion say not convertible. This happens on a stuck match over extended tags, when the Rocq under test has the `branch_arg` of 9.3.0 (rocq-prover/rocq#22760). The plugin tests for this bug when it loads. (2) `Vconv` raises the anomaly of vm.ml line 79, and the checker stops on the arity. |
 | `GAP` | The checker stops on a cofixpoint it does not read: a word that Rocq reads as `Vcofix` and `whd_val_c` does not (a cofixpoint under a zipper, where `whd_accu` asserts false), or a block of cofixpoints that `read_cofix_c` does not read or where `current_cofix_c` does not find the compared closure (`SCofix`). No pair of the corpus gives GAP. |
-| `OUTSIDE` | An atom payload is outside the fragment: a section variable (`VarKey`), an evar (`EvarKey`), a universe-polymorphic inductive type, or an instance with qualities. Constants are compared by name (`ca3_const`; `ca3_const_inst` with their instances for polymorphic ones). |
+| `OUTSIDE` | An atom payload is outside the fragment: a section variable (`VarKey`), an evar (`EvarKey`), a cumulative inductive type, or an instance with qualities. Constants are compared by name (`ca3_const`; `ca3_const_inst` with their instances for polymorphic ones). |
 | `SKIP` | The bytecode compiler rejects the term. |
 | `DIFF` | Anything else, or a reader difference. The run fails. |
 

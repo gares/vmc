@@ -11,10 +11,12 @@ measured earlier, at 9.3.0 and with 72 verified handlers; they are kept, marked
 **In short:** compiled into the interpreter as one unit, with the machine
 registers kept in CPU registers as upstream does, the verified handlers run at
 the speed of upstream's own handlers under the same `switch` dispatch:
-0.97–1.01× at 9.3.1 with 81 verified handlers (0.96–1.03× at 9.3.0).
+0.97–1.01× at 9.3.1 with 81 verified handlers (0.96–1.03× at 9.3.0), and
+0.99–1.01× with every verified handler on macOS arm64 (2026-12-24).
 What remains against stock Rocq is the dispatch technique. Stock uses threaded
 code (computed `goto`), and the verified code cannot. That costs 3–26%,
-depending on the workload.
+depending on the workload, on the Intel machines measured with gcc, and
+1.2–2.9× on an Apple M3 Max with clang.
 
 ## What is verified
 
@@ -41,8 +43,8 @@ depending on the workload.
   `CHECK<OP>INT63` of primitive integers (`vm_int63.c`) and `SUBSTINSTANCE`
   (`vm_ext.c`; it calls OCaml's `UVars.subst_instance_instance` through the
   trusted `rocq_subst_instance_vm`) were verified, and the builds run them;
-  the benchmark below was not re-run since (its workloads use none of them,
-  and the cost of the glue per instruction is the same). The fixpoint
+  the Intel benchmarks below were not re-run since (the cost of the glue per
+  instruction is the same); the macOS benchmark of 2026-12-24 runs them all. The fixpoint
   instructions (`CLOSUREREC`, `GRABREC`, `OFFSETCLOSURE*`, `vm_fix.c`) run
   the verified code in the 9.3.1 builds, upstream's in the 9.3.0 ones.
 
@@ -75,6 +77,13 @@ compilation change.
   gives the switch's output on `hybrid` and `audit`; it runs
   `step_SUBSTINSTANCE` 30 times (lldb breakpoint in `hybrid`'s
   `rocqworker`).
+- Re-run with universe-polymorphic inductive types (2026-12-24, macOS arm64,
+  every variant built in `../vmc-build-univ`, `stock` included): VM set
+  169/169 on `hybrid` with stock's outputs, 149/169 on `audit` (the same 20
+  stops); full test-suite 2376/2376 on `hybrid` (the 4 output differences
+  above). `tools/difftest/upstream/cumulind.v` and `cumulind_eq.v` are
+  accepted by `stock`, `hybrid`, `audit` and `extracted`: the disagreement of
+  `cumulind.v` is in upstream's conversion, which every build runs.
 - All of them reject `tools/difftest/upstream/pushaccmany.v` with the correct
   `vm_compute` results; 9.3.1 has the PUSHACCMANY fix. At 9.3.0 stock and
   `switch` accepted it (proving `False`) and every verified variant rejected it.
@@ -102,6 +111,40 @@ the repository: `../vmc-build-931/` (9.3.1, `VMBUILD`'s default) and
 ## Results
 
 Seconds. Ratios are against `switch`, which uses the same dispatch.
+
+### macOS arm64, every handler verified (9.3.1; 2026-12-24)
+
+Apple M3 Max (16 cores), Apple clang. All variants built from the same `rocq/`
+by `VMBUILD=../vmc-build-univ scripts/vmbuild.sh VARIANT`, with the verified
+handlers of this directory at the time (fixpoints, cofixpoints, primitive
+integers, `SUBSTINSTANCE` included). `vmc` is `hybrid-regs` with the
+extracted compiler. Command: `RUNS=7 VMBUILD=../vmc-build-univ
+scripts/vmbench.sh switch hybrid hybrid-regs vmc`, holding the shared build
+lock so that no build ran meanwhile; median of 7 interleaved runs of `Time
+Eval vm_compute`; load average about 9 at the start (other sessions), 3 at
+the end; the runs of each cell vary by 1–4%.
+
+| Workload | stock | switch | hybrid | hybrid-regs | vmc | hybrid-regs vs stock |
+|---|---|---|---|---|---|---|
+| binary | 0.577 | 1.026 | 2.756 (2.69×) | 1.023 (1.00×) | 1.023 (1.00×) | 1.77× |
+| church | 0.555 | 1.186 | 2.378 (2.01×) | 1.185 (1.00×) | 1.181 (1.00×) | 2.14× |
+| int63 | 0.232 | 0.679 | 1.701 (2.51×) | 0.681 (1.00×) | 0.685 (1.01×) | 2.94× |
+| list_sort | 0.775 | 1.880 | 4.620 (2.46×) | 1.879 (1.00×) | 1.886 (1.00×) | 2.42× |
+| nat_fib | 0.471 | 0.867 | 2.015 (2.32×) | 0.867 (1.00×) | 0.865 (1.00×) | 1.84× |
+| open_terms | 0.409 | 0.502 | 0.817 (1.63×) | 0.498 (0.99×) | 0.500 (1.00×) | 1.22× |
+
+As on the Intel machines, the verified handlers inlined (`hybrid-regs`) cost
+nothing against upstream's under the same dispatch, and the extracted compiler
+(`vmc`) does not change the time of the code. The gap to stock is the
+dispatch: `switch` takes 1.2–2.9× stock's time here, against 1.03–1.26× on the
+i7-1165G7. With clang every handler returns to the head of the `switch`
+(bounds check, register copies, one shared indirect branch), where threaded
+code ends each handler with its own indirect branch; register pinning does
+not apply under clang (upstream disables it), so `hybrid-regs` is
+`hybrid-nosync` here. `hybrid`, whose handlers are calls, takes 1.6–2.7×
+`switch`'s time; on `int63` it is 7.3× stock (5.8× on 2026-12-19, before the
+handlers of `vm_int63.c` ran in the builds: in `hybrid` each one is now a
+call).
 
 At 9.3.1, 81 verified handlers (MAKEACCU included; 2026-12-14):
 

@@ -54,11 +54,25 @@ Test.SafeApplicable   Types.safe2
 Test.UnivApplicable   Univ.val_sound
 Test.UnivApplicable   Univ.A_sound
 Test.UnivApplicable   Univ.T_sound
+Test.UnivVarApplicable UnivVar.A_sound
+Test.UnivVarApplicable UnivVar.T_sound
 Test.SafeApplicable   Univ.safe_v
 Test.SafeApplicable   Univ.safe_4
 Test.SafeApplicable   Univ.safe_A
 Test.SafeApplicable   Univ.safe_T
 Test.SafeApplicable   Univ.safe_W
+Test.PolyIndApplicable PolyInd.val_sound
+Test.PolyIndApplicable PolyInd.partial_sound
+Test.PolyIndApplicable PolyInd.I_sound
+Test.PolyIndApplicable PolyInd.PL_sound
+Test.SafeApplicable   PolyInd.safe_v
+Test.SafeApplicable   PolyInd.safe_2
+Test.SafeApplicable   PolyInd.safe_I
+Test.SafeApplicable   PolyInd.safe_I'"'"'
+Test.SafeApplicable   PolyInd.safe_S
+Test.SafeApplicable   PolyInd.safe_PL
+Test.SafeApplicable   PolyInd.safe_fI
+Test.SafeApplicable   PolyInd.safe_fPL
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).

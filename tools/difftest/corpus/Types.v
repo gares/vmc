@@ -20,8 +20,8 @@ VMCDiff "ind_nat" nat.
 VMCDiff "ind_bool_nat" (fun f : Set -> Set -> Set => f bool nat).
 VMCDiff "ind_list" (fun A : Type => list A).
 VMCDiff "ind_eq" (fun (A : Type) (x : A) => x = x).
-(** A universe-polymorphic inductive type: [Lind] with a universe
-    instance, outside the model (Translate.v rejects it). *)
+(** A universe-polymorphic inductive type: [Lind] applied to its
+    instance. *)
 Polymorphic Inductive pbox@{u} (A : Type@{u}) : Type@{u} := PBox (a : A).
 VMCDiff "ind_poly" (pbox nat).
 

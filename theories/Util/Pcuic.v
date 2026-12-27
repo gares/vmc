@@ -11,7 +11,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICSigmaCalculus
   PCUICOnFreeVars PCUICInduction PCUICPosition PCUICSize PCUICReduction PCUICTyping
-  PCUICInstConv PCUICRenameConv PCUICOnFreeVarsConv PCUICClosed.
+  PCUICInstConv PCUICRenameConv PCUICOnFreeVarsConv PCUICClosed PCUICCases.
 From VMC.Util Require Import Lists.
 Import ListNotations.
 Local Open Scope sigma_scope.
@@ -146,6 +146,37 @@ rw !map_map; apply: map_ext => -[ctx b]; rw /map_branch_k /=; f_equal.
 rw !Nat.add_0_r; have := distr_lift_subst_rec b σ n #|ctx| 0.
 by rw !Nat.add_0_r.
 Qed.
+
+(** The renaming that moves [k] inner variables above [n] outer ones. *)
+Definition perm_ren (k n : nat) (i : nat) : nat :=
+  if i <? k then n + i else if i <? k + n then i - k else i.
+
+(** Substitution below [k] binders as a substitution at depth 0. *)
+Lemma subst_k_perm s k t :
+  subst s k t = subst0 (map (lift0 k) s) (rename (perm_ren k #|s|) t).
+Proof.
+rw subst_inst_aux subst0_inst rename_inst rename_inst_assoc.
+apply: inst_ext => i; rw /subst_compose /ren /perm_ren /up /subst_fn /=.
+case: (Nat.ltb_spec i k) => Hik.
+- have -> : (k <=? i) = false by apply/Nat.leb_spec0; lia.
+  rw subst_consn_ge; first by rw length_map; lia.
+  by rw length_map /ids; f_equal; lia.
+- have -> : (k <=? i) = true by apply/Nat.leb_spec0; lia.
+  case: (Nat.ltb_spec i (k + #|s|)) => Hin.
+  + rw subst_consn_lt; first by rw length_map; lia.
+    rw /subst_fn nth_error_map.
+    have [x Hx] : exists x, nth_error s (i - k) = Some x.
+    { by case E: nth_error => [x|]; [exists x|move/nth_error_None: E; lia]. }
+    by rw Hx /= lift0_rename.
+  + rw subst_consn_ge; first by rw length_map; lia.
+    have -> : nth_error s (i - k) = None by apply/nth_error_None; lia.
+    by rw length_map /ids /=; f_equal; lia.
+Qed.
+
+Lemma inst_case_context_cons pars u d ctx :
+  inst_case_context pars u (d :: ctx) =
+  inst_case_context pars u ctx ,, subst_decl (List.rev pars) #|ctx| (subst_instance u d).
+Proof. by rw /inst_case_context subst_context_snoc; len; rw Nat.add_0_r. Qed.
 
 (** ** Closed terms *)
 
@@ -364,6 +395,31 @@ Proof. by rw /= shiftnP_add => /andP[h1 h2]; split. Qed.
 Lemma open_mkApps_inv (Γ : context) f args :
   is_open_term Γ (mkApps f args) -> forallb (is_open_term Γ) args.
 Proof. by rw on_free_vars_mkApps => /andP[]. Qed.
+
+Lemma open_ext n m P t :
+  on_free_vars (shiftnP n (shiftnP m P)) t = on_free_vars (shiftnP (n + m) P) t.
+Proof. exact: on_free_vars_ext (shiftnP_add _ _ _). Qed.
+
+(** As [on_free_vars_subst] of MetaRocq's BDStrengthening. *)
+Lemma ofv_subst_k p k s t :
+  forallb (on_free_vars p) s -> on_free_vars (shiftnP (k + #|s|) p) t ->
+  on_free_vars (shiftnP k p) (subst s k t).
+Proof.
+move=> Hs Ht; rw -(on_free_vars_ext _ _ _ (substP_shiftnP_gen k #|s| p)).
+exact: on_free_vars_subst_gen.
+Qed.
+
+(** Scoping of the parts of a match. *)
+Lemma open_case_parts (Γ : context) ci p c brs :
+  is_open_term Γ (tCase ci p c brs) ->
+  [/\ forallb (is_open_term Γ) (pparams p),
+      on_free_vars_ctx (closedP #|pparams p| xpredT) (pcontext p),
+      on_free_vars (shiftnP #|pcontext p| (shiftnP #|Γ| xpred0)) (preturn p) &
+      is_open_term Γ c].
+Proof.
+case: p => pars u ctx ret /= /and5P [Hp Hr Hx Hc _]; split => //.
+by rw -test_context_k_closed_on_free_vars_ctx.
+Qed.
 
 (** ** Reduction, size, environments *)
 

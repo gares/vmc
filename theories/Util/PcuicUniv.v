@@ -10,7 +10,9 @@ From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICSigmaCalculus
-  PCUICInduction PCUICReduction PCUICUnivSubst PCUICUnivSubstitutionConv PCUICInstConv.
+  PCUICInduction PCUICReduction PCUICUnivSubst PCUICUnivSubstitutionConv PCUICInstConv
+  PCUICCases PCUICEquality PCUICTyping.
+From MetaRocq.PCUIC Require PCUICConversion.
 From VMC.Util Require Import Lists.
 Import ListNotations.
 Local Open Scope sigma_scope.
@@ -279,3 +281,64 @@ Proof.
 case: univs => [|[names cs]] /=; first by move=> /= H; lia.
 by move=> _; exists names, cs; rw /UContext.instance /= mapi_length.
 Qed.
+
+(** ** Terms at two instances equal in the constraints
+
+    The same term instantiated by two instances related by
+    [cmp_universe_instance], up to universes. *)
+
+Section EqUniv.
+Context {cf : checker_flags} (Σ : global_env_ext).
+
+Local Abbreviation eq_univ := (eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv).
+
+Lemma eq_subst_instance_k s k T u1 u2 :
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+  eq_univ (subst s k T@[u1]) (subst s k T@[u2]).
+Proof.
+move=> Hu; apply: eq_term_upto_univ_substs => //.
+- exact: eq_term_upto_univ_subst_instance.
+- by apply: All2_refl => ?; reflexivity.
+Qed.
+
+Lemma eq_type_of_constructor_univ mdecl cdecl c u1 u2 :
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+  eq_univ (type_of_constructor mdecl cdecl c u1) (type_of_constructor mdecl cdecl c u2).
+Proof.
+move=> Hu; apply: eq_term_upto_univ_substs.
+- exact: eq_term_upto_univ_subst_instance.
+- exact: PCUICConversion.eq_term_inds.
+Qed.
+
+Lemma eq_expand_lets_k_univ Δ k t1 t2 u1 u2 :
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2 -> eq_univ t1 t2 ->
+  eq_univ (expand_lets_k Δ@[u1] k t1) (expand_lets_k Δ@[u2] k t2).
+Proof.
+move=> Hu Ht; rw /expand_lets_k -!subst_instance_extended_subst
+  !context_assumptions_subst_instance !subst_instance_length.
+apply: eq_term_upto_univ_substs => //.
+- exact: eq_term_upto_univ_lift.
+- apply: All2_map; apply: All2_refl => x.
+  exact: eq_term_upto_univ_subst_instance.
+Qed.
+
+(** The type of a branch. *)
+Lemma eq_branch_type_univ ind mdecl idecl pars u1 u2 bctx ptm i cdecl :
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+  eq_univ (case_branch_type_gen ind mdecl idecl pars u1 bctx ptm i cdecl).2
+    (case_branch_type_gen ind mdecl idecl pars u2 bctx ptm i cdecl).2.
+Proof.
+move=> Hu; rw /case_branch_type_gen /=.
+apply: eq_term_upto_univ_mkApps; first reflexivity.
+apply: All2_app.
+- rw !map_map; apply: All2_map; apply: All2_refl => x /=.
+  apply: eq_term_upto_univ_substs => //; last by apply: All2_refl => ?; reflexivity.
+  apply: eq_expand_lets_k_univ => //.
+  apply: eq_term_upto_univ_substs => //; last exact: PCUICConversion.eq_term_inds.
+  exact: eq_term_upto_univ_subst_instance.
+- constructor => //; apply: eq_term_upto_univ_mkApps.
+  + by constructor; apply: cmp_instance_opt_variance.
+  + by apply: All2_refl => ?; reflexivity.
+Qed.
+
+End EqUniv.

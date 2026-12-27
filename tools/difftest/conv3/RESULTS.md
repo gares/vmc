@@ -1,4 +1,48 @@
-# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17; cofixpoint pairs and rules 2026-12-18)
+# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17; cofixpoint pairs and rules 2026-12-18; universe instances 2026-12-24)
+
+## Non-cumulative universe-polymorphic inductive types, hybrid 9.3.1, macOS (2026-12-24)
+
+The checker compares two applications of a universe-polymorphic
+inductive type by their instances, then the rest of the stacks, then the
+other arguments (`ca3_ind_inst`, the `A3ind` branch of `catom` with its
+parameter `ind_poly`). The plugin passes `ind_poly` = the universe context
+of the inductive type is not empty (as `Vconv.conv_atom`), and leaves a
+cumulative inductive type undecoded (OUTSIDE). Command:
+`scripts/conv3diff.sh` (default corpus, variant `hybrid`).
+
+| Corpus | Pairs | CONV: AGREE (conv. / not) | CUMUL: AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked (both problems) |
+|---|---|---|---|---|---|---|---|---|
+| `conv/PolyIndPairs.v` | 67 | 64 (40 / 24) | 64 (41 / 23) | 0 | 0 | 3 + 3 | **0** | 990 |
+| `conv/UnivPairs.v` | 67 | 67 (42 / 25) | 67 (51 / 16) | 0 | 0 | 0 | **0** | 560 |
+
+The OUTSIDE pairs are the three on the cumulative `cbox`. On one of them,
+`cumul_head` (`@cbox@{g}` against `@cbox@{w}`, `u` irrelevant), `Vconv`
+says convertible and the standard conversion says not convertible: the
+partially applied case of `tools/difftest/upstream/cumulind.v`. Flagged
+(2): `ctor_diff_inst` and `ctor_const_diff_inst`, constructors at
+different instances (different types), which `Vconv` and the checker
+accept. Readers: 164 instances of inductive types (`universe instance of
+an inductive type`), 366 inductive accumulators. `ind_poly` of
+`UnivPairs.v`, formerly OUTSIDE, AGREEs. The other files give the counts
+of the sections below, unchanged. The whole corpus: 822 pairs, 1636 AGREE,
+2 KNOWN, 6 OUTSIDE, 0 DIFF.
+Re-run on a fresh `hybrid` build (`VMBUILD=../vmc-build-univ`, same day):
+the same counts, 137728 values cross-checked.
+
+Mutations (in a scratch worktree, not committed):
+- the instance comparison of the `A3ind` branch always true (and, at L1,
+  `inst_cmpb` always true in the `Aind` branch of `ConvFun.conv_atom_fun`,
+  run by `scripts/convdiff.sh`): 16 pairs of `PolyIndPairs.v` DIFF (16
+  DISAGREE for convdiff) for each problem, every pair whose instances
+  differ (`ind_diff_set`, `ind_diff_w`, `ind_diff_w_rev`,
+  `ind_unrelated`, `ind_head_diff`, `ind_head_unrelated`,
+  `ind_noarg_unrelated`, `ind_noarg_set`, `ind_noarg_set_rev`,
+  `ind_nested_diff`, `ind_prod_codom`, `ind_under_diff`,
+  `body_alias_diff`, `body_bound_diff`, `ctor_nested_type_diff`,
+  `rec_type_diff`: the model says convertible);
+- `ind_poly` always false in the plugin: 35 pairs of `PolyIndPairs.v`
+  and `ind_poly` of `UnivPairs.v` DIFF for each problem (the checker
+  compares the instance as a value and stops: "no reading of atom 0").
 
 ## Universe instances in the checker, hybrid 9.3.1, macOS (2026-12-24)
 

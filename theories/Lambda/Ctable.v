@@ -41,7 +41,7 @@
       (the kernel: in the environment of the declaration); in a
       well-formed environment the names are fresh and both agree. *)
 
-From Stdlib Require Import List PeanoNat Lia.
+From Stdlib Require Import List PeanoNat Lia ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes Environment.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICReflect.
@@ -191,6 +191,30 @@ Fixpoint ccode_decls (Σ : global_env) (decls : global_declarations) : ctable :=
 
 (** The [const_body_code] of every constant of [Σ]. *)
 Definition ccode (Σ : global_env) : ctable := ccode_decls Σ (declarations Σ).
+
+(** The constants of [Σ] have at most [2 ^ 62] universe variables: the
+    VM passes the instance of a universe-polymorphic constant as an OCaml
+    array, indexed by OCaml [int]s. This holds of every environment that
+    Rocq builds, whose instances are OCaml arrays ([UVars.Instance.t], of
+    length below [2 ^ 54] on 64-bit machines). It is an explicit
+    assumption, not a restriction. A class, as [Denote.ctors_bounded]. *)
+Definition univs_bounded (Σ : global_env) : Prop :=
+  forall kn cb, lookup_env Σ kn = Some (ConstantDecl cb) ->
+    (Z.of_nat #|abstract_instance (cst_universes cb)| <= 2 ^ 62)%Z.
+Existing Class univs_bounded.
+
+Lemma ccode_decls_univs Σ decls kn nu m b :
+  ccode_decls Σ decls kn = Some (BCdefined_poly nu m b) ->
+  exists cb, lookup_global decls kn = Some (ConstantDecl cb) /\
+    #|abstract_instance (cst_universes cb)| = nu.
+Proof.
+elim: decls => [|[k [cb|mib]] decls IH] //=; case: (eqb_spec kn k) => // _.
+by move=> [/compile_constant_body_poly [b' [<- _]]]; exists cb.
+Qed.
+
+#[global] Instance ccode_univs_bounded (Σ : global_env) (UB : univs_bounded Σ) :
+  ctable_univs_bounded (ccode Σ).
+Proof. by move=> kn nu m b /ccode_decls_univs [cb [Hl <-]]; exact: UB Hl. Qed.
 
 (** ** Constants that evaluate
 

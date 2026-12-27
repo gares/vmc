@@ -383,8 +383,8 @@ Proof.
 rw /lambda_of_const; case: pt_op => [op|].
   case: u => [|? ?] //; rw opt_list_map_option_map; case: map_option_out => [las|] //=.
   by rw lambda_of_prim_lift.
-case: levels_of_instance => [lu|] //; case: const_inst_size => [sz|] //.
-case: get_alias => [[kn' mask]|] //; case: (_ =? _) => //.
+case: levels_of_instance => [lu|] //.
+case: get_alias => [[kn' mask]|] //.
 rw mask_args_lift opt_list_map_option_map; case: map_option_out => [las|] //=.
 by rw liftL_mkLapp.
 Qed.
@@ -521,7 +521,7 @@ all: try (by intros; apply: default_CL).
   have H3 : C3 n (tConst kn u) by move=> k d la; exact: lambda_of_const_lift.
   (split; [split; [split|] |]) => //; last exact: C4_nolam.
   by move=> k la; exact: lambda_of_const_lift.
-- move=> ind u; apply: default_CL => // k; by case: u.
+- move=> ind u; apply: default_CL => // k /=; by case: (levels_of_instance u).
 - move=> ind c u.
   have E : C1 n (tConstruct ind c u) by move=> k; exact: (lambda_of_construct_lift _ _ _ _ _ []).
   have H3 : C3 n (tConstruct ind c u) by move=> k d la; exact: lambda_of_construct_lift.
@@ -594,6 +594,51 @@ have := lot_lift Σ CT 1 k t; rw lift_closed // E /= => -[] //.
 Qed.
 
 
+
+(** ** Instances of the size of their universe context ([insts_ok]) *)
+
+Section InstsOk.
+Context (Σ : global_env).
+
+Lemma insts_ok_mkApps h args :
+  insts_ok Σ (mkApps h args) = insts_ok Σ h && forallb (insts_ok Σ) args.
+Proof. by elim: args h => [|a args IH] h /=; [rw andbT | rw IH /= andbA]. Qed.
+
+Lemma insts_ok_lift n k t : insts_ok Σ (lift n k t) = insts_ok Σ t.
+Proof.
+elim/term_forall_list_ind: t n k => //=.
+- by move=> _ A IHA B IHB n k; rw IHA IHB.
+- by move=> _ A IHA B IHB n k; rw IHA IHB.
+- by move=> _ A IHA B IHB C IHC n k; rw IHA IHB IHC.
+- by move=> A B IHA IHB n k; rw IHA IHB.
+- move=> _ p [_ [_ IHp]] c IHc brs IHb n k; rw IHp IHc forallb_map; congr (_ && _).
+  by elim: IHb => //= br l [_ Hb] _ IH; rw Hb IH.
+- move=> m _ IH n k; rw forallb_map; move: (#|m| + k) => j.
+  by elim: IH => //= d l [H1 H2] _ IH; rw H1 H2 IH.
+- move=> m _ IH n k; rw forallb_map; move: (#|m| + k) => j.
+  by elim: IH => //= d l [H1 H2] _ IH; rw H1 H2 IH.
+Qed.
+
+Lemma insts_ok_rels n : forallb (insts_ok Σ) (rels n).
+Proof. by elim: n => //= n ->; rw andbT. Qed.
+
+Lemma insts_ok_subst_inv s k t : insts_ok Σ (subst s k t) -> insts_ok Σ t.
+Proof.
+elim/term_forall_list_ind: t k => //=.
+- by move=> _ A IHA B IHB k /andP [/IHA -> /IHB ->].
+- by move=> _ A IHA B IHB k /andP [/IHA -> /IHB ->].
+- by move=> _ A IHA B IHB C IHC k /andP [/andP [/IHA -> /IHB ->] /IHC ->].
+- by move=> A B IHA IHB k /andP [/IHA -> /IHB ->].
+- move=> _ p [_ [_ IHp]] c IHc brs IHb k /andP [/andP [/IHp -> /IHc ->]] /=.
+  rw forallb_map; move: (#|pcontext p| + k) => j.
+  by elim: IHb => //= br l [_ Hb] _ IH /andP [/Hb -> /IH ->].
+- move=> m _ IH k; rw forallb_map; move: (#|m| + k) => j.
+  by elim: IH => //= d l [H1 H2] _ IH /andP [/andP [/H1 -> /H2 ->] /IH ->].
+- move=> m _ IH k; rw forallb_map; move: (#|m| + k) => j.
+  by elim: IH => //= d l [H1 H2] _ IH /andP [/andP [/H1 -> /H2 ->] /IH ->].
+Qed.
+
+End InstsOk.
 (** ** The body of a cofixpoint: the translation of its eta-expansion *)
 
 Section CofixBody.
@@ -687,30 +732,31 @@ Lemma cofix_body_view t T l :
   lambda_of_cofix_body Σ CT t T = Some l -> lam_arity t <= prod_arity T ->
   exists u ns x, lot u = Some x /\ l = mkLlam ns x /\ #|ns| = prod_arity T /\
     sred Σ (mkApps (lift0 (prod_arity T) t) (rels (prod_arity T))) u /\
-    size u <= size t + (prod_arity T + prod_arity T).
+    size u <= size t + (prod_arity T + prod_arity T) /\ (insts_ok Σ t -> insts_ok Σ u).
 Proof.
 have Hnl : forall t T l, lambda_of_eta_prod Σ CT T t = Some l ->
     exists u ns x, lot u = Some x /\ l = mkLlam ns x /\ #|ns| = prod_arity T /\
       sred Σ (mkApps (lift0 (prod_arity T) t) (rels (prod_arity T))) u /\
-      size u <= size t + (prod_arity T + prod_arity T).
+      size u <= size t + (prod_arity T + prod_arity T) /\ (insts_ok Σ t -> insts_ok Σ u).
 { move=> {}t {}T {}l; rw lambda_of_eta_prod_eq /eta_prod.
   case E: (prod_arity T) => [|d].
   - move=> El; exists t, [], l; split => //; split => //; split => //.
-    by rw /= lift0_id; split; [exact: sred_refl | lia].
+    by rw /= lift0_id; split; [exact: sred_refl | split; [lia|]].
   - rw lot_prod_lams; case Ex: (lot _) => [x|] //= [<-].
     exists (mkApps (lift0 (S d) t) (rels (S d))), (prod_names T), x.
     split => //; split => //; split; first by rw length_prod_names.
     split; first exact: sred_refl.
-    by rw size_mkApps size_lift list_size_rels. }
+    split; first by rw size_mkApps size_lift list_size_rels.
+    by rw insts_ok_mkApps insts_ok_lift insts_ok_rels andbT. }
 elim: t T l; try (by move=> *; apply: Hnl; rw -cofix_body_nolam).
 move=> na A _ b IHb T l.
 case: T; try (by move=> *; simpl in *; lia).
 move=> na' A' B /=; rw -/(lambda_of_cofix_body Σ CT).
 case E: (lambda_of_cofix_body Σ CT b B) => [lb|] // [<-] Hle.
-have [u [ns [x [Eu [-> [Hn [Hr Hs]]]]]]] := IHb _ _ E ltac:(lia).
+have [u [ns [x [Eu [-> [Hn [Hr [Hs Hi]]]]]]]] := IHb _ _ E ltac:(lia).
 exists u, (na :: ns), x; split => //; split; first exact: mkLlam_cons1.
 split; first by rw /= Hn.
-split; last by lia.
+split; last by split; [lia | move=> /andP [_ /Hi]].
 exact: sred_trans (sred_lam_rels _ na A b _) Hr.
 Qed.
 

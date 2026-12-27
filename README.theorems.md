@@ -89,7 +89,7 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
     (HΣ : wf Σ)
     (Hmasks : masks_ok Σ)
     (Hctors : ctors_bounded Σ)
-    (Hmono : mono_inds Σ)
+    (Hnc : noncumul_inds Σ)
     (Hpc : prim_consts_wf Σ)
     (Hrtbl1 : forall ci, ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci)
     (Hrtbl2 : forall ci, ge_rtbl ge2 (ci_ind ci) = Conv.rtbl Σ ci)
@@ -104,7 +104,7 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
 ```
 
 Its hypotheses are: on `Σ`, `wf Σ`, `masks_ok Σ`, `ctors_bounded Σ`,
-`mono_inds Σ`, `prim_consts_wf Σ` and `prim_table_wf Σ`; the assumed
+`noncumul_inds Σ`, `prim_consts_wf Σ` and `prim_table_wf Σ`; the assumed
 metatheory of the typing extended with the integer rules,
 `rew_guard prim_rules` (subject reduction and the inversions with eta
 `eta_inv_x` are proved: `RewMetaSRAll.prim_rew_sr`,
@@ -174,7 +174,7 @@ lines above it.
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
-| `vm_conv_sound_l3_typed'`, `vm_conv_sound_l3_types` | [Main/MainL3Typed.v](theories/Main/MainL3Typed.v) | For two terms with convertible types, and for two types (`vm_inv` instantiated with "same type", from `RewMeta.eta_inv_x` and `mono_inds`). The readiness and termination hypotheses of the re-entries are dropped (derived from typing). **This is the main theorem.** |
+| `vm_conv_sound_l3_typed'`, `vm_conv_sound_l3_types` | [Main/MainL3Typed.v](theories/Main/MainL3Typed.v) | For two terms with convertible types, and for two types (`vm_inv` instantiated with "same type", from `RewMeta.eta_inv_x` and `noncumul_inds`). The readiness and termination hypotheses of the re-entries are dropped (derived from typing). **This is the main theorem.** |
 | `vm_conv_sound`, `vm_conv_sound_same_type` | [Main/Top.v](theories/Main/Top.v) | The same theorems (two types; two terms with convertible types), restated for review: the hypotheses of each side are grouped in the record `vm_ran`, and each hypothesis is documented. |
 
 ## Proof schema
@@ -395,8 +395,7 @@ compilation) and on the emitted code (after).
 | a block of fixpoints has fewer than `2^31` functions | `wf_lam` (`Lfix`) | CLOSUREREC, `out_int`, `vmemitcodes.ml:493` (silent truncation) |
 | a projection index is below `2^31` | `wf_lam` (`Lproj`) | PROJ, `out_int`, `vmemitcodes.ml:541` (silent truncation) |
 | a primitive operation has exactly its arity | `wf_lam` (`Lprim`) | by construction, `genlambda.ml:577` (`lambda_of_prim`) |
-| in the program and the bodies of monomorphic constants, the instances of constants are closed (global levels and `Set`, no universe variable: the code loads them as structured constants) and the sorts have no universe variable; in the body of a universe-polymorphic constant with `nu` variables, the universe variables of sorts and of the instances of constants are below `nu`; no inductive type has an instance (universe-polymorphic inductive types are outside the fragment) | `wf_lamM md` (`Lsort`, `Lind`, `Lconst`): `wf_lam` in `Global` mode, `wf_lamM (Bound nu)` for the body of a polymorphic constant under its leading abstractions (`SimCompile.link_ok`) | none: a restriction of the proofs, not a bound of Rocq |
-| a polymorphic constant has between 1 and `2^62` universe variables (its instance is an OCaml array; a constant with none is compiled as a monomorphic one) | `SimCompile.link_ok`, in `Link.link_check` | the length of an OCaml array, `Sys.max_array_length`; `vmbytegen.ml:944-956` |
+| in the body of a universe-polymorphic constant with `nu` variables, the universe variables of sorts and of the instances of constants and inductive types are below `nu`; in the program and the bodies of monomorphic constants (`Global` mode) there is no condition: their universe variables, those of the context of the comparison, are compiled as constants, as `Vconv` compiles the two terms (`~uinstance:Global`, `vmbytegen.ml`) | `wf_lamM md` (`Lsort`, `Lind`, `Lconst`): `wf_lam` in `Global` mode, `wf_lamM (Bound nu)` for the body of a polymorphic constant under its leading abstractions (`SimCompile.link_ok`) | none: a restriction of the proofs, not a bound of Rocq |
 | the branches of a match are in the shape of the compiler | `StaticSyn.wf_branches`, `kok` (SWITCH sizes) | by construction (`vmbytegen.ml`); the SWITCH assertion, `vmemitcodes.ml:523-526` |
 | every word of the emitted code is a 32-bit integer (every `out_int` operand fits: GRAB, GRABREC, MAKEBLOCK, APPLY, ...; the operand of the MAKEACCU of a function slot) | `Slice.prog_int32` (`side_ok`) | `out_int`, `vmemitcodes.ml:322-323`; `rocq_fix_code.c:75` (silent truncation) |
 | every word of the emitted code is below `2^29` in absolute value (the C's `int` arithmetic on operands: numbers of free variables, arguments, stack slots, label offsets, SWITCH sizes) | `Boundary.prog_small` | none: the C's `int` sums of operands would overflow (`rocq_interp.c`) |
@@ -498,7 +497,7 @@ its proof does not answer: can they all hold for a real program, and do they
 describe what Rocq really does?
 
 **They can all hold.** Hypotheses that no program satisfies would make the
-theorem empty. Five tests apply the theorem to programs quoted by MetaRocq.
+theorem empty. Six tests apply the theorem to programs quoted by MetaRocq.
 Three of them, in [Test/TopApplicable.v](theories/Test/TopApplicable.v),
 apply `vm_conv_sound_same_type` to closed terms, for conversion:
 
@@ -527,7 +526,7 @@ two variables `P : nat -> Set` and `n : nat`:
   levels. The types are not convertible (`types_not_conv`), because of the
   sorts: the test for conversion answers no.
 
-The last, in [Test/UnivApplicable.v](theories/Test/UnivApplicable.v),
+The fifth, in [Test/UnivApplicable.v](theories/Test/UnivApplicable.v),
 applies both theorems to a program with universe-polymorphic constants over
 `nat`, used at the closed instances of two global levels `w`, `w'` and of
 `Set`:
@@ -544,18 +543,53 @@ applies both theorems to a program with universe-polymorphic constants over
   does not list have the same word, and the test is then stuck on `pA@{w}`
   against `pA@{w'}` (`Univ.NoLevels`).
 
+  Its environment is quoted from a term that uses the seven constants, not
+  from a tuple: a tuple brings the template-polymorphic `prod`, whose levels
+  the quoted environment does not declare, and `wf Σ` would be false
+  (`WfCheck.UnivTuple`).
+
+  [Test/UnivVarApplicable.v](theories/Test/UnivVarApplicable.v) compares
+  terms with universe variables, as for the two sides of a polymorphic
+  definition: the same environment, with a universe context `Σv.2` of two
+  variables. In the main program the variables are constants (`Global`
+  mode). `UnivVar.A_sound`: `pA@{Var 0}` against itself; `UnivVar.T_sound`:
+  `pT@{Var 0}` against `Type@{Var 0}`; the test answers no for
+  `pA@{Var 0}` against `pA@{Var 1}`. `wf Σv` is `wf` of the environment of
+  `Univ`.
+
+The last, in [Test/PolyIndApplicable.v](theories/Test/PolyIndApplicable.v),
+applies both theorems to a program with non-cumulative universe-polymorphic
+inductive types, the list `plist@{u}` and the record `pbox@{u}` with a
+primitive projection, and polymorphic functions over them (a fixpoint
+`plen`, a match `phd`, `pfrom`, which builds a `pbox` of a `plist`, and the
+type `PL@{u v} A := plist@{v} A`), used at the instances `w`, `w'` and `Set`:
+
+- `PolyInd.val_sound`:
+  `(phd@{w} 0 (pfrom@{Set w} nat (plen@{Set} [7; 8]))).(unbox)` against `2`;
+- `PolyInd.partial_sound`: the partially applied `plist@{w}` against
+  `PL@{Set w}`, both of type `Type@{w} -> Type@{w}`;
+- `PolyInd.I_sound`, `PolyInd.PL_sound`: `plist@{w} nat` against itself,
+  and `PL@{Set w} nat`, whose body runs `SUBSTINSTANCE`, against
+  `plist@{w} nat`. The test compares the instances of polymorphic inductive
+  types (the argument `ipoly` of `ConvL3Run.conv3_run_inst`) and answers no
+  for `plist@{w} nat` against `plist@{w'} nat` and `plist@{Set} nat`.
+
+  `PolyInd.Cumul` shows that `noncumul_check` rejects an environment with a
+  cumulative inductive type.
+
 | Hypothesis | In all tests |
 |---|---|
 | Translation to lambda code and its side conditions (`vr_trans`, `vr_wf`) | computed |
 | The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks. In `types_sound` the machine environment holds the two variables (`VmCheck.fv_env`) |
 | The slot of each constant holds the value of its body (`vr_side`) | computed by a loader, then accepted by a proved checker ([Compile/Link.v](theories/Compile/Link.v)) |
 | The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
-| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, `Univ`, [Refine/Exec.v](theories/Refine/Exec.v)) |
-| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, `Univ`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
-| `masks_ok`, `ctors_bounded`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
+| The code is compiled in `Global` mode (`vr_mode`) | by construction: the linked environment is in this mode (`Link.link_env`) |
+| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, `Univ`, `PolyInd`, [Refine/Exec.v](theories/Refine/Exec.v)) |
+| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, `Univ`, `PolyInd`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
+| `masks_ok`, `ctors_bounded`, `noncumul_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
 | `prim_consts_wf Σ`, `prim_table_wf Σ` | computed on the environments as MetaRocq quotes them: they register the primitive types but do not declare them (`VmCheck.prims_undeclared_ok`); the table `no_prims` has no operation (`PrimRed.no_prims_wf`) |
 | Both terms, or both types, are well typed | follows from `wf Σ` |
-| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)) |
+| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)). All six are tested ([Test/WfCheck.v](theories/Test/WfCheck.v)) |
 | `rew_guard prim_rules` | **assumed** (see [What is trusted](#what-is-trusted)) |
 
 **They describe what Rocq does.** The compiler and the conversion test are
@@ -563,12 +597,13 @@ compared with Rocq's own on test terms
 ([How the trusted parts are tested](#how-the-trusted-parts-are-tested)). For
 the C code, RefinedC proves that if the interpreter is called in a state that
 satisfies its precondition and returns, the run that `vr_run` and `vr_final`
-assume exists. The precondition, `vm_safe_co`, holds of the thirteen programs
+assume exists. The precondition, `vm_safe_co`, holds of the twenty-one programs
 of these tests:
 [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) proves it on the
 loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
 same for `Fix`, `FourColor` and `Types`; `Univ.safe_v`, `Univ.safe_4`,
-`Univ.safe_A`, `Univ.safe_T`, `Univ.safe_W`), by `vm_safe_check` and
+`Univ.safe_A`, `Univ.safe_T`, `Univ.safe_W`; `PolyInd.safe_v` and seven
+others, one for each program of PolyIndApplicable.v), by `vm_safe_check` and
 `vm_safe_check_open`. It assumes `wf Σ` and `rew_guard prim_rules`.
 
 **What this does not show:**
@@ -579,15 +614,19 @@ same for `Fix`, `FourColor` and `Types`; `Univ.safe_v`, `Univ.safe_4`,
   declared. The tests use `Set` in place of the levels
   ([Test/SetUniv.v](theories/Test/SetUniv.v)).
   [Test/WfCheck.v](theories/Test/WfCheck.v) sends the declarations of the
-  four environments back to Rocq's kernel, which accepts them all. This
-  trusts the quoting of MetaRocq, and that its typing rules agree with those
-  of the kernel. The main theorem does not apply directly to the quoted
+  six environments (`Ring`, `Fix`, `FourColor`, `Types`, `Univ`, `PolyInd`; those of
+  SafeApplicable.v are the same) back to Rocq's kernel, which accepts them
+  all. The polymorphic constants of `Univ` are declared in a section whose
+  universes stand for their levels, and quoted back: the kernel gives them
+  the same type, body and universe context, up to the names of the levels.
+  The polymorphic inductive types of `PolyInd` are declared as they are:
+  quoted back, they have the same universe context, up to the names of the
+  levels, and no variance.
+  This trusts the quoting of MetaRocq, and that its typing rules agree with
+  those of the kernel. The main theorem does not apply directly to the quoted
   environment of a program that has this problem.
 - No test has a cofixpoint, a local definition in the context, or a pair of
   sorts other than equal sorts and `Set` below a `Type`.
-- The environment of `Univ` is not sent back to the kernel: MetaRocq's
-  `tmMkDefinition` declares monomorphic constants only, so WfCheck.v cannot
-  declare its polymorphic constants. Its `wf Σ` is untested.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.
@@ -653,7 +692,14 @@ them; the next one says how each is tested.
     (`UVars.subst_instance_instance`), is specified on the OCaml layout of
     universe instances ([Repr/ModelInst.v](theories/Repr/ModelInst.v),
     `subst_result`); an out-of-range universe variable, on which OCaml raises
-    an exception, is excluded by its precondition.
+    an exception, is excluded by its precondition. That precondition is met
+    on the programs the theorems cover: the loop's precondition
+    `ModelInt63.vm_safe_pi` (`VmSafe.vm_ran_safe_open`, `Main.side_pre_pi`)
+    gives a step of SUBSTINSTANCE at every reachable state
+    (`LoopInt63.safe_step_u`), and the machine takes it on compiled code
+    (`Sim.compile_instance_run`, `Sim.subst_inst_levels_val`), whose
+    universe variables are below the length `nu` of the current instance
+    (`wf_lamM (Bound nu)`, `Sim.mode_ok`).
   - An allocation may run a garbage collection, which can move blocks in
     memory. The trusted model of this moving collector is in
     [Repr/GC.v](theories/Repr/GC.v). It follows the approach of
@@ -709,9 +755,10 @@ them; the next one says how each is tested.
     decoded from a word that represents `Emit.level_val ge l` is `l`); the free variables of `Γ` (`fv_loaded`); the global data
     slot of each constant (`const_slots`, which
     [Compile/Link.v](theories/Compile/Link.v) checks by computation for a
-    given table of constants and program, polymorphic constants included:
-    the check also asks that the instance of a polymorphic constant, an
-    OCaml array, has at most `2^62` levels); and the
+    given table of constants and program, polymorphic constants included,
+    for a table whose polymorphic constants have at most `2^62` universe
+    variables, `Syntax.ctable_univs_bounded`, which `Ctable.univs_bounded Σ`
+    gives for `ccode Σ`); and the
     code fragments `stop` and `popstop_code n` (`POP n; STOP`) of `vm.ml`
     (`so_stop`, `so_popstop`). The real VM allocates them outside the
     program; `compile_program` puts them at the end of the code image, for
@@ -742,8 +789,15 @@ them; the next one says how each is tested.
     OCaml array, of length below `2^54` on 64-bit machines, and the
     compiler is stricter still, refusing an inductive type with more than
     `2^24` constant constructors, `Vmerrors.check_compilable_ind`; it is an
-    explicit assumption, not a restriction), `mono_inds Σ` (monomorphic
-    inductive types), `prim_consts_wf Σ` (every primitive type registered
+    explicit assumption, not a restriction), `univs_bounded Σ` (every
+    constant has at most `2^62` universe variables,
+    [Lambda/Ctable.v](theories/Lambda/Ctable.v): the VM passes the instance
+    of a universe-polymorphic constant as an OCaml array, indexed by
+    OCaml `int`s; it holds of every environment Rocq builds, whose
+    instances are OCaml arrays, of length below `2^54` on 64-bit
+    machines; an explicit assumption, not a restriction), `noncumul_inds Σ` (no
+    cumulative inductive type: on them Rocq's VM is not faithful to the kernel,
+    [tools/difftest/upstream/cumulind.v](tools/difftest/upstream/README.md)), `prim_consts_wf Σ` (every primitive type registered
     in `Σ`'s retroknowledge that `Σ` declares is an axiom with the
     primitive invariants: no body, and the universes and type of `int`,
     `float`, `string` or `array`; Rocq's kernel ensures it for every
@@ -851,19 +905,27 @@ What is trusted rather than proved is checked mechanically where possible:
 - **The compiler model.** [scripts/difftest.sh](scripts/difftest.sh)
   extracts the Rocq compiler model and compares its bytecode, and its
   optimiser, with Rocq's `Vmbytegen`, `Vmemitcodes` and `Genlambda.optimize`
-  on a corpus of 358 terms ([tools/difftest/corpus/](tools/difftest/corpus/README.md)).
-  Every term the model handles gives the same code (it skips one, which is
-  universe polymorphic)
+  on a corpus of 513 terms and 62 constant bodies
+  ([tools/difftest/corpus/](tools/difftest/corpus/README.md)), universe-polymorphic
+  constants and non-cumulative universe-polymorphic inductive types included.
+  Every term the model handles gives the same code (it skips one, whose
+  inductive type is cumulative)
   ([results](tools/difftest/RESULTS.md)).
 - **The conversion models.** [scripts/convdiff.sh](scripts/convdiff.sh)
   compares an executable version of the L1 test
   ([Lambda/ConvFun.v](theories/Lambda/ConvFun.v), proved sound with respect
-  to `conv_val`) with Rocq's `Vconv` on 388 pairs of terms.
+  to `conv_val`) with Rocq's `Vconv` on 616 pairs of terms, for conversion
+  and for cumulativity.
   [scripts/conv3diff.sh](scripts/conv3diff.sh) does the same for the
   word-level test `conv3`, through its executable version
   [Test/ConvL3Check.v](theories/Test/ConvL3Check.v), against the real
-  interpreter ([results](tools/difftest/conv3/RESULTS.md)). Neither finds a
-  disagreement on Rocq 9.3.1.
+  interpreter, on 822 pairs ([results](tools/difftest/conv3/RESULTS.md)).
+  Both cover universe-polymorphic constants and non-cumulative
+  universe-polymorphic inductive types; pairs on a cumulative inductive
+  type are outside the models. Neither finds a disagreement on Rocq 9.3.1.
+  On cumulative inductive types, Rocq's VM conversion and its kernel
+  conversion disagree
+  ([tools/difftest/upstream/cumulind.v](tools/difftest/upstream/README.md)).
 - **The C rewrites.** [scripts/check-rewrites.sh](scripts/check-rewrites.sh)
   checks that every `/* ORIG: … */` comment matches the upstream source at
   the location given in `c/DISCREPANCIES.md`, and that every rewrite has an

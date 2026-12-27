@@ -335,9 +335,10 @@ Section VMConv.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 (** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variable (ge : glob_env).
+Context {GG : ge_global ge}.
 (** The global data of the constants ([Slice.const_gd_ok]). *)
 Hypothesis (Hgdc : const_gd_ok ge).
 Let Hcc := ccode_soundness Σ wfΣ.
@@ -387,6 +388,7 @@ Definition reads (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word) (gdp : 
 Lemma side_reads ak acc_pc fw gdp lam ρ v sp a envv x W sto m σ0 σ1 r
     (Hwf_lam : wf_lam #|ρ| lam)
     (Hok : eval_ok (ccode Σ) ρ lam v)
+    (Hρ : Sim.L.cur_inst ρ = None)
     (P := compile_program ge lam)
     (Hfv : fv_loaded ge ak W lam ρ envv)
     (Hcs : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W)
@@ -400,11 +402,11 @@ Lemma side_reads ak acc_pc fw gdp lam ρ v sp a envv x W sto m σ0 σ1 r
   exists X, wle W (sn_W X) /\ reads ak acc_pc fw gdp lam X (Model.st_heap σ1) r v.
 Proof.
 have [W' [w [s2 [HW [Hs2 [Hvw [Hsto2 [Ew Hh2]]]]]]]] :=
-  compile_program_correct ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs Hsto Hfv.
-have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs Hsto Hfv.
+  compile_program_correct (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hρ Hcs Hsto Hfv.
+have [Hsafe _] := compile_program_safe (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hρ Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hρ Hcs
   Hsto Hfv.
 have [s3 [m' [Hs3 [Hh3 [Hr3 [Hgd3 Hv3]]]]]] :=
   vm_step_pi_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
@@ -451,13 +453,13 @@ Theorem side_pre_pi Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
   ModelInt63.vm_safe_pi (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
-have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) He Hwt Ho.
+have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hwt) Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
-have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have [Hsafe _] := compile_program_safe (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
-have Hdyn := compile_program_dyn ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have Hdyn := compile_program_dyn (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv.
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -465,7 +467,7 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
   move=> s Hs q _.
-  exact: compile_program_pending ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs.
+  exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv s Hs).
 have Hco := l2_pi_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -510,13 +512,13 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
-have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) He Hwt Ho.
+have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hwt) Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
-have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have [Hsafe _] := compile_program_safe (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
-have Hdyn := compile_program_dyn ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have Hdyn := compile_program_dyn (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv.
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -524,7 +526,7 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
   move=> s Hs q _.
-  exact: compile_program_pending ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs.
+  exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv s Hs).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).
@@ -540,9 +542,10 @@ End VMConv.
 Section VMConvSides.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
+Context {GG1 : ge_global ge1} {GG2 : ge_global ge2}.
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
 Let Hcc := ccode_soundness Σ wfΣ.
 Let Halias := ccode_alias_ok Σ wfΣ.
@@ -592,16 +595,16 @@ Proof.
 have [_ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
 have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
 have [v1 He1] := Hterm1; have [v2 He2] := Hterm2.
-have Hok1 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans1)
+have Hok1 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hw1) Htrans1)
   He1 Hw1 Ho1.
-have Hok2 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans2)
+have Hok2 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hw2) Htrans2)
   He2 Hw2 Ho2.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
 have [X1 [_ Hr1]] := side_reads Σ ge1 Hgdc1 ak1 acc1 fw1 gdp1 l1 _ v1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
-  Hwf1' Hok1 Hfv1 Hcs1 Hsto1 Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1.
+  Hwf1' Hok1 (cur_inst_rel_env _) Hfv1 Hcs1 Hsto1 Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1.
 have [X2 [_ Hr2]] := side_reads Σ ge2 Hgdc2 ak2 acc2 fw2 gdp2 l2 _ v2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
-  Hwf2' Hok2 Hfv2 Hcs2 Hsto2 Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2.
+  Hwf2' Hok2 (cur_inst_rel_env _) Hfv2 Hcs2 Hsto2 Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2.
 exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk HPT pb Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
   (Hconv _ _ _ _ He1 He2 Hr1 Hr2)).
 Qed.

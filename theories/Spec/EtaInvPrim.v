@@ -72,6 +72,7 @@ Inductive eta_headsp (Γ : context) : term -> term -> Prop :=
     ∥ Σ ;;; Γ |- A1 =ηp A2 ∥ -> ∥ Σ ;;; Γ ,, vass na1 A1 |- B1 =ηp B2 ∥ ->
     eta_headsp Γ (tProd na1 A1 B1) (tProd na2 A2 B2)
 | ehp_ind i u1 u2 args1 args2 :
+    ind_inst_rel Σ i u1 u2 ->
     Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηp a2 ∥) args1 args2 ->
     eta_headsp Γ (mkApps (tInd i u1) args1) (mkApps (tInd i u2) args2)
 | ehp_prim k u1 u2 args1 args2 :
@@ -85,9 +86,9 @@ Proof.
       Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηp a2 ∥) l1 l2.
   { move=> l1 l2; elim=> [|a1 a2 l1' l2' [Ha] _ IH]; constructor => //.
     by constructor; exact: convSpecηx_convSpecηp. }
-  case=> [na1 A1 B1 na2 A2 B2 [HA] [HB]|i u1 u2 args1 args2 H|k u1 u2 args1 args2 Hk H].
+  case=> [na1 A1 B1 na2 A2 B2 [HA] [HB]|i u1 u2 args1 args2 Hu H|k u1 u2 args1 args2 Hk H].
   - by apply: ehp_prod; constructor; exact: convSpecηx_convSpecηp.
-  - by apply: ehp_ind; exact: Hargs.
+  - by apply: ehp_ind => //; exact: Hargs.
   - by apply: ehp_prim => //; exact: Hargs.
 Qed.
 

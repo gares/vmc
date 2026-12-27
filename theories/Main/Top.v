@@ -174,7 +174,11 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
       (c/src/vm_loop.c) is an L3 run of the verified handlers and
       garbage collections from [σ0] to [σ1], where STOP returns [r]. *)
   vr_run : relations.rtc (ModelInt63.vm_step_pi (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
-  vr_final : Model.final (pg_code (rs_P ge R)) σ1 r }.
+  vr_final : Model.final (pg_code (rs_P ge R)) σ1 r;
+  (** The code is compiled in the mode of the main program
+      ([~uinstance:Global], vmbytegen.ml): the universe variables of the
+      terms, those of the context of the comparison, are constants. *)
+  vr_mode : ge_univ ge = Global }.
 
 (** ** The theorem: two types, for a conversion problem [pb] *)
 
@@ -194,9 +198,16 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
         on 64-bit), and a match on [2 ^ 24] constant constructors or more
         does not even compile (vmemitcodes.ml:525). *)
     (Hctors : ctors_bounded Σ)
-    (** Inductive types are not universe polymorphic: the VM ignores
-        universe instances (Lambda/VmInv.v). *)
-    (Hmono : mono_inds Σ)
+    (** The constants of [Σ] have at most [2 ^ 62] universe variables, so
+        that the instance of a universe-polymorphic constant is an OCaml
+        array indexed by OCaml [int]s (Lambda/Ctable.v). Every environment
+        Rocq builds satisfies it: instances are OCaml arrays (length below
+        [2 ^ 54] on 64-bit). *)
+    (Hunivs : univs_bounded Σ)
+    (** No inductive type is cumulative: the VM ignores the universe
+        instances of constructors and matches, and compares those of
+        inductive types for equality (Lambda/VmInv.v). *)
+    (Hnc : noncumul_inds Σ)
     (** Every primitive type registered in [Σ]'s retroknowledge that [Σ]
         declares is an axiom with the primitive invariants (no body, the
         universes and type of [int], [float], [string] or [array]), as
@@ -241,12 +252,14 @@ Proof.
 pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 have Heta := eta_inv_x_prim MB Σ (wfΣ := HΣ) Hprims Hpc.
 case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
-  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1]
+  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1 Hmd1]
   Hconv.
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
-  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
+  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2 Hmd2]
   Hconv.
-exact: (vm_conv_sound_l3_types Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) ge1 ge2 D Hmono Heta pb Γ t1 t2 s1 s2 l1 l2
+have GG1 : ge_global ge1 := Build_ge_global _ Hmd1.
+have GG2 : ge_global ge2 := Build_ge_global _ Hmd2.
+exact: (vm_conv_sound_l3_types Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) (UB := Hunivs) ge1 ge2 D Hnc Heta pb Γ t1 t2 s1 s2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
   Hty1 Hty2 Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl1 Hrtbl2 Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2
@@ -271,9 +284,16 @@ Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : 
         on 64-bit), and a match on [2 ^ 24] constant constructors or more
         does not even compile (vmemitcodes.ml:525). *)
     (Hctors : ctors_bounded Σ)
-    (** Inductive types are not universe polymorphic: the VM ignores
-        universe instances (Lambda/VmInv.v). *)
-    (Hmono : mono_inds Σ)
+    (** The constants of [Σ] have at most [2 ^ 62] universe variables, so
+        that the instance of a universe-polymorphic constant is an OCaml
+        array indexed by OCaml [int]s (Lambda/Ctable.v). Every environment
+        Rocq builds satisfies it: instances are OCaml arrays (length below
+        [2 ^ 54] on 64-bit). *)
+    (Hunivs : univs_bounded Σ)
+    (** No inductive type is cumulative: the VM ignores the universe
+        instances of constructors and matches, and compares those of
+        inductive types for equality (Lambda/VmInv.v). *)
+    (Hnc : noncumul_inds Σ)
     (** Every primitive type registered in [Σ]'s retroknowledge that [Σ]
         declares is an axiom with the primitive invariants (no body, the
         universes and type of [int], [float], [string] or [array]), as
@@ -317,12 +337,14 @@ Proof.
 pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 have Heta := eta_inv_x_prim MB Σ (wfΣ := HΣ) Hprims Hpc.
 case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
-  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1]
+  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1 Hmd1]
   Hconv.
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
-  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
+  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2 Hmd2]
   Hconv.
-exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) ge1 ge2 D Hmono Heta pb Γ t1 t2 T1 T2 l1 l2
+have GG1 : ge_global ge1 := Build_ge_global _ Hmd1.
+have GG2 : ge_global ge2 := Build_ge_global _ Hmd2.
+exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) (UB := Hunivs) ge1 ge2 D Hnc Heta pb Γ t1 t2 T1 T2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
   Hty1 Hty2 HT Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl1 Hrtbl2 Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2

@@ -525,10 +525,11 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lcase (ci', pt, tm a, brs')
   | Genlambda.Lsort s -> M.Lsort (model_sort ctx s)
   | Genlambda.Lind (ind, u) ->
-    if not (UVars.Instance.is_empty u) then
-      raise (Outside "Lind with a universe instance (universe-polymorphic inductive type: \
-                      rejected by Translate.v)");
-    M.Lind (model_ind ctx ind, [])
+    (* the theorems are about environments without cumulative inductive
+       types ([noncumul_inds]) *)
+    if (Environ.lookup_mind (fst ind) ctx.env).Declarations.mind_variance <> None then
+      raise (Outside "cumulative inductive type");
+    M.Lind (model_ind ctx ind, model_instance ctx u)
   | Genlambda.Lprod (dom, codom) -> M.Lprod (tm dom, tm codom)
   | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
   | Genlambda.Lvar _ -> raise (Outside "Lvar")
