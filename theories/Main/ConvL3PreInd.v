@@ -615,16 +615,6 @@ Hypothesis (Hpay : pay_inert D).
 Variables (na1 na2 : nat).
 Hypotheses (Hpre1 : pre_ok ge1 R1 na1) (Hpre2 : pre_ok ge2 R2 na2).
 
-(** Applying a cofixpoint to a fresh variable (eta): ACCUMULATE copies
-    the accumulator with one more argument. *)
-Lemma cofix_app_pre (ge : glob_env) {GG : ge_global ge} (R : rside) na sl X h k w cw o ρ defs i args h' r :
-  side_ok ge D (ccode Σ) R -> pre_ok ge R na -> rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h ->
-  wok (rs_B ge R) (sn_m X) h w -> rreads_fgn ge R sl X h w (Vcofix ρ defs i args) ->
-  apply_whd3 D (rs_side ge R) h k (W3cofix w cw o) h' r ->
-  apply_whd3_with run3_safe D (rs_side ge R) h k (W3cofix w cw o) h' r /\
-  rpost_good ge (ccode Σ) R na sl X h' r (Vcofix ρ defs i (args ++ [fresh_var k])).
-Admitted. (* INTERFACE: owed by the re-entry of ACCUMULATE *)
-
 (** A saturated cofixpoint applied to fresh variables by eta: L1 has no
     value for it, the comparison goes on with the accumulator. *)
 Definition cofix_junk sl k v : Prop :=
@@ -975,8 +965,8 @@ have Hjunk : forall ρ defs i args0 xs, v = Vcofix ρ defs i (args0 ++ xs) ->
       rgood ge R na X' h' /\ wok (rs_B ge R) (sn_m X') h' r.
 { move=> ρ defs i args0 xs Ev Hy0 Hsat Hxs; subst v.
   have [w [cw [o [Ed Hr]]]] := whd_reads_f_cofix _ _ _ _ _ _ _ _ _ _ Hd; subst d.
-  have [Ha' Hpost] := cofix_app_pre ge R na sl X h k w cw o ρ defs i (args0 ++ xs) h' r Hok Hp Hs Hg
-    (proj1 Hwd) Hr Ha.
+  have [Ha' Hpost] := cofix_app_pre ge D (ccode Σ) R na Hok Hp Hpay sl X h k w cw o h' r ρ defs i
+    (args0 ++ xs) Hr Hs Hg (proj1 Hwd) Ha.
   split => //.
   have [X' [_ [Hs' [Hr' [Hg' Hw']]]]] := Hpost.
   exists X', (Vcofix ρ defs i (args0 ++ xs ++ [fresh_var k])); rw -app_assoc in Hr'.
@@ -1194,6 +1184,92 @@ have [l1 [ls1' [E1 [_ [_ [_ [H1' [Hy1' Hk1']]]]]]]] := stack_cons _ _ _ _ _ _ _ 
 have [l2 [ls2' [E2 [_ [_ [_ [H2' [Hy2' Hk2']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H2 Hy2 Hk2.
 apply: cs3_proj.
 exact: (IHs sl X1 X2 ls1' ls2').
+Qed.
+
+#[local] Abbreviation UBc := (ccode_univs_bounded Σ UB).
+
+Lemma case_stack_switch k h1 z1 s1 h2 z2 s2 sw1 sw2 rt1 rt2 tc1 tc2 h1' vt1 h2' vt2 :
+  read_switch h1 z1 sw1 -> read_switch h2 z2 sw2 ->
+  read_annot h1 (s3_annot sw1) rt1 tc1 -> read_annot h2 (s3_annot sw2) rt2 tc2 ->
+  rt1 = rt2 ->
+  type_of_switch3 S1 h1 sw1 h1' vt1 -> type_of_switch3 S2 h2 sw2 h2' vt2 ->
+  M_conv Conv k h1' vt1 h2' vt2 -> M_branches k h1 sw1 tc1 h2 sw2 tc2 rt1 -> M_stack k h1 s1 h2 s2 ->
+  M_stack k h1 (Z3switch z1 :: s1) h2 (Z3switch z2 :: s2).
+Proof.
+move=> Hsw1 Hsw2 Han1 Han2 Ert Ht1 Ht2 IHt IHb IHs sl X1 X2 ls1 ls2 Hs1 Hs2 H1 H2 Hy1 Hy2 Hg1 Hg2 Hk1 Hk2.
+subst rt2.
+have [l1 [ls1' [E1 [Hz1 [Hl1 [Hw1 [H1' [Hy1' Hk1']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H1 Hy1 Hk1.
+have [l2 [ls2' [E2 [Hz2 [Hl2 [Hw2 [H2' [Hy2' Hk2']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H2 Hy2 Hk2.
+subst; clear H1 H2 Hy1 Hy2.
+case: l1 Hz1 Hl1 => // ci1 ρ1 pt1 brs1 /= [acc1 [xacc1 [xz1 [Har1 [Hrz1 Hfz1]]]]] Hsr1.
+case: l2 Hz2 Hl2 => // ci2 ρ2 pt2 brs2 /= [acc2 [xacc2 [xz2 [Har2 [Hrz2 Hfz2]]]]] Hsr2.
+have Hf1 := arel_rtbl_fits_typed Σ ge1 _ _ _ _ _ _ _ _ _ _ _ Har1 Hsr1.
+have Hf2 := arel_rtbl_fits_typed Σ ge2 _ _ _ _ _ _ _ _ _ _ _ Har2 Hsr2.
+have Er1 := read_annot_rtbl ge1 D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1 Hsw1 Han1
+  ltac:(by rw Hrtbl1).
+have Er2 := read_annot_rtbl ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Han2
+  ltac:(by rw Hrtbl2).
+rw Hrtbl1 in Er1; rw Hrtbl2 in Er2.
+have Ec : Conv.rtbl Σ ci1 = Conv.rtbl Σ ci2 by apply: rtbl_z_inj; rw -Er1 -Er2.
+have [Hnw1 Hvt1] := sw_type_reentry Σ wfΣ Hmk HPT sl k ci1 ρ1 pt1 brs1 Hsr1.
+have [Hnw2 Hvt2] := sw_type_reentry Σ wfΣ Hmk HPT sl k ci2 ρ2 pt2 brs2 Hsr2.
+have [vt1' Hev1] := back_type3 ge1 D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1 Hsw1 Hs1
+  Ht1 Hnw1.
+have [vt2' Hev2] := back_type3 ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Hs2
+  Ht2 Hnw2.
+have [HT1 [X1' [_ [Hs1' [Hr1 [Hg1' Hw1']]]]]] := @type_pre ge1 D (ccode Σ) UBc GG1 R1 na1 sl X1 h1 z1 sw1
+  acc1 ci1 ρ1 pt1 brs1 xacc1 xz1 h1' vt1 vt1' HR1 Hpre1 Har1 Hrz1 Hfz1 Hsw1 Hs1 Hg1 Hw1 Hev1 Ht1.
+have [HT2 [X2' [_ [Hs2' [Hr2 [Hg2' Hw2']]]]]] := @type_pre ge2 D (ccode Σ) UBc GG2 R2 na2 sl X2 h2 z2 sw2
+  acc2 ci2 ρ2 pt2 brs2 xacc2 xz2 h2' vt2 vt2' HR2 Hpre2 Har2 Hrz2 Hfz2 Hsw2 Hs2 Hg2 Hw2 Hev2 Ht2.
+have Hev1' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev1; have Hev2' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev2.
+apply: cs3_switch (Hsw1) (Hsw2) (Han1) (Han2) erefl HT1 HT2 _ _ _.
+- apply: (IHt sl X1' X2' vt1' vt2') => //; left; apply: (vready_of_typed Σ wfΣ HPT).
+  + by case: (Hvt1 _ Hev1') => [H|[n [b H]]]; [left|right; exists ρ1, n, b].
+  + by case: (Hvt2 _ Hev2') => [H|[n [b H]]]; [left|right; exists ρ2, n, b].
+- apply: (IHb sl X1 X2 (Conv.rtbl Σ ci1) ci1 ρ1 pt1 brs1 z1 rt1 ci2 ρ2 pt2 brs2 z2 rt1 Hs1 Hs2 Er1
+    (incl_refl _) Ec _ _ Hsr1 Hsr2) => //.
+  + by exists acc1, xacc1, xz1; repeat split.
+  + by exists acc2, xacc2, xz2; repeat split.
+- exact: (IHs sl X1 X2 ls1' ls2').
+Qed.
+
+Lemma case_branches_nil k h1 sw1 tc1 h2 sw2 tc2 : M_branches k h1 sw1 tc1 h2 sw2 tc2 [].
+Proof. by move=> *; apply: cb3_nil. Qed.
+
+Lemma case_branches_cons k h1 sw1 tc1 h2 sw2 tc2 tag ar rt h1a a1 h1' r1 h2a a2 h2' r2 :
+  branch_arg3 D S1 h1 k tag ar h1a a1 -> branch_arg3 D S2 h2 k tag ar h2a a2 ->
+  apply_switch3 S1 h1a sw1 tc1 a1 h1' r1 -> apply_switch3 S2 h2a sw2 tc2 a2 h2' r2 ->
+  M_conv Conv (k + Z.to_nat ar) h1' r1 h2' r2 -> M_branches k h1 sw1 tc1 h2 sw2 tc2 rt ->
+  M_branches k h1 sw1 tc1 h2 sw2 tc2 ((tag, ar) :: rt).
+Proof.
+move=> Hb1 Hb2 Has1 Has2 IHc IHb sl X1 X2 lrt ci1 ρ1 pt1 brs1 zw1 rt1 ci2 ρ2 pt2 brs2 zw2 rt2 Hs1 Hs2
+  Elrt Hin Ec [acc1 [xacc1 [xz1 [Har1 [Hrz1 [Hsw1 [Han1 Hfz1]]]]]]]
+  [acc2 [xacc2 [xz2 [Har2 [Hrz2 [Hsw2 [Han2 Hfz2]]]]]]] Hsr1 Hsr2 Hg1 Hg2 Hw1 Hw2.
+have [lt [la [lrt' [E [Et [Ea Ert]]]]]] := rtbl_z_cons _ _ _ _ Elrt; subst lrt tag ar.
+have Hin1 : In (lt, la) (Conv.rtbl Σ ci1) by apply: Hin; left.
+have Hin2 : In (lt, la) (Conv.rtbl Σ ci2) by rw -Ec.
+have Htg1 := rtbl_fits_tag _ _ _ (arel_rtbl_fits_typed Σ ge1 _ _ _ _ _ _ _ _ _ _ _ Har1 Hsr1) Hin1.
+have Htg2 := rtbl_fits_tag _ _ _ (arel_rtbl_fits_typed Σ ge2 _ _ _ _ _ _ _ _ _ _ _ Har2 Hsr2) Hin2.
+have [Hsafe1 [Htb1 Hres1]] := sw_branch_reentry Σ wfΣ Hmk HPT sl k ci1 ρ1 pt1 brs1 lt la Hsr1 Hin1.
+have [Hsafe2 [Htb2 Hres2]] := sw_branch_reentry Σ wfΣ Hmk HPT sl k ci2 ρ2 pt2 brs2 lt la Hsr2 Hin2.
+have [w1 Hw1r] := back_branch3 ge1 D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1
+  Hrz1 Hsw1 Han1 Hs1 Hb1 Has1 Hsafe1 Htg1.
+have [w2 Hw2r] := back_branch3 ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2
+  Hrz2 Hsw2 Han2 Hs2 Hb2 Has2 Hsafe2 Htg2.
+have [HA1 [X1' [_ [Hs1' [Hr1 [Hg1' Hw1']]]]]] := @branch_pre ge1 D (ccode Σ) UBc GG1 Hpay R1 na1 sl X1 h1
+  zw1 sw1 acc1 ci1 ρ1 pt1 brs1 xacc1 xz1 rt1 tc1 k lt la h1a a1 h1' r1 w1 HR1 Hpre1 Har1 Hrz1 Hfz1 Hsw1
+  Han1 Hs1 Hg1 Hw1 Hb1 Has1 Hw1r Htg1.
+have [HA2 [X2' [_ [Hs2' [Hr2 [Hg2' Hw2']]]]]] := @branch_pre ge2 D (ccode Σ) UBc GG2 Hpay R2 na2 sl X2 h2
+  zw2 sw2 acc2 ci2 ρ2 pt2 brs2 xacc2 xz2 rt2 tc2 k lt la h2a a2 h2' r2 w2 HR2 Hpre2 Har2 Hrz2 Hfz2 Hsw2
+  Han2 Hs2 Hg2 Hw2 Hb2 Has2 Hw2r Htg2.
+have Hq1 := run_switch_sl_ok _ _ _ _ _ _ Hw1r; have Hq2 := run_switch_sl_ok _ _ _ _ _ _ Hw2r.
+apply: (cb3_cons _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hb1 Hb2 HA1 HA2).
+- rw Nat2Z.id in IHc *; apply: (IHc sl X1' X2' w1 w2) => //; left; apply: (vready_of_typed Σ wfΣ HPT); left;
+    [exact: Hres1 Hq1|exact: Hres2 Hq2].
+- apply: (IHb sl X1 X2 lrt' ci1 ρ1 pt1 brs1 zw1 rt1 ci2 ρ2 pt2 brs2 zw2 rt2 Hs1 Hs2 Ert
+    (fun x Hx => Hin x (or_intror Hx)) Ec _ _ Hsr1 Hsr2) => //.
+  + by exists acc1, xacc1, xz1; repeat split.
+  + by exists acc2, xacc2, xz2; repeat split.
 Qed.
 
 End Ind.
