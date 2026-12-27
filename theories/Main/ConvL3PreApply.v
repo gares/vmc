@@ -381,6 +381,21 @@ exact: (reentry_post_fgn sl X (apply_st (rs_side ge R) c f ws h0) _ _ W' w h1 r 
   Hb Hgs Hhf HW Hvw Hsto' Hrun).
 Qed.
 
+(** η on a cofixpoint whose cell is not forced ([Vm.apply_whd] on
+    [Vcofix]): ACCUMULATE copies the cell with the fresh variable
+    appended, then STOP. *)
+Lemma cofix_app_pre sl X h k w cf o h' r ρ defs i args :
+  rreads_fgn ge R sl X h w (Vcofix ρ defs i args) -> rsnap ge G R sl X h -> rgood ge R na X h ->
+  wok B (sn_m X) h w ->
+  (forall l cl, nth_error (sn_W X) l = Some (Vcofix ρ defs i args) ->
+     nth_error (sn_sto X) l = Some cl ->
+     exists f, Values.cell_atom cl = Values.Vblock Values.atom_cofix_tag [f]) ->
+  apply_whd3 D (rs_side ge R) h k (W3cofix w cf o) h' r ->
+  apply_whd3_with run3_safe D (rs_side ge R) h k (W3cofix w cf o) h' r /\
+  rpost_good sl X h' r (Vcofix ρ defs i (args ++ [fresh_var k])).
+Proof.
+Admitted.
+
 (** The type of the function [j] of a block of fixpoints
     ([Vm.reduce_fix]). *)
 Lemma fixtype_pre sl X h f ρ defs i b i' fs cs tcs inf j d tc h1 r vt :
