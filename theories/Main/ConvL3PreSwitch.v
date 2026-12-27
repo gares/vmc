@@ -15,6 +15,7 @@ From VMC.Lambda Require Import Syntax Eval Conv Denote Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 From stdpp Require list.
+From VMC.Util Require StdppLists.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 
@@ -261,6 +262,61 @@ case: Has Hmain => [h1' r' Etrue Hr3|ps h1' r' Efalse Hps Hr3] Hmain.
 - move: Hr3; rw -Efalse => Hr3.
   have [H1 H2] := Hmain ps (fun _ => Hps) Hr3.
   split => //; apply: as_pop Hps _ => //; by rw -Efalse.
+Qed.
+
+Lemma cofix_type_pre (R : rside) na sl X h cf md ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs j ty bd tc
+    h1 r :
+  side_ok ge D G R -> pre_ok ge R na -> rsnap ge G R sl X h -> rgood ge R na X h ->
+  wok (rs_B ge R) (sn_m X) h cf ->
+  cofix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) md defs lbls tcs FVT ->
+  mode_ok md ρ -> wf_lamM md #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) -> exists v w,
+     nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl (sn_W X) v w) ->
+  univ_fv ge ρ FVT fvs ->
+  rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) cf ->
+  read_cofix (rs_side ge R) h cf fs tcs3 cfs ->
+  nth_error defs j = Some (ty, bd) -> nth_error tcs3 j = Some tc ->
+  run3 (rs_side ge R) (fixtype_st tc cf h) h1 r -> ~ SimBack.wrong G sl ρ ty ->
+  run3_safe (rs_side ge R) (fixtype_st tc cf h) h1 r /\
+  exists vt, eval_sl G sl ρ ty vt /\
+    exists X', wle (sn_W X) (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r vt /\
+      rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+Proof.
+move=> Hok Hp Hs [Hco [Hcb [Hfw Hgd]]] Hwc Hcc Hmo Hwf HFV Huf Hx Hrc Hd Htc Hrun Hnw.
+have [vt [Hev _]] := cofix_type_run ge D G R sl X h cf md ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs j ty bd
+  tc h1 r Hok Hs Hcc Hmo Hwf HFV Huf Hx Hrc Hd Htc Hrun Hnw.
+have [Htcs _] := read_cofix_types ge R X h cf #|defs| l0 fvs tcs lb fs tcs3 cfs Hx Hrc.
+have Htc' : nth_error tcs j = Some (Values.Cpos tc).
+{ have [_ [_ [_ Htys]]] := Hcc.
+  have [tl [_ [_ [_ [_ [Etl _]]]]]] := Htys _ _ _ Hd.
+  have [c3 [Ec3 Hrc3]] := Forall2_nth_error_Some _ _ Htcs Etl.
+  by move: Hrc3 => /=; rw Htc in Ec3; case: Ec3 => -> ->. }
+set s0 := fixtype_state (Values.Cpos tc) (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) []
+  (sn_sto X).
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (fixtype_st tc cf h) s0.
+{ constructor => /=.
+  - by [].
+  - by [].
+  - exact: Repr.RInt.
+  - exact: Hx.
+  - by [].
+  - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
+have Hcs := rsnap_consts ge G R sl X h Hs.
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
+have [W' [s' [HW [Hgs [Hh [Hv Hsto']]]]]] := cofixtype_reentry_gs (UB := UB) (GG := GG) ge _ _ _ (rs_ak R) sl G
+  (sn_W X) Hcs md ρ defs i lbls tcs FVT fvs l0 lb j ty bd _ vt [] (sn_sto X) Hcc Hmo Hwf HFV Huf Hd Htc' Hev
+  Hsto.
+have [_ [_ [HBt _]]] := read_cofix_wok _ _ _ _ _ _ _ _ Hco Hwc Hrc.
+have Hb : CodeBound.binv (rs_B ge R) s0.
+{ apply: binv_fixtype_state => //=.
+  - by apply: HBt; apply: stdpp.base.list_elem_of_lookup_2; rw -StdppLists.nth_error_lookup; exact: Htc.
+  - exact: wok_wgood Hwc _ Hx. }
+split; first split => //.
+  by apply: (reentry_pre ge D G R na (sn_m X) _ _ _ Hok Hp _ Hload Hb Hgs Hh).
+exists vt; split => //.
+apply: (reentry_post ge D G R na sl (sn_W X) (sn_m X) _ _ _ W' vt h1 r Hok Hp
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Hrun (Hfw_run R _ _ _ Hrun Hfw)).
+exact: Hgd.
 Qed.
 
 End Kinds.
