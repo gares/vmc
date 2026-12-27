@@ -58,7 +58,8 @@
     The simulation produces them (Compile/Sim.v declares the coercion
     [gstar_star] to runs). L2 is deterministic: if such a run reaches
     STOP, every state reachable from its start satisfies [dyn]
-    ([gstar_halt_dyn]) and [pending] ([gstar_halt_pending]). *)
+    ([gstar_halt_dyn]) and [pending] ([gstar_halt_pending]; at every state
+    that steps, [gstar_step_pending]). *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Spec Require Import PrimOps.
@@ -227,4 +228,19 @@ move=> H Hh Hp. elim: H Hh Hp => {s0 sf} [s0|s1 s2 s3 Hst Hd _ IH] Hh Hp s Hs.
 - case: Hs Hst Hd => [s4|s4 s5 s6 Hst' H56] Hst Hd; first exact: Hd.2.
   have [E] := step_rel_det _ _ _ _ _ Hst Hst'. subst s5.
   exact: IH Hh Hp _ H56.
+Qed.
+
+(** With no hypothesis at STOP, they are on the stack in every reachable
+    state that steps. *)
+Lemma gstar_step_pending {off} c gd s0 sf :
+  gstar (off:=off) c gd s0 sf -> step_rel c gd sf (Halt sf) ->
+  forall s s', star c gd s0 s -> step_rel c gd s (Continue s') -> pending off s.
+Proof.
+move=> H Hh. elim: H Hh => {s0 sf} [s0|s1 s2 s3 Hst Hd _ IH] Hh s s' Hs Hss'.
+- case: Hs Hh Hss' => [s1|s1 s2 s3 Hst _] Hh Hss'.
+  + by have := step_rel_det _ _ _ _ _ Hss' Hh.
+  + by have := step_rel_det _ _ _ _ _ Hst Hh.
+- case: Hs Hst Hd Hss' => [s4|s4 s5 s6 Hst' H56] Hst Hd Hss'; first exact: Hd.2.
+  have [E] := step_rel_det _ _ _ _ _ Hst Hst'. subst s5.
+  exact: IH Hh _ _ H56 Hss'.
 Qed.

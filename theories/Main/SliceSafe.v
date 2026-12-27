@@ -233,7 +233,7 @@ have Hco := l2_pi_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
 exact: (SimInt63.vm_safe_pi_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
-          Hstk Hinit Hl2 Hpend Hco Hacc).
+          Hstk Hinit Hl2 (fun s _ Hs _ => Hpend s Hs) Hco Hacc).
 Qed.
 
 (** The precondition [Safe.vm_safe_full] of the loop without cofixpoint
