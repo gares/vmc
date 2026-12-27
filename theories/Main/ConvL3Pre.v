@@ -13,8 +13,7 @@
     the words compared are [ReprGood.wok] for them, in a heap whose cells
     are [cells_ok] and whose atom table has at least [na] entries
     ([rgood]); the foreign words of their readings are inert
-    ([rreads_fgn]), which a run preserves by the hypothesis
-    [fgn_run_ok]. *)
+    ([rreads_fgn]). *)
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
@@ -83,45 +82,19 @@ Definition rreadsU_fgn (ge : glob_env) (R : rside) sl X h w v : Prop :=
   exists x, rrepr R X h x w /\ (rs_vrel ge R sl (sn_W X) v x \/ uinst_rel ge v x) /\
     fgn_inert (rs_fw R) h x.
 
-(** The heap of a snapshot: good cells, a good store whose foreign words
-    are inert, as are those of the globals, an atom table of at least [na]
-    entries. *)
+(** The heap of a snapshot: good cells, a good store whose mapped cells
+    have inert foreign words, as have the globals, an atom table of at
+    least [na] entries. *)
 Definition rgood (ge : glob_env) (R : rside) (na : nat) (X : snap) (h : heap) : Prop :=
   cells_ok (rs_B ge R) (sn_m X) h /\ forallb (CodeBound.cb (rs_B ge R)) (sn_sto X) /\
-  Forall (fgn_cell (rs_fw R) h) (sn_sto X) /\
+  fgn_store (rs_fw R) (sn_m X) h (sn_sto X) /\
   Forall (fgn_inert (rs_fw R) h) (pg_globals (rs_P ge R)) /\
   SimSwitch.repr_gd_n (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_gdp R) na (sn_m X) h.
-
-(** The foreign words of the values of an L2 state are inert in [h]. *)
-Definition fgn_item (fw : nat -> Model.word) (h : heap) (it : Values.stack_item) : Prop :=
-  match it with Values.SVal v => fgn_inert fw h v | _ => True end.
-
-Definition fgn_state (fw : nat -> Model.word) (h : heap) (s : Machine.state) : Prop :=
-  fgn_inert fw h (Machine.st_accu s) /\ fgn_inert fw h (Machine.st_env s) /\
-  Forall (fgn_item fw h) (Machine.st_sp s) /\ Forall (fgn_cell fw h) (Machine.st_store s).
-
-(** The foreign words after a re-entry run: a run of the C loop from a
-    state that refines an L2 state whose foreign words, and those of the
-    globals, are inert, ends in a heap where the foreign words of the
-    result, of the final store and of the globals are inert. *)
-Definition fgn_run_ok (ge : glob_env) (R : rside) : Prop :=
-  forall m σ0 s0 sf σ1 r,
-    Repr.repr_state (rs_acc R) (rs_fw R) m σ0 s0 ->
-    fgn_state (rs_fw R) (Model.st_heap σ0) s0 ->
-    Forall (fgn_inert (rs_fw R) (Model.st_heap σ0)) (pg_globals (rs_P ge R)) ->
-    Machine.star (rs_prog ge R) (pg_globals (rs_P ge R)) s0 sf ->
-    Machine.step_rel (rs_prog ge R) (pg_globals (rs_P ge R)) sf (Machine.Halt sf) ->
-    relations.rtc (ModelInt63.vm_step_pi (rs_prog ge R) (rs_acc R) (rs_gdp R)) σ0 σ1 ->
-    Model.final (rs_prog ge R) σ1 r ->
-    fgn_inert (rs_fw R) (Model.st_heap σ1) (Machine.st_accu sf) /\
-    Forall (fgn_cell (rs_fw R) (Model.st_heap σ1)) (Machine.st_store sf) /\
-    Forall (fgn_inert (rs_fw R) (Model.st_heap σ1)) (pg_globals (rs_P ge R)).
 
 Variables (na1 na2 : nat).
 Hypotheses (Hpre1 : pre_ok ge1 R1 na1) (Hpre2 : pre_ok ge2 R2 na2).
 
 Theorem conv3_pre_typed pb k h1 w1 h2 w2 X1 X2 v1 v2 :
-  fgn_run_ok ge1 R1 -> fgn_run_ok ge2 R2 ->
   conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb k h1 w1 h2 w2 ->
   rsnap ge1 (ccode Σ) R1 noslot X1 h1 -> rsnap ge2 (ccode Σ) R2 noslot X2 h2 ->
   rreads_fgn ge1 R1 noslot X1 h1 w1 v1 -> rreads_fgn ge2 R2 noslot X2 h2 w2 v2 ->

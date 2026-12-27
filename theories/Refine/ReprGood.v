@@ -77,6 +77,10 @@ Definition keys_inert (K : nat → Prop) (h : heap) : Prop := ∀ k, K k → ine
 Definition fgn_cell (h : heap) (c : cell) : Prop :=
   fgn_inert h (cell_atom c) ∧ ∀ y, y ∈ cell_args c → fgn_inert h y.
 
+(** The cells of the store that the location map [m] maps. *)
+Definition fgn_store (m : locmap) (h : heap) (st : list cell) : Prop :=
+  ∀ l c, is_Some (m !! l) → nth_error st l = Some c → fgn_cell h c.
+
 Definition cells_ok (m : locmap) (h : heap) : Prop :=
   ∀ l b, m !! l = Some b → ∃ t ws, h !! b = Some (Block t ws) ∧
     (∀ w, w ∈ ws → wok m h w) ∧ (∀ c, WCode c ∈ ws → B c = true).
@@ -357,13 +361,13 @@ Qed.
 (** ** Cells *)
 
 Lemma cells_ok_of_store m h st :
-  Forall (fgn_cell h) st → B acc_pc = true → store_inv acc_pc fw m h st →
+  fgn_store m h st → B acc_pc = true → store_inv acc_pc fw m h st →
   forallb (CodeBound.cb B) st = true → cells_ok m h.
 Proof.
-  move=> /Forall_forall Hfw HB [_ Hc] /forallb_forall Hst l b Hl.
+  move=> Hfw HB [_ Hc] /forallb_forall Hst l b Hl.
   case: (Hc _ _ Hl) => c [wa [ws [Hn [Hb [Ha Hws]]]]].
   move: (Hst _ (nth_error_In _ _ Hn)) => /andb_prop [Hva Hvs].
-  case: (Hfw _ (proj2 (list_elem_of_In _ _) (nth_error_In _ _ Hn))) => Hfa Hfs.
+  case: (Hfw _ _ (mk_is_Some _ _ Hl) Hn) => Hfa Hfs.
   have IH : Forall2 (λ x w, fgn_inert h x → vb x = true → wok m h w) (cell_args c) ws.
   { elim: Hws {Hn Hvs Hfs} => [|x w' xs ws' Hx _ IH]; constructor=> // Hf Hv.
     exact: wok_of_repr Hf HB Hx Hv. }
