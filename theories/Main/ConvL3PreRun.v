@@ -4,7 +4,8 @@
     ([CodeBound.binv]) from which the L2 machine halts satisfies
     [run3_pre]. [reentry_post_fgn]: the result of the run reads, with its
     foreign words inert, in a snapshot of the final heap that satisfies
-    [rgood], and is [wok] there ([rpost_good]). *)
+    [rgood], and is [wok] there ([rpost_good]); [reentry_post_fgn_m] from
+    a start state loaded in any location map. *)
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
@@ -119,18 +120,21 @@ Definition rpost_good sl X h1 r v : Prop :=
     rgood ge R na X' h1 /\ wok B (sn_m X') h1 r.
 
 (** The post-condition of a re-entry from the L2 run that halts and the
-    run of the C loop. *)
-Lemma reentry_post_fgn sl X σ0 s0 sf W' v h1 r :
-  rsnap ge G R sl X (Model.st_heap σ0) -> rgood ge R na X (Model.st_heap σ0) ->
-  Repr.repr_state (rs_acc R) fw (sn_m X) σ0 s0 -> fgn_state fw (Model.st_heap σ0) s0 ->
+    run of the C loop, from a start state loaded in the map [m]. *)
+Lemma reentry_post_fgn_m sl W m σ0 s0 sf W' v h1 r :
+  const_slotsW ge prog gd (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G W ->
+  Forall (fgn_inert fw (Model.st_heap σ0)) gd ->
+  SimSwitch.repr_gd_n gd (rs_acc R) fw (rs_gdp R) na m (Model.st_heap σ0) ->
+  Repr.repr_state (rs_acc R) fw m σ0 s0 -> fgn_state fw (Model.st_heap σ0) s0 ->
   CodeBound.binv B s0 ->
   Dyn.gstar (off:=0) prog gd s0 sf -> Machine.step_rel prog gd sf (Machine.Halt sf) ->
-  wle (sn_W X) W' -> rs_vrel ge R sl W' v (Machine.st_accu sf) ->
+  wle W W' -> rs_vrel ge R sl W' v (Machine.st_accu sf) ->
   store_invW ge prog gd (prog_lpos ge (rs_lam R)) (rs_ak R) sl G W' (Machine.st_store sf) ->
-  run3 (rs_side ge R) σ0 h1 r -> rpost_good sl X h1 r v.
+  run3 (rs_side ge R) σ0 h1 r ->
+  exists X', wle W (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads_fgn ge R sl X' h1 r v /\
+    rgood ge R na X' h1 /\ wok B (sn_m X') h1 r.
 Proof.
-move=> Hs Hg Hload Hfs Hb Hgs Hh HW Hv Hsto [σ1 [Hrun [Hfin <-]]].
-have [_ [_ [_ [Hfgd Hgd]]]] := Hg.
+move=> Hcs Hfgd Hgd Hload Hfs Hb Hgs Hh HW Hv Hsto [σ1 [Hrun [Hfin <-]]].
 have Hst := Dyn.gstar_star _ _ _ _ Hgs.
 have [s' [m' [Hs' [Hr' Hgd']]]] := SimInt63.vm_star_pi_refine prog gd (rs_acc R) fw
   (rs_gdp R) (so_acc _ _ _ _ HR) (so_int32 _ _ _ _ HR)
@@ -146,13 +150,26 @@ have Hsi : Repr.store_inv (rs_acc R) fw m' (Model.st_heap σ1) (Machine.st_store
   by case: Hr'.
 exists (mk_snap W' (Machine.st_store sf) m'); split=> //.
 split.
-  exact: (snap_inv_final ge (rs_ak R) (rs_acc R) fw G (rs_lam R) (rs_gdp R) sl (sn_W X) W'
-    m' σ1 sf HW (si_consts _ _ _ _ _ _ _ _ _ _ Hs) Hsto Hr'
-    (repr_gd_n_0 _ _ _ _ _ _ _ Hgd')).
+  exact: (snap_inv_final ge (rs_ak R) (rs_acc R) fw G (rs_lam R) (rs_gdp R) sl W W'
+    m' σ1 sf HW Hcs Hsto Hr' (repr_gd_n_0 _ _ _ _ _ _ _ Hgd')).
 split; first by exists (Machine.st_accu sf).
 split; last exact: wok_of_repr Hfa HB Hv1 (CodeBound.bi_accu _ _ Hb').
 split; first exact: cells_ok_of_store Hfc HB Hsi (CodeBound.bi_store _ _ Hb').
 by split; [exact: (CodeBound.bi_store _ _ Hb')|split].
+Qed.
+
+(** The same from a snapshot of the start heap. *)
+Lemma reentry_post_fgn sl X σ0 s0 sf W' v h1 r :
+  rsnap ge G R sl X (Model.st_heap σ0) -> rgood ge R na X (Model.st_heap σ0) ->
+  Repr.repr_state (rs_acc R) fw (sn_m X) σ0 s0 -> fgn_state fw (Model.st_heap σ0) s0 ->
+  CodeBound.binv B s0 ->
+  Dyn.gstar (off:=0) prog gd s0 sf -> Machine.step_rel prog gd sf (Machine.Halt sf) ->
+  wle (sn_W X) W' -> rs_vrel ge R sl W' v (Machine.st_accu sf) ->
+  store_invW ge prog gd (prog_lpos ge (rs_lam R)) (rs_ak R) sl G W' (Machine.st_store sf) ->
+  run3 (rs_side ge R) σ0 h1 r -> rpost_good sl X h1 r v.
+Proof.
+move=> Hs [_ [_ [_ [Hfgd Hgd]]]].
+exact: reentry_post_fgn_m (si_consts _ _ _ _ _ _ _ _ _ _ Hs) Hfgd Hgd.
 Qed.
 
 End Post.
