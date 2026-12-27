@@ -15,8 +15,9 @@
     Two hypotheses are left, which these files have too: [wf Σ], from
     which the typing of the terms follows, and [rew_guard prim_rules].
 
-    This is about the calls on the two terms. The calls that the conversion
-    test makes when it applies a closure or runs a branch are not covered. *)
+    This is about the calls on the two terms. ReentrySafeApplicable.v is
+    about the calls that the conversion test makes when it applies a
+    closure or runs a branch. *)
 
 (* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
 Set Warnings "-already-declared-rewrite-hint-db".
