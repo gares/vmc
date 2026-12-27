@@ -70,13 +70,13 @@ Record pre_ok (ge : glob_env) (R : rside) (na : nat) : Prop := {
   po_reentry : ProgCheck.reentry_check (rs_prog ge R) (Static.image_bounds ge (rs_lam R)) na = true;
   po_acc : rs_B ge R (rs_acc R) = true }.
 
-(** The heap of a snapshot: good cells, inert foreign words, an atom table
-    of at least [na] entries. *)
-Definition rgood (ge : glob_env) (R : rside) (na : nat) (X : snap) (h : heap) : Prop :=
-  cells_ok (rs_B ge R) (sn_m X) h /\ fw_ok (rs_fw R) h /\
+(** The heap of a snapshot: good cells, the foreign words of the keys [K]
+    inert, an atom table of at least [na] entries. *)
+Definition rgood (ge : glob_env) (R : rside) (na : nat) (K : nat -> Prop) (X : snap) (h : heap) : Prop :=
+  cells_ok (rs_B ge R) (sn_m X) h /\ keys_inert (rs_fw R) K h /\
   SimSwitch.repr_gd_n (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_gdp R) na (sn_m X) h.
 
-Variables (na1 na2 : nat).
+Variables (na1 na2 : nat) (K1 K2 : nat -> Prop).
 Hypotheses (Hpre1 : pre_ok ge1 R1 na1) (Hpre2 : pre_ok ge2 R2 na2).
 
 Theorem conv3_pre_typed pb k h1 w1 h2 w2 X1 X2 v1 v2 :
@@ -84,7 +84,7 @@ Theorem conv3_pre_typed pb k h1 w1 h2 w2 X1 X2 v1 v2 :
   rsnap ge1 (ccode Σ) R1 noslot X1 h1 -> rsnap ge2 (ccode Σ) R2 noslot X2 h2 ->
   rreads ge1 R1 noslot X1 h1 w1 v1 -> rreads ge2 R2 noslot X2 h2 w2 v2 ->
   vready Σ noslot k v1 -> vready Σ noslot k v2 ->
-  rgood ge1 R1 na1 X1 h1 -> rgood ge2 R2 na2 X2 h2 ->
+  rgood ge1 R1 na1 K1 X1 h1 -> rgood ge2 R2 na2 K2 X2 h2 ->
   wok (rs_B ge1 R1) (sn_m X1) h1 w1 -> wok (rs_B ge2 R2) (sn_m X2) h2 w2 ->
   conv3_with run3_safe (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb k h1 w1 h2 w2.
 Proof.
