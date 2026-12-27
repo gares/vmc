@@ -1039,6 +1039,163 @@ apply: (cf3 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hw1 Hw2 Ha1 Ha2 Hm HA1 HA2).
 exact: (IH sl X1' X2' w1 w2 Hs1' Hs2' Hr1' Hr2' (or_introl Hy1') (or_introl Hy2')).
 Qed.
 
+Lemma elem_of_tail {A} (x y : A) l : stdpp.base.elem_of x l -> stdpp.base.elem_of x (y :: l).
+Proof. exact: stdpp.base.list_elem_of_further. Qed.
+
+Lemma elem_of_head {A} (x : A) l : stdpp.base.elem_of x (x :: l).
+Proof. exact: stdpp.base.list_elem_of_here. Qed.
+
+Lemma case_atom_ind pb k h1 p1 s1 h2 p2 s2 ind :
+  dec_ind D p1 = Some ind -> dec_ind D p2 = Some ind -> compare_stack3 s1 s2 = true ->
+  M_stack k h1 s1 h2 s2 -> M_atom pb k h1 (A3ind p1) s1 h2 (A3ind p2) s2.
+Proof.
+move=> Hp1 Hp2 Hc IH sl X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 _ Hz1 _ Hz2 Hy1 Hy2 Hg1 Hg2 _ _ Hk1 Hk2.
+by apply: ca3_ind Hp1 Hp2 Hc _; exact: (IH sl X1 X2 ls1 ls2).
+Qed.
+
+Lemma case_atom_rel pb k h1 a1 s1 h2 a2 s2 n :
+  id_level3 D h1 a1 n -> id_level3 D h2 a2 n -> compare_stack3 s1 s2 = true ->
+  M_stack k h1 s1 h2 s2 -> M_atom pb k h1 a1 s1 h2 a2 s2.
+Proof.
+move=> Hp1 Hp2 Hc IH sl X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 _ Hz1 _ Hz2 Hy1 Hy2 Hg1 Hg2 _ _ Hk1 Hk2.
+by apply: ca3_rel Hp1 Hp2 Hc _; exact: (IH sl X1 X2 ls1 ls2).
+Qed.
+
+Lemma case_atom_const pb k h1 p1 s1 h2 p2 s2 kn :
+  dec_const D h1 p1 = Some kn -> dec_const D h2 p2 = Some kn -> compare_stack3 s1 s2 = true ->
+  M_stack k h1 s1 h2 s2 -> M_atom pb k h1 (A3id p1) s1 h2 (A3id p2) s2.
+Proof.
+move=> Hp1 Hp2 Hc IH sl X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 _ Hz1 _ Hz2 Hy1 Hy2 Hg1 Hg2 _ _ Hk1 Hk2.
+by apply: ca3_const Hp1 Hp2 Hc _; exact: (IH sl X1 X2 ls1 ls2).
+Qed.
+
+Lemma case_atom_sort pb k h1 p1 s1 h2 p2 s2 so1 so2 :
+  dec_sort D p1 = Some so1 -> dec_sort D p2 = Some so2 -> compare_sort Σ pb so1 so2 ->
+  M_atom pb k h1 (A3sort p1) s1 h2 (A3sort p2) s2.
+Proof. by move=> Hp1 Hp2 Hso ? *; apply: ca3_sort Hp1 Hp2 Hso. Qed.
+
+Lemma case_atom_sort_inst pb k h1 a1 s1 h2 a2 s2 so1 so2 :
+  sort3 D h1 a1 so1 -> sort3 D h2 a2 so2 -> compare_sort Σ pb so1 so2 ->
+  M_atom pb k h1 a1 s1 h2 a2 s2.
+Proof. by move=> Hp1 Hp2 Hso ? *; apply: ca3_sort_inst Hp1 Hp2 Hso. Qed.
+
+(** The stack and the arguments after the instance of a polymorphic
+    constant or inductive. *)
+Lemma inst_stack_args (ge : glob_env) (R : rside) sl X h k m a args s lz :
+  Forall2 (zip_reads_f ge R sl X h) (Z3app (a :: args) :: s) lz ->
+  Forall (zip_vready Σ sl k) lz ->
+  (forall z, stdpp.base.elem_of z (Z3app (a :: args) :: s) -> zip_wok (rs_B ge R) m h z) ->
+  exists lz' vargs, Forall2 (zip_reads_f ge R sl X h) s lz' /\ Forall (zip_vready Σ sl k) lz' /\
+    (forall z, stdpp.base.elem_of z s -> zip_wok (rs_B ge R) m h z) /\
+    Forall2 (rreadsU_fgn ge R sl X h) args vargs /\ (forall v, In v vargs -> vready Σ sl k v) /\
+    (forall w, stdpp.base.elem_of w args -> wok (rs_B ge R) m h w).
+Proof.
+move=> Hz Hy Hk.
+inversion Hz as [|? z ? lz' Hza Hzs]; subst; clear Hz.
+inversion Hy as [|? ? Hya Hys]; subst; clear Hy.
+case: z Hza Hya => //= vs Hv Hya.
+inversion Hv as [|? v ? vargs Hr Hrs]; subst.
+exists lz', vargs; split => //; split => //; split; first by move=> z Hz'; apply: Hk; apply: elem_of_tail.
+split => //; split; first by move=> v' Hv'; apply: Hya; right.
+by move=> w Hw; apply: (Hk _ (elem_of_head _ _)); apply: elem_of_tail.
+Qed.
+
+Lemma case_atom_const_inst pb k h1 p1 a1 args1 s1 h2 p2 a2 args2 s2 kn ls1 ls2 :
+  dec_const D h1 p1 = Some kn -> dec_const D h2 p2 = Some kn ->
+  compare_stack3 (Z3app (a1 :: args1) :: s1) (Z3app (a2 :: args2) :: s2) = true ->
+  dec_inst (dec_level D) h1 a1 = Some ls1 -> dec_inst (dec_level D) h2 a2 = Some ls2 ->
+  inst_conv3 (compare_sort Σ) ls1 ls2 ->
+  M_stack k h1 s1 h2 s2 -> M_args k h1 args1 h2 args2 ->
+  M_atom pb k h1 (A3id p1) (Z3app (a1 :: args1) :: s1) h2 (A3id p2) (Z3app (a2 :: args2) :: s2).
+Proof.
+move=> Hp1 Hp2 Hc Hi1 Hi2 Hic IHs IHa sl X1 X2 la1 lz1 la2 lz2 Hs1 Hs2 _ Hz1 _ Hz2 Hy1 Hy2 Hg1 Hg2
+  _ _ Hk1 Hk2.
+have [lz1' [vargs1 [Hz1' [Hy1' [Hk1' [Hr1 [Hya1 Hwa1]]]]]]] := inst_stack_args _ _ _ _ _ _ _ _ _ _ _ Hz1 Hy1 Hk1.
+have [lz2' [vargs2 [Hz2' [Hy2' [Hk2' [Hr2 [Hya2 Hwa2]]]]]]] := inst_stack_args _ _ _ _ _ _ _ _ _ _ _ Hz2 Hy2 Hk2.
+apply: ca3_const_inst Hp1 Hp2 Hc Hi1 Hi2 Hic _ _.
+- exact: (IHs sl X1 X2 lz1' lz2').
+- exact: (IHa sl X1 X2 vargs1 vargs2).
+Qed.
+
+Lemma case_atom_ind_inst pb k h1 p1 a1 args1 s1 h2 p2 a2 args2 s2 ind ls1 ls2 :
+  dec_ind D p1 = Some ind -> dec_ind D p2 = Some ind ->
+  compare_stack3 (Z3app (a1 :: args1) :: s1) (Z3app (a2 :: args2) :: s2) = true ->
+  dec_inst (dec_level D) h1 a1 = Some ls1 -> dec_inst (dec_level D) h2 a2 = Some ls2 ->
+  inst_conv3 (compare_sort Σ) ls1 ls2 ->
+  M_stack k h1 s1 h2 s2 -> M_args k h1 args1 h2 args2 ->
+  M_atom pb k h1 (A3ind p1) (Z3app (a1 :: args1) :: s1) h2 (A3ind p2) (Z3app (a2 :: args2) :: s2).
+Proof.
+move=> Hp1 Hp2 Hc Hi1 Hi2 Hic IHs IHa sl X1 X2 la1 lz1 la2 lz2 Hs1 Hs2 _ Hz1 _ Hz2 Hy1 Hy2 Hg1 Hg2
+  _ _ Hk1 Hk2.
+have [lz1' [vargs1 [Hz1' [Hy1' [Hk1' [Hr1 [Hya1 Hwa1]]]]]]] := inst_stack_args _ _ _ _ _ _ _ _ _ _ _ Hz1 Hy1 Hk1.
+have [lz2' [vargs2 [Hz2' [Hy2' [Hk2' [Hr2 [Hya2 Hwa2]]]]]]] := inst_stack_args _ _ _ _ _ _ _ _ _ _ _ Hz2 Hy2 Hk2.
+apply: ca3_ind_inst Hp1 Hp2 Hc Hi1 Hi2 Hic _ _.
+- exact: (IHs sl X1 X2 lz1' lz2').
+- exact: (IHa sl X1 X2 vargs1 vargs2).
+Qed.
+
+Lemma case_stack_nil k h1 h2 : M_stack k h1 [] h2 [].
+Proof. by move=> *; apply: cs3_nil. Qed.
+
+(** The head and the tail of a stack. *)
+Lemma stack_cons (ge : glob_env) (R : rside) sl X h k m z s lz :
+  Forall2 (zip_reads_f ge R sl X h) (z :: s) lz -> Forall (zip_vready Σ sl k) lz ->
+  (forall z', stdpp.base.elem_of z' (z :: s) -> zip_wok (rs_B ge R) m h z') ->
+  exists l lz', lz = l :: lz' /\ zip_reads_f ge R sl X h z l /\ zip_vready Σ sl k l /\
+    zip_wok (rs_B ge R) m h z /\
+    Forall2 (zip_reads_f ge R sl X h) s lz' /\ Forall (zip_vready Σ sl k) lz' /\
+    (forall z', stdpp.base.elem_of z' s -> zip_wok (rs_B ge R) m h z').
+Proof.
+move=> Hz Hy Hk.
+inversion Hz as [|? l ? lz' Hza Hzs]; subst; clear Hz.
+inversion Hy as [|? ? Hya Hys]; subst.
+exists l, lz'; do 3 (split => //); split; first exact: (Hk _ (elem_of_head _ _)).
+do 2 (split => //).
+by move=> z' Hz'; apply: Hk; apply: elem_of_tail.
+Qed.
+
+Lemma case_stack_app k h1 a1 s1 h2 a2 s2 :
+  M_args k h1 a1 h2 a2 -> M_stack k h1 s1 h2 s2 ->
+  M_stack k h1 (Z3app a1 :: s1) h2 (Z3app a2 :: s2).
+Proof.
+move=> IHa IHs sl X1 X2 ls1 ls2 Hs1 Hs2 H1 H2 Hy1 Hy2 Hg1 Hg2 Hk1 Hk2.
+have [l1 [ls1' [E1 [Hz1 [Hl1 [Hw1 [H1' [Hy1' Hk1']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H1 Hy1 Hk1.
+have [l2 [ls2' [E2 [Hz2 [Hl2 [Hw2 [H2' [Hy2' Hk2']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H2 Hy2 Hk2.
+subst; clear H1 H2 Hy1 Hy2.
+case: l1 Hz1 Hl1 => // vs1 /= Hz1 Hl1; case: l2 Hz2 Hl2 => // vs2 /= Hz2 Hl2.
+apply: cs3_app.
+- exact: (IHa sl X1 X2 vs1 vs2).
+- exact: (IHs sl X1 X2 ls1' ls2').
+Qed.
+
+Lemma case_stack_fix k h1 f1 a1 s1 h2 f2 a2 s2 :
+  M_fix k h1 f1 h2 f2 -> M_args k h1 a1 h2 a2 -> M_stack k h1 s1 h2 s2 ->
+  M_stack k h1 (Z3fix f1 a1 :: s1) h2 (Z3fix f2 a2 :: s2).
+Proof.
+move=> IHf IHa IHs sl X1 X2 ls1 ls2 Hs1 Hs2 H1 H2 Hy1 Hy2 Hg1 Hg2 Hk1 Hk2.
+have [l1 [ls1' [E1 [Hz1 [Hl1 [Hw1 [H1' [Hy1' Hk1']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H1 Hy1 Hk1.
+have [l2 [ls2' [E2 [Hz2 [Hl2 [Hw2 [H2' [Hy2' Hk2']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H2 Hy2 Hk2.
+subst; clear H1 H2 Hy1 Hy2.
+case: l1 Hz1 Hl1 => [?|ρ1 defs1 i1 args1|? ? ? ?|?] //= [Hf1 Ha1] [Hft1 Hya1].
+case: l2 Hz2 Hl2 => [?|ρ2 defs2 i2 args2|? ? ? ?|?] //= [Hf2 Ha2] [Hft2 Hya2].
+case: Hw1 => Hwf1 Hwa1; case: Hw2 => Hwf2 Hwa2.
+apply: cs3_fix.
+- exact: (IHf sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2).
+- exact: (IHa sl X1 X2 _ _ Hs1 Hs2 (Forall2_rreads_fgn_U _ _ _ _ _ _ _ Ha1)
+    (Forall2_rreads_fgn_U _ _ _ _ _ _ _ Ha2)).
+- exact: (IHs sl X1 X2 ls1' ls2').
+Qed.
+
+Lemma case_stack_proj k h1 n s1 h2 s2 :
+  M_stack k h1 s1 h2 s2 -> M_stack k h1 (Z3proj n :: s1) h2 (Z3proj n :: s2).
+Proof.
+move=> IHs sl X1 X2 ls1 ls2 Hs1 Hs2 H1 H2 Hy1 Hy2 Hg1 Hg2 Hk1 Hk2.
+have [l1 [ls1' [E1 [_ [_ [_ [H1' [Hy1' Hk1']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H1 Hy1 Hk1.
+have [l2 [ls2' [E2 [_ [_ [_ [H2' [Hy2' Hk2']]]]]]]] := stack_cons _ _ _ _ _ _ _ _ _ _ H2 Hy2 Hk2.
+apply: cs3_proj.
+exact: (IHs sl X1 X2 ls1' ls2').
+Qed.
+
 End Ind.
 
 End PrimTable.
