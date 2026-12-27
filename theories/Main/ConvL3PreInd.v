@@ -26,7 +26,7 @@ From VMC.Lambda Require Import Syntax Eval Conv Denote Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 From stdpp Require list.
-From VMC.Util Require StdppLists.
+From VMC.Util Require StdppLists Lists.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 
@@ -1349,6 +1349,117 @@ apply: cfs3_cons.
 - apply: (IHfs sl X1 X2 vs1' vs2' Hs1 Hs2 H1' H2' Hg1 Hg2).
   + by move=> w Hw; apply: Hk1; apply: elem_of_tail.
   + by move=> w Hw; apply: Hk2; apply: elem_of_tail.
+Qed.
+
+(** The types of a block of fixpoints on one side. *)
+Lemma side_fix_types (ge : glob_env) {GG : ge_global ge} (R : rside) na sl X h k f ρ defs i0 args b i fs
+    cs tcs inf tys :
+  side_ok ge D (ccode Σ) R -> pre_ok ge R na ->
+  rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h -> wok (rs_B ge R) (sn_m X) h f ->
+  rreads_fgn ge R sl X h f (Vfix ρ defs i0 []) -> read_fix h f b i fs cs tcs inf ->
+  fix_typed Σ sl k ρ defs i0 args ->
+  Forall2 (fun tc hr => run3 (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) hr.1 hr.2)
+    tcs tys ->
+  Forall2 (fun tc hr =>
+    run3_safe (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) hr.1 hr.2) tcs tys /\
+  exists vts, Forall2 (ty_ok ge R na sl k) tys vts.
+Proof.
+move=> Hok Hp Hs Hg Hw Hr Hrf Hft Hty.
+have [Hsafe [vts [_ Hvts]]] := fix_types_pre Σ wfΣ Hmk HPT ge ge D (so_const_gd _ _ _ _ Hok) R na Hok Hp
+  sl X h k f ρ defs i0 args b i fs cs tcs inf tys Hs Hg Hw Hr Hrf Hft Hty.
+split => //; exists vts.
+move: Hvts; apply: List.Forall2_impl => hr vt [[X' [_ [Hs' [Hr' [Hg' Hw']]]]] Hy].
+by exists X'.
+Qed.
+
+(** The bodies of a block of fixpoints on one side. *)
+Lemma side_fix_bodies (ge : glob_env) {GG : ge_global ge} (R : rside) na sl X h k f ρ defs i0 args b i fs
+    cs tcs inf h' bs :
+  side_ok ge D (ccode Σ) R -> pre_ok ge R na ->
+  rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h -> wok (rs_B ge R) (sn_m X) h f ->
+  rreads_fgn ge R sl X h f (Vfix ρ defs i0 []) -> read_fix h f b i fs cs tcs inf ->
+  fix_typed Σ sl k ρ defs i0 args ->
+  mk_fix_body3 (rs_side ge R) h k fs cs inf h' bs ->
+  rsnap ge (ccode Σ) R (slots_fix sl k #|defs|) X h' /\ rgood ge R na X h' /\
+  (forall w, stdpp.base.elem_of w bs -> wok (rs_B ge R) (sn_m X) h' w) /\
+  Forall2 (body_ok_f ge R (slots_fix sl k #|defs|) X h' (k + #|defs|)) bs (fix_bodies k ρ defs).
+Proof.
+move=> Hok Hp Hs Hg Hw Hr Hrf Hft Hmb.
+have [Hs' [Hlb Hbd]] := fix_bodies_read_fgn ge D (ccode Σ) R sl X h f ρ defs i0 b i fs cs tcs inf k h' bs
+  (so_fw_code _ _ _ _ Hok) Hok Hr Hs Hrf Hmb.
+have [Hg' Hwb] := fix_bodies_good ge D (ccode Σ) R na Hok Hp sl X h f ρ defs i0 b i fs cs tcs inf k h' bs
+  Hr Hg Hw Hrf Hmb.
+split; first by apply: rsnap_slots_fix.
+do 2 (split => //).
+apply: VMC.Util.Lists.Forall2_of_nth; first by rw /fix_bodies length_map Hlb.
+move=> j w v Ew; rw /fix_bodies nth_error_map.
+case Ed: (nth_error defs j) => [d|] //= [<-].
+case Edc: (decompose_Llam (lf_body d)) => [ids b0].
+have [H0 Hpos] := Hbd j d ids b0 w Ed Edc Ew.
+case: (Nat.eq_dec #|ids| 0) => Hz; first by right; exact: H0 Hz.
+left; split; first exact: Hpos ltac:(lia).
+rw /fix_body_val Edc; split; last by do 3 eexists.
+exact: (fix_body_ready Σ wfΣ HPT (MB := MB) (SR := SR) sl k ρ defs i0 args j d ids b0 Hft Ed Edc ltac:(lia)).
+Qed.
+
+Lemma case_cfix k h1 f1 h2 f2 b1 i fs1 cs1 tcs1 inf1 b2 fs2 cs2 tcs2 inf2 tys1 tys2 h1' bs1 h2' bs2 :
+  read_fix h1 f1 b1 i fs1 cs1 tcs1 inf1 -> read_fix h2 f2 b2 i fs2 cs2 tcs2 inf2 ->
+  length tcs1 = length tcs2 ->
+  Forall2 (fun c1 c2 => exists r, Model.operand (rs_prog ge1 R1) (c1 + 1) = Some r /\
+                         Model.operand (rs_prog ge2 R2) (c2 + 1) = Some r) cs1 cs2 ->
+  Forall2 (fun tc hr => run3 S1 (fixtype_st tc (Model.ptr_word b1 (inf1 - 2)) h1) hr.1 hr.2) tcs1 tys1 ->
+  Forall2 (fun tc hr => run3 S2 (fixtype_st tc (Model.ptr_word b2 (inf2 - 2)) h2) hr.1 hr.2) tcs2 tys2 ->
+  mk_fix_body3 S1 h1 k fs1 cs1 inf1 h1' bs1 -> mk_fix_body3 S2 h2 k fs2 cs2 inf2 h2' bs2 ->
+  M_tys k tys1 tys2 -> M_funs (k + length tcs1) h1' bs1 h2' bs2 ->
+  M_fix k h1 f1 h2 f2.
+Proof.
+move=> Hrf1 Hrf2 Hn Hra Hty1 Hty2 Hmb1 Hmb2 IHt IHf
+  sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2 Hr1 Hr2 Hft1 Hft2 Hg1 Hg2 Hw1 Hw2.
+have [_ [Hl1 _]] := read_fix_reads ge1 R1 sl X1 h1 f1 ρ1 defs1 i1 b1 i fs1 cs1 tcs1 inf1
+  (so_fw_code _ _ _ _ HR1) (rreads_fgn_r _ _ _ _ _ _ _ Hr1) Hrf1.
+have [_ [Hl2 _]] := read_fix_reads ge2 R2 sl X2 h2 f2 ρ2 defs2 i2 b2 i fs2 cs2 tcs2 inf2
+  (so_fw_code _ _ _ _ HR2) (rreads_fgn_r _ _ _ _ _ _ _ Hr2) Hrf2.
+have Hnd : #|defs1| = #|defs2| by rw -Hl1 -Hl2.
+have [Hsafe1 [vts1 Hvt1]] := side_fix_types ge1 R1 na1 sl X1 h1 k f1 ρ1 defs1 i1 args1 b1 i fs1 cs1 tcs1
+  inf1 tys1 HR1 Hpre1 Hs1 Hg1 Hw1 Hr1 Hrf1 Hft1 Hty1.
+have [Hsafe2 [vts2 Hvt2]] := side_fix_types ge2 R2 na2 sl X2 h2 k f2 ρ2 defs2 i2 args2 b2 i fs2 cs2 tcs2
+  inf2 tys2 HR2 Hpre2 Hs2 Hg2 Hw2 Hr2 Hrf2 Hft2 Hty2.
+have [Hs1' [Hg1' [Hwb1 Hb1]]] := side_fix_bodies ge1 R1 na1 sl X1 h1 k f1 ρ1 defs1 i1 args1 b1 i fs1 cs1
+  tcs1 inf1 h1' bs1 HR1 Hpre1 Hs1 Hg1 Hw1 Hr1 Hrf1 Hft1 Hmb1.
+have [Hs2' [Hg2' [Hwb2 Hb2]]] := side_fix_bodies ge2 R2 na2 sl X2 h2 k f2 ρ2 defs2 i2 args2 b2 i fs2 cs2
+  tcs2 inf2 h2' bs2 HR2 Hpre2 Hs2 Hg2 Hw2 Hr2 Hrf2 Hft2 Hmb2.
+rw -Hnd in Hs2' Hb2.
+apply: (cfix3 _ _ _ _ k h1 f1 h2 f2 b1 i fs1 cs1 tcs1 inf1 b2 fs2 cs2 tcs2 inf2 tys1 tys2 h1' bs1 h2' bs2)
+  => //.
+- exact: (IHt sl _ _ Hvt1 Hvt2).
+- rw Hl1 in IHf *; exact: (IHf _ _ _ _ _ Hs1' Hs2' Hb1 Hb2 Hg1' Hg2' Hwb1 Hwb2).
+Qed.
+
+Lemma case_ccofix k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2 :
+  read_cofix S1 h1 cf1 fs1 tcs1 cfs1 -> read_cofix S2 h2 cf2 fs2 tcs2 cfs2 ->
+  current_cofix3 cf1 cfs1 i -> current_cofix3 cf2 cfs2 i ->
+  length tcs1 = length tcs2 ->
+  Forall2 (fun tc hr => run3 S1 (fixtype_st tc cf1 h1) hr.1 hr.2) tcs1 tys1 ->
+  Forall2 (fun tc hr => run3 S2 (fixtype_st tc cf2 h2) hr.1 hr.2) tcs2 tys2 ->
+  Forall2 (fun cfj hr => exists c, code_of h1 cfj = Some c /\
+             mk_cofix_body3 D S1 h1 k fs1 (length tcs1) c hr.1 hr.2) cfs1 bds1 ->
+  Forall2 (fun cfj hr => exists c, code_of h2 cfj = Some c /\
+             mk_cofix_body3 D S2 h2 k fs2 (length tcs2) c hr.1 hr.2) cfs2 bds2 ->
+  M_tys k tys1 tys2 -> M_tys (k + length tcs1) bds1 bds2 ->
+  M_cofix k h1 cf1 h2 cf2.
+Proof.
+move=> Hrc1 Hrc2 Hcur1 Hcur2 Hn Hty1 Hty2 Hbd1 Hbd2 IHt IHb
+  sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2 Hr1 Hr2 Hct1 Hct2 Hg1 Hg2 Hw1 Hw2.
+have [Hl1 [_ [Hsafe1 [Hbs1 [[vts1 [_ Hrd1]] [vbs1 [_ Hbr1]]]]]]] :=
+  cofix_side_pre Σ wfΣ Hmk HPT ge1 ge1 D (so_const_gd _ _ _ _ HR1) Hpay R1 na1 sl X1 h1 cf1 ρ1 defs1 i1
+    args1 k fs1 tcs1 cfs1 i tys1 bds1 HR1 Hpre1 Hs1 Hg1 Hw1 Hr1 Hct1 Hrc1 Hcur1 Hty1 Hbd1.
+have [Hl2 [_ [Hsafe2 [Hbs2 [[vts2 [_ Hrd2]] [vbs2 [_ Hbr2]]]]]]] :=
+  cofix_side_pre Σ wfΣ Hmk HPT ge2 ge2 D (so_const_gd _ _ _ _ HR2) Hpay R2 na2 sl X2 h2 cf2 ρ2 defs2 i2
+    args2 k fs2 tcs2 cfs2 i tys2 bds2 HR2 Hpre2 Hs2 Hg2 Hw2 Hr2 Hct2 Hrc2 Hcur2 Hty2 Hbd2.
+have Hnd : #|defs1| = #|defs2| by rw -Hl1 -Hl2.
+apply: (ccofix3 _ _ _ _ k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2) => //.
+- exact: (IHt sl _ _ Hrd1 Hrd2).
+- rw Hl1 in IHb *; rw -Hnd in Hbr2; exact: (IHb sl _ _ Hbr1 Hbr2).
 Qed.
 
 End Ind.
