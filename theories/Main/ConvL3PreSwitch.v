@@ -214,7 +214,8 @@ Qed.
 Lemma type_pre (R : rside) na sl X h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
   side_ok ge D G R -> pre_ok ge R na ->
   rs_arel ge R sl (sn_W X) (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
-  rrepr R X h xz zw -> fgn_inert (rs_fw R) h xz -> read_switch h zw sw3 -> rsnap ge G R sl X h ->
+  rrepr R X h xz zw ->
+  fgn_inert (rs_fw R) h (Values.Vblock Values.atom_switch_tag [xacc; xz]) -> read_switch h zw sw3 -> rsnap ge G R sl X h ->
   rgood ge R na X h -> wok (rs_B ge R) (sn_m X) h zw ->
   eval_sl G sl ρ pt vt -> type_of_switch3 (rs_side ge R) h sw3 h1 r ->
   type_of_switch3_with run3_safe (rs_side ge R) h sw3 h1 r /\ rpost_good ge G R na sl X h1 r vt.
@@ -222,7 +223,8 @@ Proof.
 move=> Hok Hp Har Hz Hfz Hrs Hs Hg Hwz Hev Ht.
 have [Hco [Hcb [Hfc [Hfg Hgd]]]] := Hg.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ _ Har; subst xz.
-have [Hfe Hfsv] := fgn_switch _ _ _ _ _ _ _ _ _ Hfz.
+have [Hfe Hfsv] := fgn_switch _ _ _ _ _ _ _ _ _
+  (fgn_block _ _ _ _ _ Hfz (stdpp.base.list_elem_of_further _ _ _ (stdpp.base.list_elem_of_here _ _))).
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [HBt [_ [_ [Hwe Hws]]]] := read_switch_wok _ _ _ _ _ Hco Hwz Hrs.
 set s0 := type_state (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) []
@@ -257,7 +259,8 @@ Qed.
 Lemma branch_pre (R : rside) na sl X h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
   side_ok ge D G R -> pre_ok ge R na ->
   rs_arel ge R sl (sn_W X) (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
-  rrepr R X h xz zw -> fgn_inert (rs_fw R) h xz -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc ->
+  rrepr R X h xz zw ->
+  fgn_inert (rs_fw R) h (Values.Vblock Values.atom_switch_tag [xacc; xz]) -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc ->
   rsnap ge G R sl X h -> rgood ge R na X h -> wok (rs_B ge R) (sn_m X) h zw ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   apply_switch3 (rs_side ge R) ha sw3 tc a h1 r ->
@@ -268,7 +271,8 @@ Proof.
 move=> Hok Hp Har Hz Hfz Hrs Hra Hs Hg Hwz Hba Has Hrun Htag.
 have [Hco [Hcb [Hfc [Hfg Hgd]]]] := Hg.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ _ Har; subst xz.
-have [Hfe Hfsv] := fgn_switch _ _ _ _ _ _ _ _ _ Hfz.
+have [Hfe Hfsv] := fgn_switch _ _ _ _ _ _ _ _ _
+  (fgn_block _ _ _ _ _ Hfz (stdpp.base.list_elem_of_further _ _ _ (stdpp.base.list_elem_of_here _ _))).
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [_ Etc'] := annot_repr _ _ _ _ _ _ _ Hann Hra.
 have [warg [Hsub [Harg [Hvarg Hfarg]]]] := branch_arg_fgn R sl X _ _ _ _ _ _ Hok Hs Hba Htag.
