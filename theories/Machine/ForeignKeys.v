@@ -2,10 +2,15 @@
 
     [Vforeign k] only appears in patterns of Machine.v: every foreign value
     of a reachable state comes from the initial state or from the global
-    data. For a predicate [P] on keys, [fv P v] says that every [Vforeign k]
-    occurring in [v] has [P k] ([vkeys v] lists these keys); [fk P s] lifts
-    it to [accu], [env], the stack and the store. [fk_star]: if the global
-    data and the initial state satisfy it, every reachable state does. *)
+    data. For a predicate [Q] on the leaves of values (foreign keys and
+    locations of cells, [leaves]), [fk Q s] says that the leaves of [accu],
+    [env], the stack and the cells at the locations [Q] contains satisfy
+    [Q], and that [Q] contains the locations not yet allocated ([fresh]).
+    [fk_step], [fk_star], [fk_gstar]: if the leaves of the global data
+    satisfy [Q], [fk Q] holds along runs. With [Q := lq P L], this says
+    that a set [L] of locations closed in the initial state stays closed,
+    extended by the cells allocated, and that the foreign keys reachable
+    from it satisfy [P]; [fk_restrict] passes to a closed subset. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck CodeBound Dyn.
@@ -14,17 +19,24 @@ Import ListNotations.
 
 Open Scope Z_scope.
 
-Fixpoint vkeys (v : value) : list nat :=
+(** The leaves of a value that the invariant constrains: its foreign
+    values and its pointers to cells of the store. *)
+Inductive leaf : Type :=
+| LForeign (k : nat)
+| LRef (l : nat).
+
+Fixpoint leaves (v : value) : list leaf :=
   match v with
-  | Vforeign k => [k]
-  | Vblock _ fs | Vclos _ _ fs | Vinfix _ fs _ => flat_map vkeys fs
+  | Vforeign k => [LForeign k]
+  | Vref l => [LRef l]
+  | Vblock _ fs | Vclos _ _ fs | Vinfix _ fs _ => flat_map leaves fs
   | _ => []
   end.
 
 Section keys.
-Context (P : nat -> Prop).
+Context (Q : leaf -> Prop).
 
-Definition fv (v : value) : Prop := Forall P (vkeys v).
+Definition fv (v : value) : Prop := Forall Q (leaves v).
 
 Definition fvs (l : list value) : Prop := Forall fv l.
 
@@ -32,17 +44,23 @@ Definition fi (it : stack_item) : Prop := if it is SVal v then fv v else True.
 
 Definition fc (cl : cell) : Prop := fv (cell_atom cl) /\ fvs (cell_args cl).
 
+(** The cells whose locations [Q] contains satisfy [fc]. *)
+Definition stok (σ : store) : Prop :=
+  forall l cl, Q (LRef l) -> nth_error σ l = Some cl -> fc cl.
+
+(** [Q] contains the locations of the cells still to be allocated. *)
+Definition fresh (σ : store) : Prop := forall l, (length σ <= l)%nat -> Q (LRef l).
+
 Record fk (s : state) : Prop := {
   fk_accu : fv (st_accu s);
   fk_env : fv (st_env s);
   fk_stack : Forall fi (st_sp s);
-  fk_store : Forall fc (st_store s) }.
-
-Definition fk_gd (gd : list value) : Prop := fvs gd.
+  fk_store : stok (st_store s);
+  fk_fresh : fresh (st_store s) }.
 
 (** ** Values *)
 
-Lemma fv_flat fs : Forall P (flat_map vkeys fs) <-> fvs fs.
+Lemma fv_flat fs : Forall Q (flat_map leaves fs) <-> fvs fs.
 Proof. exact: Forall_flat_map. Qed.
 
 Lemma fv_block t fs : fv (Vblock t fs) <-> fvs fs.
@@ -53,6 +71,9 @@ Proof. exact: fv_flat. Qed.
 
 Lemma fv_infix cps fs i : fv (Vinfix cps fs i) <-> fvs fs.
 Proof. exact: fv_flat. Qed.
+
+Lemma fv_ref l : fv (Vref l) <-> Q (LRef l).
+Proof. split; [by move=> /Forall_cons_iff []|by constructor]. Qed.
 
 Lemma fv_int i : fv (Vint i).
 Proof. exact: Forall_nil. Qed.
@@ -122,47 +143,81 @@ Proof.
 by move=> /pop_frame_inv -> /Forall_cons_iff [_ /Forall_cons_iff [He /Forall_cons_iff [_ H]]].
 Qed.
 
-Lemma sfield_fv σ v n w : Forall fc σ -> fv v -> sfield σ v n = Some w -> fv w.
+Lemma sfield_fv σ v n w : stok σ -> fv v -> sfield σ v n = Some w -> fv w.
 Proof.
-move=> /Forall_forall Hσ.
+move=> Hσ.
 case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_fv Hv.
 move=> /=. case E: nth_error => [cl|] //.
-move: (Hσ _ (nth_error_In _ _ E)) => [Hat Hargs].
+move: (Hσ _ _ (proj1 (fv_ref l) Hv) E) => [Hat Hargs].
 case: n => [|[|n]] // => [[<-]|E']; first exact: fv_int.
 have H : fvs (cell_atom cl :: cell_args cl) by constructor.
 exact: fvs_nth H E'.
 Qed.
 
-Lemma accu_args_fv σ v args : Forall fc σ -> fv v -> accu_args σ v = Some args -> fvs args.
+Lemma accu_args_fv σ v args : stok σ -> fv v -> accu_args σ v = Some args -> fvs args.
 Proof.
-move=> /Forall_forall Hσ. case: v => //= [cp info [|a fs] // /fv_clos /Forall_cons_iff [_ H] [<-] //|l _].
-case E: nth_error => [cl|] //= [<-]. by case: (Hσ _ (nth_error_In _ _ E)).
+move=> Hσ. case: v => //= [cp info [|a fs] // /fv_clos /Forall_cons_iff [_ H] [<-] //|l Hl].
+case E: nth_error => [cl|] //= [<-]. by case: (Hσ _ _ (proj1 (fv_ref l) Hl) E).
 Qed.
 
 Lemma closure_words_fv σ v cp info fs :
-  Forall fc σ -> fv v -> closure_words σ v = Some (cp, info, fs) -> fvs fs.
+  stok σ -> fv v -> closure_words σ v = Some (cp, info, fs) -> fvs fs.
 Proof.
-move=> /Forall_forall Hσ. case: v => //=.
+move=> Hσ. case: v => //=.
 - move=> cp' info' fs' /fv_clos H [_ _ <-]. done.
-- move=> l _. case E: nth_error => [cl|] //= [_ _ <-].
-  case: (Hσ _ (nth_error_In _ _ E)) => H1 H2. by constructor.
+- move=> l Hl. case E: nth_error => [cl|] //= [_ _ <-].
+  case: (Hσ _ _ (proj1 (fv_ref l) Hl) E) => H1 H2. by constructor.
 Qed.
 
 Lemma alloc_accu_fv σ cp info fs v σ' :
-  Forall fc σ -> fvs fs -> alloc_accu σ cp info fs = (v, σ') -> fv v /\ Forall fc σ'.
+  stok σ -> fresh σ -> fvs fs -> alloc_accu σ cp info fs = (v, σ') -> fv v /\ stok σ' /\ fresh σ'.
 Proof.
-move=> Hσ Hfs. rw /alloc_accu. case: fs Hfs => [|a args] /=; first by move=> H [<- <-]; split=> //; exact/fv_clos.
-move=> Hfs. case: is_cofix_atom => -[<- <-].
-- split; first exact: Forall_nil. apply/Forall_app. split=> //. constructor=> //.
-  by move: Hfs => /Forall_cons_iff.
-- split=> //. exact/fv_clos.
+move=> Hσ Hf Hfs. rw /alloc_accu. case: fs Hfs => [|a args] /=.
+{ move=> H [<- <-]. by split=> //; exact/fv_clos. }
+move=> Hfs. case: is_cofix_atom => -[<- <-]; last by split=> //; exact/fv_clos.
+split; first exact/fv_ref/Hf. split.
+- move=> l cl Hl. case: (Nat.lt_ge_cases l (length σ)) => H.
+  + rw nth_error_app1 //. exact: Hσ.
+  + rw nth_error_app2 //. case: (l - length σ)%nat => [|[|?]] //= [<-]. exact/Forall_cons_iff.
+- move=> l. rw length_app /= => H. apply: Hf. lia.
 Qed.
 
-Lemma set_atom_fc σ l a σ' : Forall fc σ -> fv a -> set_atom σ l a = Some σ' -> Forall fc σ'.
+Lemma set_atom_ok σ l a σ' :
+  stok σ -> Q (LRef l) -> fv a -> set_atom σ l a = Some σ' -> stok σ' /\ length σ' = length σ.
 Proof.
-move=> Hσ Ha. rw /set_atom. case E: nth_error => [cl|] // [<-].
-move: Hσ. rw -{1}(firstn_skipn l σ) (skipn_nth_error_cons _ _ _ E).
-rw !Forall_app !Forall_cons_iff => -[H1 [[_ H2] H3]]. by do !split.
+move=> Hσ Hl Ha. rw /set_atom. case E: nth_error => [cl|] // [<-].
+have Hlt : (l < length σ)%nat by apply/nth_error_Some; rw E.
+have Hfl : length (firstn l σ) = l by rw length_firstn; lia.
+change (match σ with [] => [] | _ :: l0 => skipn l l0 end) with (skipn (S l) σ).
+split; last by rw length_app length_firstn; cbn [length]; rw length_skipn; lia.
+have Eσ : σ = firstn l σ ++ cl :: skipn (S l) σ by rw -(skipn_nth_error_cons _ _ _ E) firstn_skipn.
+move=> l' cl' Hl'. case: (Nat.eq_dec l' l) => [->|Hne].
+- rw nth_error_app2; first by rw Hfl. rw Hfl Nat.sub_diag /= => -[<-].
+  case: (Hσ _ _ Hl E) => _ H2. by split.
+- move=> E'. apply: (Hσ l') => //. rw Eσ. move: E'.
+  case: (Nat.lt_ge_cases l' l) => H; first by rw !nth_error_app1 ?Hfl.
+  rw !nth_error_app2 ?Hfl //. by have -> : (l' - l = S (l' - l - 1))%nat by lia.
+Qed.
+
+Lemma cofix_cells_ok σ fl tl lbls :
+  stok σ -> fresh σ -> fvs fl ->
+  stok (σ ++ map (fun lbl => mkCell (Vblock atom_cofix_tag
+           [Vclos (Cpos lbl) closure_info
+              (map Vref (seq (length σ) (length lbls)) ++ fl ++ [Vcodes (map Cpos tl)])]) []) lbls) /\
+  fresh (σ ++ map (fun lbl => mkCell (Vblock atom_cofix_tag
+           [Vclos (Cpos lbl) closure_info
+              (map Vref (seq (length σ) (length lbls)) ++ fl ++ [Vcodes (map Cpos tl)])]) []) lbls).
+Proof.
+move=> Hσ Hf Hfl.
+have Henv : fvs (map Vref (seq (length σ) (length lbls)) ++ fl ++ [Vcodes (map Cpos tl)]).
+{ apply/Forall_app. split; last by apply/Forall_app; split=> //; constructor=> //; exact: Forall_nil.
+  apply/Forall_map/Forall_forall => l /in_seq [H _]. exact/fv_ref/Hf. }
+split.
+- move=> l cl Hl. case: (Nat.lt_ge_cases l (length σ)) => H.
+  + rw nth_error_app1 //. exact: Hσ.
+  + rw nth_error_app2 // nth_error_map. case: nth_error => //= lbl [<-].
+    split; last exact: Forall_nil. apply/fv_block. constructor; last exact: Forall_nil. exact/fv_clos.
+- move=> l. rw length_app => H. apply: Hf. lia.
 Qed.
 
 Lemma fv_accu_of a args : fv (accu_of a args) <-> fv a /\ fvs args.
@@ -192,7 +247,7 @@ Proof. by do !constructor. Qed.
 
 Section step.
 Context (c : code) (gd : list value).
-Hypothesis Hgd : fk_gd gd.
+Hypothesis Hgd : fvs gd.
 
 Lemma gd_fv n v : nth_error gd n = Some v -> fv v.
 Proof. exact: fvs_nth Hgd. Qed.
@@ -201,7 +256,7 @@ Lemma fk_step s s' : fk s -> step c gd s = Some (Continue s') -> fk s'.
 Proof.
 case: s => pc sp accu env extra σ Hinv. rw /step. cbn [st_pc].
 case Hd: decode => [[i p]|] // Hex.
-case: (Hinv) => /= Ha He Hs Hst. clear Hinv.
+case: (Hinv) => /= Ha He Hs Hst Hfr. clear Hinv.
 case: i Hd Hex => /=.
 (* Iacc *)
 - move=> n Hd. case E: nth_val => [v|] // [<-]. constructor=> //=. exact: nth_val_fv Hs E.
@@ -310,7 +365,7 @@ case: i Hd Hex => /=.
   case: (pop_frame_fv _ _ _ _ _ E2 Hs) => Hve Hs2.
   have Hfs := closure_words_fv _ _ _ _ _ Hst He E0.
   have Hall : fvs (fs ++ args) by apply/Forall_app.
-  have [Hv Hσ'] := alloc_accu_fv _ _ _ _ _ _ Hst Hall E3.
+  have [Hv [Hσ' Hf']] := alloc_accu_fv _ _ _ _ _ _ Hst Hfr Hall E3.
   by constructor.
 (* Imakeswitchblock *)
 - move=> typlbl swlbl annot sz Hd. case E1: sfield => [atom|] //. case: tag_of => [t|] //.
@@ -379,21 +434,19 @@ case: i Hd Hex => /=.
 - move=> n Hd. case E: offset_closure => [v|] // [<-].
   constructor=> //=; [exact: offset_closure_fv He E|exact: fi_push].
 (* Iclosurecofix *)
-- move=> nv start tl lbls Hd. case: ifP => // _.
+- move=> nv start tl lbls Hd. case: ifP => // /Nat.ltb_lt Hlt.
   case E: pop_vals => [[fl sp2]|] // [<-].
   have [Esp _] := pop_vals_inv _ _ _ _ E.
   have Hs1 : Forall fi (if nv is O then sp else SVal accu :: sp) by case: (nv) => [|?] //; exact: fi_push.
   move: Hs1. rw Esp => /fis_vals [Hfvs Hs2].
-  constructor=> //=; try exact: Forall_nil. apply/Forall_app. split=> //.
-  have Henv : fvs (map Vref (seq (length σ) (length lbls)) ++ fl ++ [Vcodes (map Cpos tl)]).
-  { apply/Forall_app. split; last (apply/Forall_app; split=> //; constructor=> //; exact: Forall_nil).
-    elim: (seq _ _) => [|l ls IH]; constructor=> //; exact: Forall_nil. }
-  apply/Forall_map. apply/Forall_forall => lbl _. split; last by [].
-  apply/fv_block. constructor; last exact: Forall_nil. exact/fv_clos.
+  have [H1 H2] := cofix_cells_ok _ fl tl lbls Hst Hfr Hfvs.
+  constructor=> //=. apply/fv_ref/Hfr. lia.
 (* Isetfield *)
-- move=> n Hd. case: accu Ha => // l _. case: n Hd => [|[|[|n]]] Hd //.
+- move=> n Hd. case: accu Ha => // l Hl. case: n Hd => [|[|[|n]]] Hd //.
   case: sp Hs => [|[a|ra|?] sp] // /Forall_cons_iff [Hva Hs].
-  case E: set_atom => [σ'|] // [<-]. constructor=> //=; try exact: Forall_nil. exact: set_atom_fc Hst Hva E.
+  case E: set_atom => [σ'|] // [<-].
+  have [H1 H2] := set_atom_ok _ _ _ _ Hst (proj1 (fv_ref l) Hl) Hva E.
+  constructor=> //= l'. rw H2. exact: Hfr.
 (* Icheckint63 *)
 - move=> op n Hd. case: sp Hs => [|[y|ra|?] sp] // /Forall_cons_iff [Hy Hs].
   have Hcall : forall g cp, nth_error gd n = Some g ->
@@ -442,3 +495,66 @@ Lemma fk_gstar off s s' : fk s -> gstar (off:=off) c gd s s' -> fk s'.
 Proof. move=> Hs /gstar_star. exact: fk_star. Qed.
 End step.
 End keys.
+
+(** ** Changing the predicate *)
+
+Lemma fk_iff (Q Q' : leaf -> Prop) s : (forall x, Q x <-> Q' x) -> fk Q s -> fk Q' s.
+Proof.
+move=> H. have Hv v : fv Q v -> fv Q' v by apply: Forall_impl => x /H.
+have Hl l : fvs Q l -> fvs Q' l by apply: Forall_impl.
+case=> Ha He Hs Hst Hf. constructor.
+- exact: Hv.
+- exact: Hv.
+- apply: Forall_impl Hs. by case=> //= v /Hv.
+- move=> l cl /H Hq E. case: (Hst _ _ Hq E) => H1 H2. split; [exact: Hv|exact: Hl].
+- move=> l Hn. exact/H/Hf.
+Qed.
+
+Lemma fk_conj (Q1 Q2 : leaf -> Prop) s :
+  fk Q1 s -> fk Q2 s -> fk (fun x => Q1 x /\ Q2 x) s.
+Proof.
+have Hv v : fv Q1 v -> fv Q2 v -> fv (fun x => Q1 x /\ Q2 x) v.
+{ move=> /Forall_forall H1 /Forall_forall H2. apply/Forall_forall => x Hx. split; [exact: H1|exact: H2]. }
+have Hl l : fvs Q1 l -> fvs Q2 l -> fvs (fun x => Q1 x /\ Q2 x) l.
+{ move=> /Forall_forall H1 /Forall_forall H2. apply/Forall_forall => x Hx. apply: Hv; [exact: H1|exact: H2]. }
+case=> Ha1 He1 Hs1 Hst1 Hf1 [Ha2 He2 Hs2 Hst2 Hf2]. constructor.
+- exact: Hv.
+- exact: Hv.
+- move: Hs1 Hs2 => /Forall_forall Hs1 /Forall_forall Hs2. apply/Forall_forall => it Hit.
+  move: (Hs1 _ Hit) (Hs2 _ Hit). by case: it {Hit} => //= v; exact: Hv.
+- move=> l cl [Hq1 Hq2] E. case: (Hst1 _ _ Hq1 E) (Hst2 _ _ Hq2 E) => [H1 H1'] [H2 H2'].
+  split; [exact: Hv|exact: Hl].
+- move=> l Hn. split; [exact: Hf1|exact: Hf2].
+Qed.
+
+(** ** Foreign keys and closed sets of locations
+
+    [lq P L]: the foreign keys satisfy [P], the locations are in [L]. For
+    [Q := lq P L], [fk Q s] says that [L] is closed in [s] (it holds the
+    locations occurring in [accu], [env], the stack and the cells of [L]),
+    holds the locations not yet allocated, and that the foreign keys
+    occurring there satisfy [P]. *)
+Definition lq (P L : nat -> Prop) (x : leaf) : Prop :=
+  match x with LForeign k => P k | LRef l => L l end.
+
+Lemma fv_lq P L v :
+  fv (lq P L) v <->
+  (forall k, In (LForeign k) (leaves v) -> P k) /\ (forall l, In (LRef l) (leaves v) -> L l).
+Proof.
+rw /fv Forall_forall. split.
+- move=> H. split=> [k|l] /H //.
+- move=> [H1 H2] [k|l] /=; [exact: H1|exact: H2].
+Qed.
+
+(** A closed subset [L'] of [L] that holds the locations not yet
+    allocated. *)
+Lemma fk_restrict P L L' s :
+  (forall l, L' l -> L l) -> fk (lq P L) s -> fk (lq (fun _ => True) L') s -> fk (lq P L') s.
+Proof.
+move=> HL H1 H2. apply: fk_iff (fk_conj _ _ _ H1 H2). case=> [k|l] /=; [tauto|].
+split; [by case|move=> H; split; [exact: HL|exact: H]].
+Qed.
+
+(** The whole store. *)
+Lemma fresh_all P σ : fresh (lq P (fun _ => True)) σ.
+Proof. done. Qed.
