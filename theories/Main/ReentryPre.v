@@ -22,6 +22,7 @@ From VMC.Machine Require StackCheck CodeBound Dyn.
 From VMC.Repr Require Model ModelInt63.
 From VMC.Refine Require Repr SimSwitch Safe SimInt63 Boundary.
 From VMC.Main Require Import Slice Reentry ReentryFix ConvM.
+From VMC.Main Require SliceSafe.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -44,7 +45,20 @@ Theorem vm_safe_pi_reentry (B : Z -> bool) {na} prog gd gdp m cap σ0 s0 sf :
   (length (st_sp s0) + stack_threshold <= cap)%nat ->
   ModelInt63.vm_safe_pi prog acc_pc gdp cap σ0.
 Proof.
-Admitted. (* INTERFACE: to prove *)
+move=> Hacc_pc Hsmall Htail Hlc Hr HB Hstk Hgdb Hb0 Hload Hgd Hg Hh Hcap.
+have Hsafe := halt_safe _ _ _ _ (Dyn.gstar_star _ _ _ _ Hg) Hh.
+have Hdyn := Dyn.gstar_halt_dyn _ _ _ _ Hg Hh.
+have Hacc := accu_ok_of_halt _ _ _ _ Hg Hh.
+have Hl2 := Safe.l2_ok_of_bound B prog gd _ Hlc Hr Hsmall Hgdb Hb0 Hsafe
+  (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe Hdyn).
+have Hco := SliceSafe.l2_pi_ok_of_bound B prog gd _ Hlc Hr Hsmall Hgdb Hb0 Hsafe Hdyn.
+have Hinv := CodeBound.inv_entries B (StackCheck.need_table prog) HB s0 cap Hb0 Hcap.
+apply: (SimInt63.vm_safe_pi_of_l2 _ _ acc_pc fw gdp Hacc_pc (Boundary.prog_small_int32 _ Hsmall)
+          Htail cap σ0 _ Hload Hgd Hsafe Hstk Hinv Hl2 _ Hco Hacc).
+move=> s s' Hs Hss' q _.
+have := Dyn.gstar_step_pending _ _ _ _ Hg Hh s s' Hs Hss'.
+rw /Dyn.pending. lia.
+Qed.
 End pre.
 
 Section binv.
@@ -58,32 +72,42 @@ Lemma binv_apply_state stop vf args rest σ :
   vb vf -> forallb vb args -> B stop -> forallb ib rest -> forallb cb σ ->
   CodeBound.binv B (apply_state stop vf args rest σ).
 Proof.
-Admitted. (* INTERFACE: to prove *)
+move=> Hf Ha Hs Hr Hσ. constructor=> //=.
+- rw /fun_code_of. case E: code_val => [cp|] //. exact: CodeBound.code_val_vb Hf E.
+- by rw CodeBound.ibs_vals Ha /= Hs Hr.
+Qed.
 
 Lemma binv_type_state sw rest σ :
   cp_ok (sw_type_code sw) -> forallb vb (sw_stk sw) -> vb (sw_env sw) ->
   forallb ib rest -> forallb cb σ ->
   CodeBound.binv B (type_state sw rest σ).
 Proof.
-Admitted. (* INTERFACE: to prove *)
+move=> Hc Hk He Hr Hσ. constructor=> //=. by rw CodeBound.ibs_vals Hk Hr.
+Qed.
 
 Lemma binv_branch_state stop popstop sw tc arg rest σ :
   cp_ok (sw_code sw) -> forallb vb (sw_stk sw) -> vb (sw_env sw) -> vb arg ->
   (if tc then B stop else B (popstop #|sw_stk sw|)) -> forallb ib rest -> forallb cb σ ->
   CodeBound.binv B (branch_state stop popstop sw tc arg rest σ).
 Proof.
-Admitted. (* INTERFACE: to prove *)
+move=> Hc Hk He Ha Hs Hr Hσ. rw /branch_state.
+case: tc Hs => Hs; constructor=> //=.
+- by rw CodeBound.ibs_vals Hk /= Hs Hr.
+- by rw Hs CodeBound.ibs_vals Hk Hr.
+Qed.
 
 Lemma binv_fixtype_state tc et rest σ :
   cp_ok tc -> vb et -> forallb ib rest -> forallb cb σ ->
   CodeBound.binv B (fixtype_state tc et rest σ).
-Proof.
-Admitted. (* INTERFACE: to prove *)
+Proof. move=> Hc He Hr Hσ. by constructor. Qed.
 
 Lemma binv_cofix_body_state lpos stop lb rels fvs tcs rest σ :
   B (lpos lb) -> forallb vb rels -> forallb vb fvs -> forallb cp_ok tcs -> B stop ->
   forallb ib rest -> forallb cb σ ->
   CodeBound.binv B (cofix_body_state lpos stop lb rels fvs tcs rest σ).
 Proof.
-Admitted. (* INTERFACE: to prove *)
+move=> Hl Hr Hf Ht Hs Hrest Hσ. apply: binv_apply_state => //=.
+- by rw Hl !forallb_app Hr Hf /= Ht.
+- by rw forallb_app Hσ.
+Qed.
 End binv.
