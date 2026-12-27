@@ -208,24 +208,33 @@ Proof. reflexivity. Qed.
 Definition reentry_at (D : codeptr -> option (instr * Z)) (E : Z -> bool) (na : nat) (q : Z) : bool :=
   if D (Cpos q) is Some (Imakeaccu n, _) then Nat.ltb n na && E q else true.
 
+Definition need_table_fast (c : code) : table :=
+  let W := code_map c 0 in
+  let len := length c in
+  sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) len 8
+    (repeat (Some (0, 0)%nat) len).
+
+Definition reentry_bounds (c : code) (bounds : list Z) : bool :=
+  forallb (entry_ok_with (tab_get (tab_map (need_table_fast c) 0))) bounds.
+
+Definition reentry_makeaccu (c : code) (na : nat) : bool :=
+  let W := code_map c 0 in
+  let E := entry_ok_with (tab_get (tab_map (need_table_fast c) 0)) in
+  zall (reentry_at (decode_with (fetch_in W) (fetch_labels_in W)) E na) (length c) 0.
+
 (** The checks of the code for the re-entries of the conversion test:
     every boundary of [bounds] and every MAKEACCU position is an entry of
     the stack table, and every MAKEACCU reads an entry below [na] of the
     atom table. *)
 Definition reentry_check (c : code) (bounds : list Z) (na : nat) : bool :=
-  let W := code_map c 0 in
-  let len := length c in
-  let T := sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) len 8
-             (repeat (Some (0, 0)%nat) len) in
-  let E := entry_ok_with (tab_get (tab_map T 0)) in
-  forallb E bounds && zall (reentry_at (decode_with (fetch_in W) (fetch_labels_in W)) E na) len 0.
+  reentry_bounds c bounds && reentry_makeaccu c na.
 
 Theorem reentry_check_ok c bounds na : reentry_check c bounds na = true ->
   makeaccu_ok c na = true /\
   forall q, with_makeaccu (fun q => existsb (Z.eqb q) bounds) c q = true ->
     entry_ok (need_table c) q = true.
 Proof.
-rw /reentry_check; cbv zeta.
+rw /reentry_check /reentry_bounds /reentry_makeaccu /need_table_fast; cbv zeta.
 rw -fetch_in_eq -fetch_labels_in_eq -need_at_with_ok sweeps_in_ok -/(need_table c) -need_get.
 rw -entry_ok_with_ok -decode_with_ok (zall_ok _ _ 0) => /andb_prop [/forallb_forall Hb /forallb_forall Hm].
 split.
@@ -235,4 +244,28 @@ split.
   have Hr := decode_range _ _ _ E.
   have := Hm (Z.to_nat q) ltac:(apply/in_seq; lia). rw Z2Nat.id; last lia.
   by rw /reentry_at E => /andb_prop [].
+Qed.
+
+(** The largest operand of the positions that decode as MAKEACCU. *)
+Fixpoint zmax (f : Z -> nat) (n : nat) (p : Z) : nat :=
+  match n with O => O | S n => Nat.max (f p) (zmax f n (p + 1)) end.
+
+Lemma zmax_ge f n k0 k : In k (seq k0 n) -> (f (Z.of_nat k) <= zmax f n (Z.of_nat k0))%nat.
+Proof.
+elim: n k0 => [|n IH] k0 //= [<-|Hk]; first lia.
+have := IH _ Hk. have -> : Z.of_nat k0 + 1 = Z.of_nat (S k0) by lia. lia.
+Qed.
+
+Definition makeaccu_max (c : code) : nat :=
+  let W := code_map c 0 in
+  zmax (fun q => if decode_with (fetch_in W) (fetch_labels_in W) (Cpos q) is Some (Imakeaccu n, _) then n else O)
+    (length c) 0.
+
+Lemma makeaccu_max_ok c : makeaccu_ok c (S (makeaccu_max c)) = true.
+Proof.
+set f := fun q => if decode c (Cpos q) is Some (Imakeaccu n, _) then n else O.
+have -> : makeaccu_max c = zmax f (length c) 0.
+  by rw /makeaccu_max -fetch_in_eq -fetch_labels_in_eq -decode_with_ok.
+apply/forallb_forall => k /(zmax_ge f _ 0). change (Z.of_nat 0) with 0. rw /f.
+case: decode => [[[] ?]|] //= n H. apply/Nat.ltb_lt. lia.
 Qed.
