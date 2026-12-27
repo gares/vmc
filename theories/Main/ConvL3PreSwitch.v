@@ -184,6 +184,85 @@ apply: (reentry_post ge D G R na sl (sn_W X) (sn_m X) _ _ _ W' vt h1 r Hok Hp
 exact: Hgd.
 Qed.
 
+Lemma fw_ok_weaken (R : rside) h h' :
+  base.subseteq h h' -> fw_ok (rs_fw R) h -> fw_ok (rs_fw R) h'.
+Proof. by move=> Hs Hf k; apply: inert_weaken Hs (Hf k). Qed.
+
+Lemma branch_pre (R : rside) na sl X h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
+  side_ok ge D G R -> pre_ok ge R na ->
+  rs_arel ge R sl (sn_W X) (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
+  rrepr R X h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc ->
+  rsnap ge G R sl X h -> rgood ge R na X h -> wok (rs_B ge R) (sn_m X) h zw ->
+  branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
+  apply_switch3 (rs_side ge R) ha sw3 tc a h1 r ->
+  run_switch_sl G sl ρ brs (branch_arg k tag ar) w ->
+  (Z.of_nat tag < 2 ^ 62)%Z ->
+  apply_switch3_with run3_safe (rs_side ge R) ha sw3 tc a h1 r /\
+  exists X', wle (sn_W X) (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r w /\
+    rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+Proof.
+move=> Hok Hp Har Hz Hrs Hra Hs [Hco [Hcb [Hfw Hgd]]] Hwz Hba Has Hrun Htag.
+have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ _ Har; subst xz.
+have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ _ Hz Hrs.
+have [_ Etc'] := annot_repr _ _ _ _ _ _ _ Hann Hra.
+have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr ge D G _ sl X _ _ _ _ _ _ Hok Hs Hba Htag.
+have [_ [HBc [_ [Hwe Hws]]]] := read_switch_wok _ _ _ _ _ Hco Hwz Hrs.
+have HBa : rs_B ge R (rs_acc R) by exact: po_acc Hp.
+have [_ Hwa] := branch_arg_wok (rs_B ge R) D (rs_side ge R) (sn_m X) _ _ _ _ _ _ Hpay HBa Hba.
+have Esz := Forall2_length Hsv.
+have Hsa := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
+have Hsv' := Repr.repr_vals_weaken Hsub Hsv.
+have He' := Repr.repr_val_weaken Hsub He.
+have Hgda := SimSwitch.repr_gd_weaken _ _ _ _ _ _ Hsub Hgd.
+have Hfwa := fw_ok_weaken R _ _ Hsub Hfw.
+have Htc : Machine.is_tailrec_switch (value_of_annot an) = Some tc by rw Etc'; exact: tailrec_annot.
+have Hcs := rsnap_consts ge G R sl X ha Hsa.
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsa.
+have Hmain : forall ps, (tc = false -> rs_popstop R (length (s3_stk sw3)) = Some ps) ->
+    run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r ->
+    run3_pre (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) /\
+    exists X', wle (sn_W X) (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads ge R sl X' h1 r w /\
+      rgood ge R na X' h1 /\ wok (rs_B ge R) (sn_m X') h1 r.
+{ move=> ps Hps0 Hr3.
+  have Hps : tc = false -> popstop_at (rs_prog ge R) #|saved| ps.
+    by move=> E; rw Esz; exact: so_popstop _ _ _ _ Hok _ _ (Hps0 E).
+  set s0 := branch_state (rs_stop R) (fun _ => ps)
+    (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) tc warg [] (sn_sto X).
+  have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (branch_st (rs_side ge R) sw3 tc ps a ha) s0.
+  { rw /s0 /branch_st /branch_state; case: (tc); constructor => //=.
+    - apply: Forall2_app; first by apply/Repr.repr_stack_vals.
+      by repeat constructor.
+    - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hsa.
+    - constructor => //.
+      do 2 (constructor; first (exact: Repr.RInt || done)).
+      by rw app_nil_r; apply/Repr.repr_stack_vals.
+    - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hsa. }
+  have [W' [s' [HW [Hgs [Hh [Hv Hsto']]]]]] := branch_reentry_gs (UB := UB) (GG := GG) ge _ _ _ (rs_ak R) sl G
+    (sn_W X) Hcs acc ci ρ pt brs xacc _ _ tc (rs_stop R) (fun _ => ps) (branch_arg k tag ar) w warg []
+    (sn_sto X) Har erefl Htc (so_stop _ _ _ _ Hok) Hps Hrun Hvarg Hsto.
+  have Hb : CodeBound.binv (rs_B ge R) s0.
+  { apply: binv_branch_state => //=; first by rw -Ec.
+    - exact: vbs_of_wok Hsv Hws.
+    - exact: wok_wgood Hwe _ He.
+    - exact: wok_wgood Hwa _ Harg.
+    - case: (tc) Hps0 => [_|Hps0]; first exact: po_stop Hp.
+      exact: po_popstop Hp _ _ (Hps0 erefl). }
+  have Hfw1 : fw_ok (rs_fw R) h1.
+    by apply: (Hfw_run R _ _ _ Hr3); rw /branch_st; case: (tc).
+  split; first by apply: (reentry_pre ge D G R na (sn_m X) _ _ _ Hok Hp _ Hload Hb Hgs Hh);
+    rw /branch_st; case: (tc).
+  apply: (reentry_post ge D G R na sl (sn_W X) (sn_m X) _ _ _ W' w h1 r Hok Hp
+    (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ Hload Hb Hgs Hh HW Hv Hsto' Hr3 Hfw1).
+  by rw /branch_st; case: (tc). }
+case: Has Hmain => [h1' r' Etrue Hr3|ps h1' r' Efalse Hps Hr3] Hmain.
+- move: Hr3; rw -Etrue => Hr3.
+  have [H1 H2] := Hmain 0%Z (fun E => ltac:(congruence)) Hr3.
+  split => //; apply: as_tail => //; by rw -Etrue.
+- move: Hr3; rw -Efalse => Hr3.
+  have [H1 H2] := Hmain ps (fun _ => Hps) Hr3.
+  split => //; apply: as_pop Hps _ => //; by rw -Efalse.
+Qed.
+
 End Kinds.
 
 End PrimTable.
