@@ -1,17 +1,21 @@
 (** * The precondition of the C loop at the re-entries that apply a closure
 
     The runs of [apply_fresh3] (a function or an η-expansion applied to
-    fresh variables: [fun_side_pre], [eta_side_pre]) and of the types of a
-    block of fixpoints ([fix_types_pre]) start from a state satisfying
-    [run3_pre], when the words they start from are [wok] in a heap
-    satisfying [rgood]; their results are [wok] in a snapshot of their
-    final heap satisfying [rgood] ([rpost_good]). The copies of a block of
-    fixpoints ([mk_fix_body3]), whose closures run the MAKEACCU fragments
-    when applied, are [wok] ([fix_bodies_good]).
+    fresh variables: [fun_side_pre], [eta_side_pre], from [apply_pre]) and
+    of the types of a block of fixpoints ([fix_types_pre], from
+    [fixtype_pre]) start from a state satisfying [run3_pre] when the words
+    they start from are [wok] in a heap satisfying [rgood]; their results
+    are [wok] in a snapshot of their final heap satisfying [rgood]
+    ([rpost_good]). The copies of a block of fixpoints ([mk_fix_body3]),
+    whose closures run the MAKEACCU fragments when applied, are [wok]
+    ([fix_bodies_good]).
 
-    [run_pre_of], [run_post]: a re-entry whose L2 start state halts by a
-    run of the simulation and has [binv] satisfies [run3_pre], and its
-    result is [wok] in a snapshot satisfying [rgood]. *)
+    [run_pre_of], [run_post]: a re-entry whose L2 start state has [binv]
+    and halts by a run of the simulation satisfies [run3_pre], and its
+    result is [wok] in a snapshot satisfying [rgood].
+
+    Hypothesis [Hfw_run]: the foreign words stay inert ([fw_ok]) along a
+    run of the side. *)
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
@@ -28,6 +32,7 @@ From VMC.Main Require Import Slice Reentry ReentryFix ConvM ConvL3Read ConvL3Ree
 From VMC.Lambda Require Import Syntax Eval Conv Denote Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 
@@ -217,6 +222,82 @@ exists (mk_snap W' (Machine.st_store s') m'); do 2 (split => //).
 split=> //. by exists (Machine.st_accu s').
 Qed.
 
+(** The type of the function [j] of a block of fixpoints
+    ([Vm.reduce_fix]). *)
+Lemma fixtype_pre sl X h f ρ defs i b i' fs cs tcs inf j d tc h1 r vt :
+  rreads ge R sl X h f (Vfix ρ defs i []) -> rsnap ge G R sl X h -> rgood ge R na X h ->
+  wok B (sn_m X) h f -> read_fix h f b i' fs cs tcs inf ->
+  nth_error defs j = Some d -> nth_error tcs j = Some tc -> eval_sl G sl ρ (lf_type d) vt ->
+  run3 (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) h1 r ->
+  run3_pre (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) /\
+  rpost_good sl X h1 r vt.
+Proof.
+move=> Hrd Hs Hg Hwf Hrf Hd Htc Hev Hrun.
+have [md [lbls [FVT [fvs [Hfc [Hmo [Hwf' [HFV [Huf He]]]]]]]]] :=
+  read_fix_env ge R sl X h f ρ defs i b i' fs cs tcs inf (so_fw_code _ _ _ _ HR) Hrd Hrf.
+have Htc' : nth_error (map Values.Cpos tcs) j = Some (Values.Cpos tc) by rw nth_error_map Htc.
+set et := fixv (prog_lpos ge (rs_lam R)) lbls fvs (map Values.Cpos tcs) (#|defs| - 1).
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X)
+    (fixtype_st tc (Model.ptr_word b (inf - 2)) h)
+    (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
+{ constructor => /=.
+  - by [].
+  - by [].
+  - exact: Repr.RInt.
+  - exact: He.
+  - by [].
+  - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
+have Hcs := rsnap_consts ge G R sl X h Hs.
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
+have [W' [s' [HW [Hgs [Hh [Hvw Hsto']]]]]] := fixtype_reentry_gs ge _ _ _ (rs_ak R) sl G
+  (sn_W X) Hcs md ρ defs i lbls _ FVT fvs j d _ vt [] (sn_sto X) Hfc Hmo Hwf' HFV Huf Hd Htc'
+  Hev Hsto.
+have [Hfs [Hcfs [_ Htcs]]] := read_fix_wok B (sn_m X) h f b i' fs cs tcs inf (proj1 Hg) Hwf Hrf.
+have Hb : CodeBound.binv B (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
+{ apply: binv_fixtype_state => //.
+  - apply: Htcs. apply/base.list_elem_of_In. exact: nth_error_In Htc.
+  - have Hb0 : base.lookup b h = Some (Model.Block Model.Closure_tag fs) by case: Hrf.
+    exact: (wok_wgood _ _ _ _ _ _ (wok_ptr B (sn_m X) h b (inf - 2) _ _ Hb0 Hfs Hcfs) _ He).
+  - exact: (proj1 (proj2 Hg)). }
+have Hpre0 := run_pre_of X (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ _ Hg Hload Hb Hgs Hh.
+have [m' [Hs1 [Hv1 [Hg1 Hw1]]]] := run_post sl X (fixtype_st tc (Model.ptr_word b (inf - 2)) h)
+  _ _ W' h1 r Hs Hg Hload Hb Hgs Hh HW Hsto' Hrun.
+split=> //.
+exists (mk_snap W' (Machine.st_store s') m'); do 2 (split => //).
+split=> //. by exists (Machine.st_accu s').
+Qed.
+
+(** The copy of a block of fixpoints and the closures of its functions
+    ([mk_fix_body3]): their code is the RESTART after the GRABREC of each
+    function, and the code of the copy the MAKEACCU fragments. *)
+Lemma fix_bodies_good sl X h f ρ defs i b i' fs cs tcs inf k h' bs :
+  rreads ge R sl X h f (Vfix ρ defs i []) -> rgood ge R na X h -> wok B (sn_m X) h f ->
+  read_fix h f b i' fs cs tcs inf -> mk_fix_body3 (rs_side ge R) h k fs cs inf h' bs ->
+  rgood ge R na X h' /\ forall w, base.elem_of w bs -> wok B (sn_m X) h' w.
+Proof.
+move=> Hrd Hg Hwf Hrf Hmb.
+have [_ [_ [_ [md [lbls [FVT [fvs [ws [Hfc [_ [Hwfl [_ [_ [Ecs _]]]]]]]]]]]]]] :=
+  read_fix_reads ge R sl X h f ρ defs i b i' fs cs tcs inf (so_fw_code _ _ _ _ HR) Hrd Hrf.
+have [Hfs [Hcfs [Hcs _]]] := read_fix_wok B (sn_m X) h f b i' fs cs tcs inf (proj1 Hg) Hwf Hrf.
+have HM : forall p n, makeaccu_at (rs_side ge R) p n -> B p.
+  move=> p n Hp.
+  by rw /rs_B /CodeBound.with_makeaccu /CodeBound.is_makeaccu (makeaccu_decode _ _ _ Hp) orbT.
+have Hc2 : forall c, base.elem_of c cs -> B (c + 2).
+{ move=> c Hc; have HBc := Hcs _ Hc.
+  move: Hc; rw Ecs => /base.list_elem_of_In /in_map_iff [l [El Hl]]; subst c.
+  have [j Hj] := In_nth_error _ _ Hl.
+  have Hjd : j < #|defs| by rw -(proj1 Hfc); apply/nth_error_Some; rw Hj.
+  have [d Hd] : exists d, nth_error defs j = Some d.
+    by case E: (nth_error defs j) => [d|]; [exists d|move/nth_error_None: E; lia].
+  have [ids [b0 [l' [_ [Hl' [Hdec _]]]]]] := fix_layout ge prog gd (prog_lpos ge (rs_lam R)) id
+    (fun _ => False) _ _ _ _ _ _ Hfc Hd _ (wf_fix_other _ _ _ _ Hwfl Hjd).
+  rw Hj in Hl'; case: Hl' => ?; subst l'.
+  have := B_lcheck _ HBc; rw /CodeBound.lcheck Hdec.
+  by case=> _ []. }
+have [Hsub Hbs] := mk_fix_body_wok B _ (sn_m X) h k fs cs inf h' bs HM Hc2 Hfs Hcfs Hmb.
+split; [exact: rgood_weaken Hsub Hg|exact: Hbs].
+Qed.
+
 End Run.
 
 Section Typed.
@@ -324,6 +405,59 @@ case: Ha Hd Hwd => [f h1 r1 Haf|w0 a stk h1 r1 Haf|w0 f0 o h1 r1 Haf|w0 cf0 o h1
   have [Ha' Hp] := Hgen w0 h1 r1 Hr Hw Haf Hex.
   split; first exact: aw_cofix.
   by case: Hp => w' [H1 [H2 H3]]; exists w'.
+Qed.
+
+#[local] Abbreviation Tm :=
+  (fun ρ t v => eval_ok (ccode Σ) ρ t v /\ machine_fixtype gem Σ ρ t v).
+
+(** The types of a block of fixpoints ([ConvL3Typed.cfix3_typed]) with
+    the precondition of their runs. *)
+Lemma fix_types_pre sl X h k f ρ defs i0 args b i fs cs tcs inf tys :
+  rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h -> wok B (sn_m X) h f ->
+  rreads ge R sl X h f (Vfix ρ defs i0 []) -> read_fix h f b i fs cs tcs inf ->
+  fix_typed Σ sl k ρ defs i0 args ->
+  Forall2 (fun tc hr =>
+    run3 (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) hr.1 hr.2) tcs tys ->
+  Forall2 (fun tc hr =>
+    run3_safe (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) hr.1 hr.2) tcs tys /\
+  exists vts, Forall2 (fun d vt => Tm ρ (lf_type d) vt) defs vts /\
+    Forall2 (fun hr vt => rpost_good sl X hr.1 hr.2 vt /\ vready Σ sl k vt) tys vts.
+Proof.
+move=> Hs Hg Hwf Hr Hrf Hft Hty.
+have [_ [Hl _]] := read_fix_reads ge R sl X h f ρ defs i0 b i fs cs tcs inf
+  (so_fw_code _ _ _ _ HR) Hr Hrf.
+have Hone : forall j tc hr, nth_error tcs j = Some tc ->
+    run3 (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) hr.1 hr.2 ->
+    exists d, nth_error defs j = Some d /\
+      run3_pre (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) /\
+      exists vt, Tm ρ (lf_type d) vt /\ rpost_good sl X hr.1 hr.2 vt /\ vready Σ sl k vt.
+{ move=> j tc hr Etc Hrun.
+  have [d Ed] : exists d, nth_error defs j = Some d.
+    case E: (nth_error defs j) => [d|]; first by exists d.
+    by move/nth_error_None: E; have := nth_error_Some_length Etc; lia.
+  have [Hnw Hvr] := fix_type_reentry Σ wfΣ Hmk HPT sl k ρ defs i0 args j d Hft Ed.
+  have [vt [Hev _]] := fix_type_run ge D (ccode Σ) R sl X h f ρ defs i0 b i fs cs tcs inf
+    j d tc hr.1 hr.2 (so_fw_code _ _ _ _ HR) HR Hr Hs Hrf Ed Etc Hrun Hnw.
+  have [Hp Hpost] := fixtype_pre (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R na HR Hpre
+    Hfw_run sl X h f ρ defs i0 b i fs cs tcs inf j d tc hr.1 hr.2 vt Hr Hs Hg Hwf Hrf Ed Etc Hev
+    Hrun.
+  have Hev' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev.
+  exists d; do 2 (split => //); exists vt; split.
+    by split => //; apply: (machine_fixtype_of_ok gem Σ Hgem (UB := UB) (GG := GGm)).
+  by split => //; apply: Hvr. }
+split.
+- apply: Forall2_of_nth; first exact: Forall2_length Hty.
+  move=> j tc hr Etc Ehr.
+  have [tc' [Etc' Hrun]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hty.
+  rw Etc in Etc'; case: Etc' => E; subst tc'.
+  have [d [_ [Hp _]]] := Hone j tc hr Etc Hrun.
+  by split.
+- apply: Forall2_build2; first by rw -(Forall2_length Hty) Hl.
+  move=> j d hr Ed Ehr.
+  have [tc [Etc Hrun]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hty.
+  have [d' [Ed' [_ [vt H]]]] := Hone j tc hr Etc Hrun.
+  rw Ed in Ed'; case: Ed' => E; subst d'.
+  by exists vt.
 Qed.
 
 End Typed.
