@@ -32,7 +32,7 @@
     forcing a cofixpoint jumps to the code of the closure in its atom. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
-From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+From VMC.Machine Require Import Opcodes Values Machine Capacity StackCheck.
 From VMC.Util Require Import ListsStd.
 Import ListNotations.
 
@@ -590,4 +590,114 @@ case: s => pc sp accu env extra σ [/= Ha [He [Hs Hst]]] -> Hq. constructor=> //
 - elim: sp Hs => [|[v|[q'|]|?] sp IH] /=; [by move=> *| |by []|by move=> /IH ->|by move=> /IH ->].
   move=> /andP [H1 /IH ->]. by rw (vb_mono B v H1).
 - elim: σ Hst => [|cl σ IH] //= /andP [/(cb_mono B) -> /IH ->] //.
+Qed.
+
+(** ** Re-entries
+
+    The conversion test re-enters the machine at a code pointer it read in
+    a value, with a stack of values and return addresses: if every
+    position of [B] is an entry of the stack table, a state whose code
+    pointers are in [B] and with [stack_threshold] free words above its
+    stack satisfies the invariant of the stack check. *)
+Section entries.
+Context (B : Z -> bool) (T : table).
+Hypothesis HB : forall q, B q -> entry_ok T q.
+
+Lemma code_ok_of_cp cp : cp_ok B cp -> code_ok T cp.
+Proof. case: cp => //=. Qed.
+
+Lemma v_ok_of_vb v : vb B v -> v_ok T v.
+Proof.
+have Hl fs : list_all value (fun v => vb B v -> v_ok T v) fs -> forallb (vb B) fs -> forallb (v_ok T) fs.
+{ by elim=> {fs} [|w Hw fs _ IH] //= /andP [/Hw -> /IH ->]. }
+have Hc cps : forallb (cp_ok B) cps -> forallb (code_ok T) cps.
+{ by elim: cps => //= cp cps IH /andP [/code_ok_of_cp -> /IH]. }
+elim/value_ind: v => //=.
+- move=> cp info fs IH /andP [/code_ok_of_cp -> H]. exact: Hl _ IH H.
+- move=> cps fs IH i /andP [/Hc -> H]. exact: Hl _ IH H.
+Qed.
+
+Lemma item_ok_of_ib it : ib B it -> item_ok T it.
+Proof. case: it => //= v. exact: v_ok_of_vb. Qed.
+
+Lemma cell_ok_of_cb cl : cb B cl -> cell_ok T cl.
+Proof. by rw /cb /cell_ok => /andP [/v_ok_of_vb -> /=]; elim: (cell_args cl) => //= v vs IH /andP [/v_ok_of_vb -> /IH]. Qed.
+
+Lemma frames_ok_entries sp c :
+  forallb (ib B) sp -> (length sp + stack_threshold <= c)%nat -> frames_ok T sp c.
+Proof.
+elim: sp => [|it sp IH] //= /andP [H1 H2] Hc.
+case: it H1 => [v|ra|x] /= H1.
+- apply: IH => //; lia.
+- split; last by apply: IH => //; lia.
+  apply: (code_ok_ret T); first exact: code_ok_of_cp. lia.
+- apply: IH => //; lia.
+Qed.
+
+Lemma inv_entries s c :
+  binv B s -> (length (st_sp s) + stack_threshold <= c)%nat -> inv T s c.
+Proof.
+move=> [Hpc Ha He Hs Hst] Hc. constructor.
+- apply: (code_ok_ret T); first exact: code_ok_of_cp. exact: Hc.
+- exact: frames_ok_entries.
+- exact: v_ok_of_vb.
+- exact: v_ok_of_vb.
+- by elim: (st_sp s) Hs => //= it sp IH /andP [/item_ok_of_ib -> /IH].
+- by elim: (st_store s) Hst => //= cl σ IH /andP [/cell_ok_of_cb -> /IH].
+Qed.
+End entries.
+
+(** The local check is monotone in the boundaries and in the length of
+    the atom table. *)
+Lemma lcheck_mono (B B' : Z -> bool) na na' gd c q :
+  (forall x, B x -> B' x) -> (na <= na')%nat -> lcheck B na gd c q -> lcheck B' na' gd c q.
+Proof.
+move=> HB Hn. rw /lcheck. case: decode => [[i p']|] //.
+have Hf l : forallb B l -> forallb B' l by elim: l => //= x l IH /andP [/HB -> /IH].
+case: i => /=; try by move=> *; lia.
+all: try by move=> *; repeat match goal with H : _ /\ _ |- _ => case: H => ? ? end; repeat split; auto.
+move=> nc nb [H1 [H2 [H3 H4]]]. do 3 (split=> //). move=> j ofs Hj Hf'. apply: HB. exact: H4 Hj Hf'.
+Qed.
+
+(** ** The MAKEACCU positions
+
+    The conversion test builds closures whose code is a MAKEACCU of the
+    code ([mk_fix_body]): with these positions, the boundaries pass the
+    local check when every MAKEACCU reads an entry of the atom table. *)
+Definition is_makeaccu (c : code) (q : Z) : bool :=
+  if decode c (Cpos q) is Some (Imakeaccu _, _) then true else false.
+
+Definition with_makeaccu (B : Z -> bool) (c : code) (q : Z) : bool := B q || is_makeaccu c q.
+
+(** Every MAKEACCU of [c] reads an entry below [na]. *)
+Definition makeaccu_ok (c : code) (na : nat) : bool :=
+  forallb (fun k => if decode c (Cpos (Z.of_nat k)) is Some (Imakeaccu n, _) then Nat.ltb n na else true)
+    (seq 0 (length c)).
+
+Lemma decode_range c q d : decode c (Cpos q) = Some d -> 0 <= q < Z.of_nat (length c).
+Proof.
+rw /decode /fetch. case: Z.ltb_spec => Hq //. case E: nth_error => [w|] // _.
+have := nth_error_Some c (Z.to_nat q). rw E => -[H _]. have := H ltac:(done). lia.
+Qed.
+
+Lemma with_makeaccu_range (B : Z -> bool) (c : code) :
+  (forall q, B q -> 0 <= q <= Z.of_nat (length c)) ->
+  forall q, with_makeaccu B c q -> 0 <= q <= Z.of_nat (length c).
+Proof.
+move=> HB q /orP [/HB //|]. rw /is_makeaccu. case E: decode => [d|] // _.
+have := decode_range _ _ _ E. lia.
+Qed.
+
+Lemma lcheck_with_makeaccu (B : Z -> bool) na gd (c : code) :
+  makeaccu_ok c na -> (forall q, B q -> lcheck B 0 gd c q) ->
+  forall q, with_makeaccu B c q -> lcheck (with_makeaccu B c) na gd c q.
+Proof.
+move=> Hm Hc q /orP [Hq|Hq].
+{ apply: (lcheck_mono B _ 0); last exact: Hc.
+  - by move=> x Hx; rw /with_makeaccu Hx.
+  - lia. }
+move: Hq. rw /is_makeaccu /lcheck. case E: decode => [[i p]|] //. case: i E => // n E _.
+have Hr := decode_range _ _ _ E.
+move/forallb_forall: Hm => /(_ (Z.to_nat q)). rw Z2Nat.id; first lia. rw E => H.
+apply/Nat.ltb_lt. apply: H. apply/in_seq. lia.
 Qed.
