@@ -41,7 +41,8 @@
 
     - Calling the C loop needs its precondition [ModelInt63.vm_safe_pi].
       [Main.side_pre_pi] proves it for a loaded compiled program, from
-      decidable static checks on the bytecode and L1 termination.
+      decidable static checks on the bytecode and L1 termination;
+      VmSafeConv.v proves it at the re-entries of the conversion test.
     - The trusted base checked by scripts/assumptions.sh: MetaRocq's
       guard-condition axioms, functional extensionality, and the axioms of
       the primitive types (Rocq's [Uint63Axioms], used by the

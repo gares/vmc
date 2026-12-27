@@ -18,7 +18,7 @@
     the checks of the code [ConvL3Pre.pre_ok] and inert payloads of the
     fresh variables ([ReprGood.pay_inert]). [main_post] gives, for the
     result of the run of one side, the premises of
-    [ConvL3Pre.conv3_pre_typed]. *)
+    [ConvL3PreInd.conv3_pre_typed]. *)
 
 (* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
 Set Warnings "-already-declared-rewrite-hint-db".
