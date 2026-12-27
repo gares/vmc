@@ -6,6 +6,7 @@
     [run3_pre] and its result is [rpost_good]. *)
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
 From VMC.Machine Require Values Machine StackCheck CodeBound Dyn.
@@ -598,5 +599,130 @@ exact: fgn_list_weaken Hsub Hfg.
 Qed.
 
 End CofixBody.
+
+(** ** One side of [ccofix3] *)
+
+Section CofixSide.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
+Variables (ge gem : glob_env) (D : odec).
+Context {GG : ge_global ge} {GGm : ge_global gem}.
+Hypothesis (Hgem : const_gd_ok gem).
+Hypothesis (Hpay : pay_inert D).
+
+#[local] Abbreviation TCm := (fun ρ t v => eval_ok (ccode Σ) ρ t v /\ machine_cofixtype gem Σ ρ t v).
+#[local] Abbreviation CBm := (fun ρ d v => cofix_body_ok Σ ρ d v /\ machine_cofix_body gem Σ ρ d v).
+
+(** [ConvL3Typed.cofix_cf_reads], with the foreign words of the closure
+    inert. *)
+Definition cofix_cf_reads_fgn (R : rside) sl X h (cw : Model.word) ρ defs i : Prop :=
+  exists md lbls tcs FVT fvs l0 lb,
+    cofix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) md defs lbls tcs FVT /\
+    mode_ok md ρ /\ wf_lamM md #|ρ| (Lcofix i defs) /\
+    (forall q j, nth_error FVT q = Some (FVrel j) -> exists v w,
+       nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl (sn_W X) v w) /\
+    univ_fv ge ρ FVT fvs /\
+    (forall j, j < #|defs| -> nth_error (sn_W X) (l0 + j) = Some (Vcofix ρ defs j [])) /\
+    nth_error lbls i = Some lb /\
+    rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) cw /\
+    cofix_block (prog_lpos ge (rs_lam R)) (sn_sto X) #|defs| l0 fvs tcs lbls /\
+    fgn_inert (rs_fw R) h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb).
+
+(** [ConvL3Typed.cofix_side] with [run3_safe]: the runs of the types and
+    of the bodies satisfy [run3_pre], and their results are good. *)
+Lemma cofix_side_pre (R : rside) na sl X h cw ρ defs i1 args k fs tcs3 cfs i tys bds :
+  side_ok ge D (ccode Σ) R -> pre_ok ge R na -> rsnap ge (ccode Σ) R sl X h -> rgood ge R na X h ->
+  wok (rs_B ge R) (sn_m X) h cw ->
+  cofix_cf_reads_fgn R sl X h cw ρ defs i1 -> cofix_typed Σ sl k ρ defs i1 args ->
+  read_cofix (rs_side ge R) h cw fs tcs3 cfs -> current_cofix3 cw cfs i ->
+  Forall2 (fun tc hr => run3 (rs_side ge R) (fixtype_st tc cw h) hr.1 hr.2) tcs3 tys ->
+  Forall2 (fun cfj hr => exists c, code_of h cfj = Some c /\
+             mk_cofix_body3 D (rs_side ge R) h k fs (length tcs3) c hr.1 hr.2) cfs bds ->
+  length tcs3 = #|defs| /\ i = i1 /\
+  Forall2 (fun tc hr => run3_safe (rs_side ge R) (fixtype_st tc cw h) hr.1 hr.2) tcs3 tys /\
+  Forall2 (fun cfj hr => exists c, code_of h cfj = Some c /\
+             mk_cofix_body3_with run3_safe D (rs_side ge R) h k fs (length tcs3) c hr.1 hr.2) cfs bds /\
+  (exists vts, Forall2 (fun d vt => TCm ρ d.1 vt) defs vts /\
+     Forall2 (fun hr vt => exists X', rsnap ge (ccode Σ) R sl X' hr.1 /\ rreads_fgn ge R sl X' hr.1 hr.2 vt /\
+                vready Σ sl k vt /\ rgood ge R na X' hr.1 /\ wok (rs_B ge R) (sn_m X') hr.1 hr.2) tys vts) /\
+  (exists vbs, Forall2 (CBm (List.rev (fresh k #|defs|) ++ ρ)) defs vbs /\
+     Forall2 (fun hr vb => exists X', rsnap ge (ccode Σ) R sl X' hr.1 /\ rreads_fgn ge R sl X' hr.1 hr.2 vb /\
+                vready Σ sl (k + #|defs|) vb /\ rgood ge R na X' hr.1 /\ wok (rs_B ge R) (sn_m X') hr.1 hr.2)
+       bds vbs).
+Proof.
+move=> Hok Hp Hs Hg Hwc [md [lbls [tcs [FVT [fvs [l0 [lb [Hcc [Hmo [Hwf [HFV [Huf [_ [Hlb [Hx [Hblk Hfx]]]]]]]]]]]]]]]]
+  Hct Hrc Hcur Hty Hbd.
+have [Htcs [b [ws [Ecw [Efs Hws]]]]] := read_cofix_types ge R X h cw #|defs| l0 fvs tcs lb fs tcs3 cfs
+  Hx Hrc.
+have [Hlt _] := Hblk.
+have Hll : #|lbls| = #|defs| by case: Hcc.
+have Hl3 : length tcs3 = #|defs| by rw -(Forall2_length Htcs).
+have Hlc : length cfs = length tcs3 by case: Hrc.
+have Ei := current_cofix_index Σ ge R sl X h cw fs tcs3 cfs #|defs| l0 fvs tcs lbls ws i i1 lb Hs Hrc Efs Hws
+  Hblk Hll Hlb Hcur ltac:(by rw Hlc).
+have Htype : forall j ty bd tc hr, nth_error defs j = Some (ty, bd) -> nth_error tcs3 j = Some tc ->
+    run3 (rs_side ge R) (fixtype_st tc cw h) hr.1 hr.2 ->
+    run3_safe (rs_side ge R) (fixtype_st tc cw h) hr.1 hr.2 /\
+    exists vt, TCm ρ ty vt /\ exists X', rsnap ge (ccode Σ) R sl X' hr.1 /\
+      rreads_fgn ge R sl X' hr.1 hr.2 vt /\ vready Σ sl k vt /\ rgood ge R na X' hr.1 /\
+      wok (rs_B ge R) (sn_m X') hr.1 hr.2.
+{ move=> j ty bd tc hr Ed Etc Hrun.
+  have [Hnw Hvr] := cofix_type_reentry Σ wfΣ Hmk HPT sl k ρ defs i1 args j ty bd Hct Ed.
+  have [Hsafe [vt [Hev [X' [_ [Hs' [Hrd [Hg' Hw']]]]]]]] := cofix_type_pre (UB := ccode_univs_bounded Σ UB)
+    (GG := GG) ge D (ccode Σ) R na sl X h cw md ρ defs i1 lbls tcs FVT fvs l0 lb fs tcs3 cfs j ty bd tc
+    hr.1 hr.2 Hok Hp Hs Hg Hwc Hcc Hmo Hwf HFV Huf Hx Hfx Hrc Ed Etc Hrun Hnw.
+  have Hev' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev.
+  split => //; exists vt; split.
+    by split => //; apply: (machine_cofixtype_of_ok gem Σ Hgem (UB := UB) (GG := GGm)).
+  by exists X'; do 2 (split => //); split; [exact: Hvr|split]. }
+have Hbody : forall j ty bd cfj hr, nth_error defs j = Some (ty, bd) -> nth_error cfs j = Some cfj ->
+    (exists c, code_of h cfj = Some c /\ mk_cofix_body3 D (rs_side ge R) h k fs (length tcs3) c hr.1 hr.2) ->
+    (exists c, code_of h cfj = Some c /\
+       mk_cofix_body3_with run3_safe D (rs_side ge R) h k fs (length tcs3) c hr.1 hr.2) /\
+    exists vb, CBm (List.rev (fresh k #|defs|) ++ ρ) (ty, bd) vb /\ exists X', rsnap ge (ccode Σ) R sl X' hr.1 /\
+      rreads_fgn ge R sl X' hr.1 hr.2 vb /\ vready Σ sl (k + #|defs|) vb /\ rgood ge R na X' hr.1 /\
+      wok (rs_B ge R) (sn_m X') hr.1 hr.2.
+{ move=> j ty bd cfj hr Ed Ecfj [c [Hc Hmcb]].
+  have Hj : j < #|defs| by apply: nth_error_Some_length Ed.
+  have [lbj [Hlbj Hxj]] := cofix_cfs_reads Σ ge R sl X h cw fs tcs3 cfs #|defs| l0 fvs tcs lbls _ _ ws j cfj
+    Hs Hrc Efs Hws Hblk Hll ltac:(by rw -StdppLists.nth_error_lookup) Hj.
+  have Ec := code_of_clos _ _ _ _ _ _ _ _ Hxj Hc; subst c.
+  rw Hl3 in Hmcb *.
+  have [Hnw Hready] := cofix_body_reentry Σ wfΣ Hmk HPT sl k ρ defs i1 args j ty bd Hct Ed.
+  have [Hsafe [vb [Hcbo [X' [_ [Hs' [Hrd [Hg' Hw']]]]]]]] := cofix_body_pre Σ (UB := UB) ge D (GG := GG) Hpay
+    R na sl X h cw md ρ defs i1 lbls tcs FVT fvs l0 lb fs tcs3 cfs k j ty bd lbj hr.1 hr.2 Hok Hp Hs Hg Hwc Hcc
+    Hmo Hwf HFV Huf Hx Hfx Hrc Ed Hlbj Hmcb Hnw.
+  split; first by exists (prog_lpos ge (rs_lam R) lbj).
+  exists vb; split.
+    by split => //; apply: (machine_cofix_body_of_ok gem Σ Hgem (UB := UB) (GG := GGm)).
+  by exists X'; do 2 (split => //); split; [exact: Hready|split]. }
+split => //; split => //; split; [|split; [|split]].
+- apply: Forall2_of_nth; first exact: Forall2_length Hty.
+  move=> j tc hr Etc Ehr.
+  have Hj : j < #|defs| by rw -Hl3; apply: nth_error_Some_length Etc.
+  case Ed: (nth_error defs j) => [[ty bd]|]; last by move: Ed => /nth_error_None; lia.
+  have [tc' [Etc' Hrun]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hty.
+  rw Etc in Etc'; case: Etc' => E; subst tc'.
+  exact: (Htype _ _ _ _ _ Ed Etc Hrun).1.
+- apply: Forall2_of_nth; first exact: Forall2_length Hbd.
+  move=> j cfj hr Ecfj Ehr.
+  have Hj : j < #|defs| by rw -Hl3 -Hlc; apply: nth_error_Some_length Ecfj.
+  case Ed: (nth_error defs j) => [[ty bd]|]; last by move: Ed => /nth_error_None; lia.
+  have [cfj' [Ecfj' Hb]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hbd.
+  rw Ecfj in Ecfj'; case: Ecfj' => E; subst cfj'.
+  exact: (Hbody _ _ _ _ _ Ed Ecfj Hb).1.
+- apply: Forall2_build2; first by rw -(Forall2_length Hty).
+  move=> j [ty bd] hr Ed Ehr.
+  have [tc [Etc Hrun]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hty.
+  exact: (Htype _ _ _ _ _ Ed Etc Hrun).2.
+- apply: Forall2_build2; first by rw -(Forall2_length Hbd) Hlc.
+  move=> j [ty bd] hr Ed Ehr.
+  have [cfj [Ecfj Hb]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hbd.
+  exact: (Hbody _ _ _ _ _ Ed Ecfj Hb).2.
+Qed.
+
+End CofixSide.
 
 End PrimTable.
