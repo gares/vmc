@@ -629,10 +629,15 @@ move=> Hk Hl; rw /lambda_of_prim; case: Nat.compare.
   by move: Hl; rw -{1}(firstn_skipn (prim_arity op) las) forallb_app.
 Qed.
 
-(* lot B *)
 Lemma ok_lambda_of_camlprim kn lu op las :
   prim_const_ok CTo kn -> forallb ok las -> ok (lambda_of_camlprim kn lu op las).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> Hk Hl; rw /lambda_of_camlprim; case: Nat.compare.
+- by rw /= Hk.
+- rw ok_mkLapp /= Hk Hl; by case: op.
+- rw ok_mkLapp /= Hk /=.
+  by move: Hl; rw -{1}(firstn_skipn (S (ArrOps.arr_nargs op)) las) forallb_app.
+Qed.
 
 (** The translation, by induction on the size of the term. *)
 Lemma lot_consts_size Σ n : forall t l, size t < n -> lambda_of_term Σ CT t = Some l -> ok l.

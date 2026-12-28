@@ -195,9 +195,10 @@ Inductive denote : value -> term -> Prop :=
     Forall2 denote args ts ->
     denote (Vaccu (Aconst kn) (Vuinst u :: args)) (mkApps (tConst kn (Instance.of_level_instance u)) ts)
 (** an array denotes a literal of the terms its elements and default
-    denote, at any universe and type (the VM keeps neither) *)
+    denote, at any universe and type (the VM keeps neither), of length
+    at most [max_length] (the VM builds no longer array) *)
 | den_arr es d ts td u ty :
-    Forall2 denote es ts -> denote d td ->
+    #|ts| <= max_length_nat -> Forall2 denote es ts -> denote d td ->
     denote (Varr es d) (arr_lit u ty td ts)
 
 (** [denote_atom a h]: the atom [a] denotes the neutral term [h]. The
@@ -2030,6 +2031,39 @@ all: case: k Hhas Hrk => // Hhas _.
   + by constructor; [exact: den_uint | constructor; [exact: den_uint | constructor]].
 Qed.
 
+Lemma redp_arr_lit_sq u ty d d' l l' :
+  Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝p* t' ∥) l l' -> ∥ Σ ;;; Γ |- d ⇝p* d' ∥ ->
+  ∥ Σ ;;; Γ |- arr_lit u ty d l ⇝p* arr_lit u ty d' l' ∥.
+Proof.
+move=> Hl Hd.
+have Hv : forall bef, ∥ Σ ;;; Γ |- arr_lit u ty d (bef ++ l) ⇝p* arr_lit u ty d (bef ++ l') ∥.
+  elim: Hl => [|x x' l0 l0' Hx _ IH] bef; first exact: sq_redp_refl.
+  apply: redp_sq_trans (redp_fill (PrimArray_val u bef l0 d ty) _ _ erefl Hx) _.
+  by have := IH (bef ++ [x']); rw -!app_assoc.
+apply: redp_sq_trans (Hv []) _.
+exact: (redp_fill (PrimArray_def u l' ty) _ _ erefl Hd).
+Qed.
+
+Lemma wt_arr_lit u ty d l : wt (arr_lit u ty d l) -> wt d /\ Forall wt l.
+Proof.
+move=> [T HT]; have [_ [_ [_ _ _ _ Hh _]]] := rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HPT HT.
+inversion Hh as [| | |a _ _ hdef hval]; subst; split; first exact: iswelltyped_x hdef.
+move: hval => /= hval.
+by elim: hval => // x l0 Hx _ IH; constructor => //; exact: iswelltyped_x Hx.
+Qed.
+
+Lemma inst_term_arr_lit ι u ty d l : exists u',
+  inst_term ι (arr_lit u ty d l) = arr_lit u' (inst_term ι ty) (inst_term ι d) (map (inst_term ι) l).
+Proof. by case: ι => [w|]; eexists; rw /= ?map_id. Qed.
+
+Lemma subst_arr_lit σ k u ty d l :
+  subst σ k (arr_lit u ty d l) = arr_lit u (subst σ k ty) (subst σ k d) (map (subst σ k) l).
+Proof. by []. Qed.
+
+Lemma closedn_arr_lit k u ty d l :
+  closedn k (arr_lit u ty d l) = forallb (closedn k) l && closedn k d && closedn k ty.
+Proof. by []. Qed.
+
 (** The statements of [eval_sound_gen] on an evaluation and on the
     evaluation of a list of arguments, for its new cases. *)
 Definition sound_eval ρ l v : Prop :=
@@ -2048,7 +2082,24 @@ Lemma eval_sound_parray ρ args def vs vd :
   eval_args ρ args vs -> sound_args ρ args vs ->
   eval ρ def vd -> sound_eval ρ def vd ->
   sound_eval ρ (Lparray args def) (Varr vs vd).
-Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> _ IHargs _ IHd ι t σ /otr_Lparray_inv [u [ty [d [l [Hs [Hlen [Hl Hd]]]]]]] Hρ Hc0 Hwt0.
+have [Hc [Hwt Hr0]] := sred_inst_wt _ _ _ _ Hs Hc0 Hwt0.
+have [u' Eu] := inst_term_arr_lit ι u ty d l.
+move: Hwt Hr0; rw Eu subst_arr_lit => /wt_arr_lit [Hwd Hwl] Hr0.
+rw -map_subst_inst in Hwl.
+have [Hcd Hcl] : (ι = None \/ closedn #|σ| d) /\ (ι = None \/ forallb (closedn #|σ|) l).
+  by case: Hc => [->|]; [split; left|rw closedn_arr_lit => /andP [/andP [? ?] _]; split; right].
+have [ts' [D [Hargs [Hvs' HD]]]] := IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Hl) Hρ Hcl Hwl.
+have Hvs : Forall2 denote vs ts'.
+  by apply: dargs_nodead Hvs' _ => i _; case ED: (D i) => //; move: (HD i ED); rw mask_keep_nil.
+have [td [Htd Hdd]] := IHd _ _ _ Hd Hρ Hcd Hwd.
+rw map_subst_inst in Hargs.
+exists (arr_lit u' (subst σ 0 (inst_term ι ty)) td ts'); split.
+  by apply: redp_sq_trans Hr0 _; apply: redp_arr_lit_sq.
+apply: den_arr Hvs Hdd.
+by rw -(Forall2_length Hargs) !length_map.
+Qed.
 
 (* lot B *)
 Lemma eval_sound_camlprim ρ kn u op p args vs r :
