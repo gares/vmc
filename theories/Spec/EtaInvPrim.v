@@ -15,7 +15,7 @@
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICEquality PCUICLiftSubst
      PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec
      PCUICRedTypeIrrelevance.
 From VMC.Spec Require Import ConvEta EtaInv PrimRed RewRules RewTyping RewPrim RewMeta.
@@ -77,6 +77,7 @@ Inductive eta_headsp (Γ : context) : term -> term -> Prop :=
     eta_headsp Γ (mkApps (tInd i u1) args1) (mkApps (tInd i u2) args2)
 | ehp_prim k u1 u2 args1 args2 :
     prim_type_const Σ k ->
+    cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
     Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηp a2 ∥) args1 args2 ->
     eta_headsp Γ (mkApps (tConst k u1) args1) (mkApps (tConst k u2) args2).
 
@@ -86,7 +87,7 @@ Proof.
       Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηp a2 ∥) l1 l2.
   { move=> l1 l2; elim=> [|a1 a2 l1' l2' [Ha] _ IH]; constructor => //.
     by constructor; exact: convSpecηx_convSpecηp. }
-  case=> [na1 A1 B1 na2 A2 B2 [HA] [HB]|i u1 u2 args1 args2 Hu H|k u1 u2 args1 args2 Hk H].
+  case=> [na1 A1 B1 na2 A2 B2 [HA] [HB]|i u1 u2 args1 args2 Hu H|k u1 u2 args1 args2 Hk Hu H].
   - by apply: ehp_prod; constructor; exact: convSpecηx_convSpecηp.
   - by apply: ehp_ind => //; exact: Hargs.
   - by apply: ehp_prim => //; exact: Hargs.

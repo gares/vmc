@@ -114,6 +114,13 @@
       [EtaInvPrim.eip_heads], [int] being an applied primitive type,
       [VmEta.em_int_head_of_inv]).
 
+    - [inv_array] ([R_vm_array]): the type of a literal reduces to
+      [array] at the literal's universe and a reduct of its type parameter
+      ([arr_type_red]: [array] is an axiom that no rule rewrites); two
+      such types that are eta-convertible have equal universes and
+      eta-convertible parameters: [em_arr_head], a field of [eta_meta]
+      ([VmEta.em_arr_head_of_inv], from [EtaInvPrim.eip_heads]).
+
     ** The eta facts ([eta_meta])
 
     Each says that eta-convertible well-typed terms share a head shape or a
@@ -318,15 +325,63 @@ move: hsp1; rw PCUICClosed.subst_closedn; first by apply: closed_upwards (hcl _)
 exact: IH.
 Qed.
 
-(** A partial application of a primitive operation has a type that
-    reduces to a product: its type is [prim_op_type] ([ptw_op]),
-    [int -> .. -> int -> R] with [prim_arity op] arguments. *)
-(* lot C *)
+(** [nprods n t]: [t] starts with [n] products. *)
+Fixpoint nprods (n : nat) (t : term) : bool :=
+  match n, t with
+  | 0, _ => true
+  | S n, tProd _ _ B => nprods n B
+  | _, _ => false
+  end.
+
+Lemma nprods_upto_names n t u : upto_names' t u -> nprods n u -> nprods n t.
+Proof.
+elim: n t u => [|n IH] t u //= h.
+case: u h => // na A B h /= hB.
+move E: (tProd na A B) h => u h; case: h E => // na' na'' A' A'' B' B'' _ _ hB' [_ _ EB]; subst B''.
+exact: IH hB' hB.
+Qed.
+
+Lemma nprods_subst_instance n ui t : nprods n t -> nprods n t@[ui].
+Proof. by elim: n t => [|n IH] [] //= *; exact: IH. Qed.
+
+Lemma nprods_split n t : nprods n t ->
+  exists Δ C, t = it_mkProd_or_LetIn Δ C /\ context_assumptions Δ = n.
+Proof.
+elim: n t => [|n IH] t /=; first by move=> _; exists [], t.
+case: t => // na A B /IH [Δ [C [-> HΔ]]].
+exists (Δ ++ [vass na A]), C; split; first by rw it_mkProd_or_LetIn_app.
+by rw context_assumptions_app HΔ /=; lia.
+Qed.
+
+Lemma nprods_arr_op_type kint karr op : nprods (S (arr_nargs op)) (arr_op_type kint karr op).
+Proof. by case: op. Qed.
+
+(** A partial application of an operation on arrays has a type that
+    reduces to a product: its type is [arr_op_type] up to the names
+    ([ptw_arr_op]), with [S (arr_nargs op)] products. *)
 Lemma arr_partial_type_prod Γ kn op ui args T :
   pt_arr_op kn = Some op -> #|args| < S (arr_nargs op) ->
   Σ ;;; Γ |-x mkApps (tConst kn ui) args : T ->
   exists na A B, ∥ Σ ;;; Γ |- T ⇝x* tProd na A B ∥.
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+  move=> Hop Hlt Ht.
+  have [kint [cb [_ [Hd [_ [_ [Ety]]]]]]] := ptw_arr_op _ HPT _ _ Hop.
+  have [A [HC hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Ht.
+  have [decl [wfΓ Hd' Hu Hcum]] := rmb_inversion_Const MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HC.
+  have {}hsp := rmb_typing_spine_strengthen MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT hsp
+    (rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HPT (@typeg_Const _ cumulx Σ _ _ _ _ wfΓ Hd' Hu)) Hcum.
+  have Ed := declared_constant_uniq _ _ _ Hd Hd'; subst decl.
+  have Hn := nprods_subst_instance _ ui _
+    (nprods_upto_names _ _ _ Ety (nprods_arr_op_type kint pt_array op)).
+  have [Δ [C [EΔ HΔ]]] := nprods_split _ _ Hn.
+  rw EΔ in hsp.
+  have [na [A' [B' Hr]]] := typing_spine_partial_prod Σ wfΣ (prim_env HPT) _ _ _ _ _ hsp ltac:(lia).
+  by exists na, A', B'; constructor.
+Qed.
+
+(** A partial application of a primitive operation has a type that
+    reduces to a product: its type is [prim_op_type] ([ptw_op]),
+    [int -> .. -> int -> R] with [prim_arity op] arguments. *)
 
 Lemma prim_partial_type_prod Γ kn op args T :
   pt_op kn = Some op -> #|args| < prim_arity op ->
@@ -402,6 +457,37 @@ Proof.
   move=> /(rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HPT) [kint [cdecl [_ Hpc Hd [_ Hb _] _ Hc]]].
   exists kint; split => //.
   exact: axiom_cumul_red Hd Hb Hc.
+Qed.
+
+(** The type of an array literal reduces to an applied [array] at an
+    equal universe, and a type parameter related to the literal's one by
+    reduction and [compare_term]. *)
+Lemma arr_type_red Γ u ty d l T :
+  Σ ;;; Γ |-x arr_lit u ty d l : T ->
+  ∑ karr u' ty'' ty', [× primitive_constant Σ primArray = Some karr,
+    Σ ;;; Γ |- T ⇝x* tApp (tConst karr [u']) ty', compare_universe Σ Conv u u',
+    Σ ;;; Γ |- ty ⇝x* ty'' &
+    compare_term Σ Σ Conv ty'' ty'] ×
+  [× Σ ;;; Γ |-x ty : tSort (sType u), Σ ;;; Γ |-x d : ty & All (fun x => Σ ;;; Γ |-x x : ty) l].
+Proof.
+  move=> /(rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HPT) [karr [cdecl [wfΓ Hpc Hd Hinv Hhyps Hc]]].
+  inversion Hhyps as [| | |a wfl hty hdef hvalue]; subst.
+  move: Hpc Hinv Hc hty hdef hvalue => /= Hpc Hinv Hc hty hdef hvalue; clear Hhyps wfl.
+  have [v [v' [r r' Hcmp]]] := rmb_ws_red MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Hc.
+  have r1 : Σ ;;; Γ |- mkApps (tConst karr [u]) [ty] ⇝x* v by exact: r.
+  have Hnb : RewCommute.no_body Σ karr.
+  { by move=> cb hcb; rw -(declared_constant_uniq _ _ _ Hd hcb); case: Hinv. }
+  have [args' [Ev Ha]] := RewMetaRed.invert_redx_axiom prim_rules_ok Σ Γ karr [u] [ty] v HPT Hnb
+    (fun ui' args' u' h => prim_type_no_rule Σ HPT karr cdecl primArray ui' args' u' Hd Hinv h) r1.
+  inversion Ha as [|? ty'' ? ? Hr Hnil]; subst; inversion Hnil; subst.
+  have [u0 [l0 [[h1 h2] Ev']]] := eq_term_upto_univ_mkApps_l_inv _ _ _ _ _ _ _ Hcmp.
+  have [ui' [Eu0 Hui]] := eq_napp_const_l _ _ _ _ _ _ _ _ h1.
+  subst u0 v'.
+  inversion h2 as [|? ty' ? ? Hty' Hnil']; subst; inversion Hnil'; subst.
+  have Hl := Forall2_length Hui.
+  case: ui' r' Hcmp h1 Hui Hl => [|u' [|? ?]] //= r' Hcmp h1 Hui Hl.
+  have Hu' : compare_universe Σ Conv u u' by inversion Hui.
+  by exists karr, u', ty'', ty'; split; split.
 Qed.
 
 (** The type of an application of a constructor reduces to a product
@@ -656,7 +742,18 @@ Record eta_meta : Prop := {
     ctx_eta Γ Γ2 -> Σ ;;; Γ |-x T1 : tSort s1 -> Σ ;;; Γ2 |-x T2 : tSort s2 ->
     Σ ;;; Γ |- T1 =ηp T2 -> Σ ;;; Γ |- T1 ⇝p* h1 -> Σ ;;; Γ2 |- T2 ⇝p* h2 ->
     primitive_constant Σ primInt = Some kint ->
-    (h1 = tConst kint [] /\ pi_head h2) \/ (pi_head h1 /\ h2 = tConst kint []) -> False }.
+    (h1 = tConst kint [] /\ pi_head h2) \/ (pi_head h1 /\ h2 = tConst kint []) -> False;
+  (** two eta-convertible types that reduce to [array] applied to a type
+      have equal universes in the constraints and eta-convertible type
+      parameters (injectivity of type heads up to eta, [array] being a
+      primitive type, compared as a non-cumulative constant): the types of
+      two array literals *)
+  em_arr_head Γ Γ2 T1 T2 s1 s2 karr u1 u2 A1 A2 :
+    ctx_eta Γ Γ2 -> Σ ;;; Γ |-x T1 : tSort s1 -> Σ ;;; Γ2 |-x T2 : tSort s2 ->
+    Σ ;;; Γ |- T1 =ηp T2 -> Σ ;;; Γ |- T1 ⇝p* tApp (tConst karr [u1]) A1 ->
+    Σ ;;; Γ2 |- T2 ⇝p* tApp (tConst karr [u2]) A2 ->
+    primitive_constant Σ primArray = Some karr ->
+    compare_universe Σ Conv u1 u2 /\ conv_sq Σ Γ A1 A2 }.
 
 Section Discharge.
 Context (wfΣ : wf Σ) (Heta : eta_meta).
@@ -1032,15 +1129,58 @@ Proof.
     by split; [constructor; exact: eta_prod_typing | left].
 Qed.
 
-(** [inv_array]: two compared literals have the same type [array A];
-    [array] is not cumulative, so the universes are equal in the
-    constraints and the type parameters convertible. *)
-(* lot C *)
+(** [inv_array]: the types of the two literals reduce to [array] at their
+    universes and type parameters ([arr_type_red]); they are
+    eta-convertible, so these are equal in the constraints and
+    eta-convertible ([em_arr_head]); the defaults and the elements have
+    the types [ty1] and [ty2]. *)
 Lemma R_vm_array Γ u1 ty1 d1 l1 u2 ty2 d2 l2 :
   R_vm Γ (arr_lit u1 ty1 d1 l1) (arr_lit u2 ty2 d2 l2) ->
   compare_universe Σ Conv u1 u2 /\ conv_sq Σ Γ ty1 ty2 /\ R_vm Γ d1 d2 /\
   (#|l1| = #|l2| -> Forall2 (R_vm Γ) l1 l2).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+  move=> HR; have [HΓ _] := R_vm_scope wfΣ HPT _ _ _ HR.
+  move: HR => [Γ2 [T1 [T2 [Hc [[H1] [[H2] HT]]]]]].
+  have [k1 [u1' [ty1'' [ty1' [[Hk1 Hr1 Hu1 Hs1 Ht1] [Hty1 Hd1 Hl1]]]]]] := arr_type_red wfΣ HPT _ _ _ _ _ _ H1.
+  have [k2 [u2' [ty2'' [ty2' [[Hk2 Hr2 Hu2 Hs2 Ht2] [Hty2 Hd2 Hl2]]]]]] := arr_type_red wfΣ HPT _ _ _ _ _ _ H2.
+  rw Hk1 in Hk2; case: Hk2 => ?; subst k2.
+  case: HT => [[HT]|[s1 [s2 [E1 _]]]]; last first.
+  { by subst T1; move: (rmb_invert_redx_sort MB Σ (wfΣ := wfΣ) _ _ _ HPT Hr1). }
+  have [_ [s1 [Hs1' _]]] := rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HPT H1.
+  have [_ [s2 [Hs2' _]]] := rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HPT H2.
+  have [Hu12 [HA]] := em_arr_head Heta _ _ _ _ _ _ _ _ _ _ _ Hc Hs1' Hs2' HT
+    (redx_redp _ _ _ _ Hr1) (redx_redp _ _ _ _ Hr2) Hk1.
+  have Hu : compare_universe Σ Conv u1 u2.
+  { by etransitivity; [exact: Hu1|]; etransitivity; [exact: Hu12|]; symmetry; exact: Hu2. }
+  (* the type parameters: [ty1 ⇝ ty1'' ≡ ty1' =ηp ty2' ≡ ty2'' ⇜ ty2] *)
+  have Hlen := ctx_eta_length _ _ Hc.
+  have opΓ2 t : is_open_term Γ2 t -> is_open_term Γ t by rw Hlen.
+  have HΓ2 := typing_x_closed_context (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ H2.
+  have oty1 := typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hty1.
+  have oty2 := typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hty2.
+  have oT1 := typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hs1'.
+  have oT2 := typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hs2'.
+  have /andP [_ oA1] := @redp_open _ cf Σ wfΣ Γ _ _ HΓ oT1 (redx_redp _ _ _ _ Hr1).
+  have /andP [_ oA2] := @redp_open _ cf Σ wfΣ Γ2 _ _ HΓ2 oT2 (redx_redp _ _ _ _ Hr2).
+  have [Hlb] := ctx_eta_lb _ _ Hc.
+  have Hs2r := redp_pres_let_bodies Σ _ _ _ _ Hlb (redx_redp _ _ _ _ Hs2).
+  have eqc t u : eq_term Σ Σ t u -> Σ ;;; Γ |- t =ηp u.
+  { by move=> h; apply: convηp_eta; apply: convη_spec; exact: eq_term_upto_univ_cumulSpec. }
+  have Hcty : Σ ;;; Γ |- ty1 =ηp ty2.
+  { apply: (@pbηp_redp_both _ _ Σ wfΣ Conv Γ ty1 ty2 ty1'' ty2'' HΓ oty1 (opΓ2 _ oty2)
+      (redx_redp _ _ _ _ Hs1) Hs2r).
+    apply: (convηp_trans _ _ _ ty1' _ HΓ oA1); first exact: eqc.
+    apply: (convηp_trans _ _ _ ty2' _ HΓ (opΓ2 _ oA2) HA).
+    by apply: convηp_sym; exact: eqc. }
+  clear oA1 oA2 eqc.
+  (* the default and the elements have the types [ty1] and [ty2] *)
+  split => //; split; first by constructor.
+  split; first by exists Γ2, ty1, ty2; split => //; split; [constructor|split; [constructor|left; constructor]].
+  move: Hl1 Hl2; clear -Hc Hcty; elim: l1 l2 => [|x1 l1 IH] [|x2 l2] //= Hl1 Hl2 [Hlen].
+  inversion Hl1 as [|? ? Hx1 Hl1']; inversion Hl2 as [|? ? Hx2 Hl2']; subst.
+  constructor; last exact: IH.
+  by exists Γ2, ty1, ty2; split => //; split; [constructor|split; [constructor|left; constructor]].
+Qed.
 
 (** [R_vm] satisfies [vm_inv]. *)
 Theorem R_vm_vm_inv : vm_inv Σ R_vm.

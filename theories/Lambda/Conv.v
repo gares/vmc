@@ -3547,11 +3547,80 @@ Qed.
 
 (** ** Soundness of the conversion test *)
 
-(* lot C *)
+Lemma ok_arr k es d : ok k (Varr es d) = forallb (ok k) es && ok k d.
+Proof.
+  rw /ok /= ok_split.
+  by case: (forallb codeok es); case: (codeok d); case: (forallb (levels_lt k) es); case: (levels_lt k d).
+Qed.
+
+Lemma open_arr_lit P u ty d l :
+  on_free_vars P (arr_lit u ty d l) = on_free_vars P ty && on_free_vars P d && forallb (on_free_vars P) l.
+Proof.
+  rw /arr_lit /= /Classes.apply_noConfusion /=.
+  by case: (forallb _ l); case: (on_free_vars P d); case: (on_free_vars P ty).
+Qed.
+
+(** Congruence of [=ηp] on array literals. *)
+Lemma convSpecηp_arr Γ u1 ty1 d1 l1 u2 ty2 d2 l2 :
+  is_closed_context Γ -> is_open_term Γ (arr_lit u1 ty1 d1 l1) -> is_open_term Γ (arr_lit u2 ty2 d2 l2) ->
+  compare_universe Σ Conv u1 u2 -> Σ ;;; Γ |- ty1 =ηp ty2 -> Σ ;;; Γ |- d1 =ηp d2 ->
+  All2 (convSpecηp Σ Γ) l1 l2 ->
+  Σ ;;; Γ |- arr_lit u1 ty1 d1 l1 =ηp arr_lit u2 ty2 d2 l2.
+Proof.
+  move=> hΓ o1 o2 hu hty hd hl.
+  have op u ty d l : is_open_term Γ (arr_lit u ty d l) =
+      is_open_term Γ ty && is_open_term Γ d && forallb (is_open_term Γ) l by exact: open_arr_lit.
+  move: o1 o2; rw !op => /andP[/andP[ot1 od1] ol1] /andP[/andP[ot2 od2] ol2].
+  apply: (convηp_trans _ _ _ (arr_lit u2 ty1 d1 l1) _ hΓ); first by rw op ot1 od1 ol1.
+  { apply: convηp_eta; apply: convη_spec; apply: cumul_Prim; constructor => //=; try exact: cumul_Refl.
+    apply: All2_refl => ?; exact: cumul_Refl. }
+  apply: (convηp_trans _ _ _ (arr_lit u2 ty2 d1 l1) _ hΓ); first by rw op ot2 od1 ol1.
+  { exact: (convSpecηp_fill Σ Γ (PrimArray_ty u2 l1 d1) _ _ hty). }
+  apply: (convηp_trans _ _ _ (arr_lit u2 ty2 d2 l1) _ hΓ); first by rw op ot2 od2 ol1.
+  { exact: (convSpecηp_fill Σ Γ (PrimArray_def u2 l1 ty2) _ _ hd). }
+  apply: (convSpecηp_list Σ Γ (fun m => arr_lit u2 ty2 d2 m) _ (is_open_term Γ) _ _ hΓ _ ol1 ol2 hl).
+  - by move=> m _ hm; rw op ot2 od2 hm.
+  - move=> l1' l1'' x x' l3 _ hx _.
+    exact: (convSpecηp_fill Σ Γ (PrimArray_val u2 l1'' l3 d2 ty2) _ _ hx).
+Qed.
+
 Lemma array_sound pb k es1 d1 es2 d2 :
   Forall2 (P_val Conv k) es1 es2 -> P_val Conv k d1 d2 ->
   P_val pb k (Varr es1 d1) (Varr es2 d2).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+  move=> HP [_ Hsd]; split; first exact: can_peel_nonclos.
+  move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
+  case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
+  rw Nat.add_0_r in HΞ *; rw !ok_arr => /andP [Hoe1 Hod1] /andP [Hoe2 Hod2] _ _ Hd1 Hd2 HR12.
+  have inv es d t : den k (Varr es d) t ->
+      exists u ty td ts, t = arr_lit u ty td ts /\ Forall2 (den k) es ts /\ den k d td.
+  { rw /den /reindex /= => H; inversion H; subst.
+    do 4 eexists; split; first reflexivity.
+    by split; [exact/Forall2_den_reindex|]. }
+  have [u1 [ty1 [td1 [ts1 [Et1 [Hts1 Htd1]]]]]] := inv _ _ _ Hd1.
+  have [u2 [ty2 [td2 [ts2 [Et2 [Hts2 Htd2]]]]]] := inv _ _ _ Hd2.
+  subst t1 t2.
+  have [Hu [[Hty] [HRd HRl]]] := inv_array _ _ HR _ _ _ _ _ _ _ _ _ HR12.
+  have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+  have sound0 v1 v2 s1 s2 : sound_val Conv k v1 v2 -> ok k v1 -> ok k v2 ->
+      den k v1 s1 -> den k v2 s2 -> R Ξ s1 s2 -> conv_sq Ξ s1 s2.
+  { move=> Hs Ho1 Ho2 Hv1 Hv2 HRs.
+    apply: (Hs 0 Ξ v1 v2 s1 s2); rw ?Nat.add_0_r //; by left. }
+  have [Hcd] := sound0 _ _ _ _ Hsd Hod1 Hod2 Htd1 Htd2 HRd.
+  have Hl : #|ts1| = #|ts2|
+    by rw -(Forall2_length Hts1) -(Forall2_length Hts2); exact: Forall2_length HP.
+  have [Hcl] : ∥ All2 (convSpecηp Σ Ξ) ts1 ts2 ∥.
+  { move: (HRl Hl) Hts1 Hts2 Hoe1 Hoe2; clear -sound0 HP.
+    elim: HP ts1 ts2 => [|e1 e2 es1' es2' [_ He] _ IH] ts1 ts2 HRl Hts1 Hts2 /=.
+    - by inversion Hts1; inversion Hts2; subst; do 2 constructor.
+    - move=> /andP [Ho1 Hos1] /andP [Ho2 Hos2].
+      inversion Hts1 as [|? t1' ? ts1' Ht1 Hts1']; inversion Hts2 as [|? t2' ? ts2' Ht2 Hts2']; subst.
+      inversion HRl as [|? ? ? ? HRe HRl']; subst.
+      have [Hce] := sound0 _ _ _ _ He Ho1 Ho2 Ht1 Ht2 HRe.
+      have [Hcs] := IH _ _ HRl' Hts1' Hts2' Hos1 Hos2.
+      by do 2 constructor. }
+  by constructor; apply: convSpecηp_pbηp; exact: convSpecηp_arr.
+Qed.
 
 Theorem conv_sound_all :
   (forall pb k v1 v2, conv_val Σ pb k v1 v2 -> P_val pb k v1 v2) /\
