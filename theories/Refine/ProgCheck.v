@@ -188,6 +188,38 @@ Definition code_check (c : code) (gd : list value) : bool :=
 Theorem code_check_ok c gd : code_check c gd = true -> prog_small c /\ stack_ok c gd = true.
 Proof. by rw /code_check stack_ok_fast_ok => /andb_prop [/prog_smallb_ok H1 H2]. Qed.
 
+(** ** The literal handles *)
+
+(** The positions [clit c] of the literal handles of [c]: at each [p], a
+    MAKEBLOCK1 0 (the handle), after a MAKEBLOCK2 0 at [p - 2] (the kind
+    block), after a MAKEBLOCK1/2/3 0 or a MAKEBLOCK n 0 (the elements). That
+    no instruction jumps to [p] or [p - 2] is not checked here. *)
+Definition is_word (c : code) (q w : Z) : bool :=
+  if fetch c q is Some w' then w' =? w else false.
+
+Definition lit_at_ok (c : code) (p : Z) : bool :=
+  let op o := Z.of_nat (opcode_number o) in
+  is_word c p (op MAKEBLOCK1) && is_word c (p + 1) 0 &&
+  is_word c (p - 2) (op MAKEBLOCK2) && is_word c (p - 1) 0 &&
+  ((existsb (is_word c (p - 4)) [op MAKEBLOCK1; op MAKEBLOCK2; op MAKEBLOCK3] && is_word c (p - 3) 0) ||
+   (is_word c (p - 5) (op MAKEBLOCK) && (if fetch c (p - 4) is Some n then 1 <=? n else false) &&
+    is_word c (p - 3) 0)).
+
+Definition lit_check (c : code) : bool := forallb (lit_at_ok c) (clit c).
+
+Lemma is_word_ok c q w : is_word c q w = true -> fetch c q = Some w.
+Proof. by rw /is_word; case: fetch => // w' /Z.eqb_eq ->. Qed.
+
+Lemma lit_check_ok c p : lit_check c = true -> is_lit c p = true ->
+  fetch c p = Some (Z.of_nat (opcode_number MAKEBLOCK1)) /\ fetch c (p + 1) = Some 0 /\
+  fetch c (p - 2) = Some (Z.of_nat (opcode_number MAKEBLOCK2)) /\ fetch c (p - 1) = Some 0.
+Proof.
+rw /lit_check /is_lit => /forallb_forall H /existsb_exists [q [Hq /Z.eqb_eq ->]].
+move: (H _ Hq); rw /lit_at_ok /=.
+by move=> /andb_prop [/andb_prop [/andb_prop [/andb_prop [/is_word_ok -> /is_word_ok ->]
+  /is_word_ok ->] /is_word_ok ->] _].
+Qed.
+
 (** ** The re-entries *)
 
 Definition decode_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) -> (Z -> bool) ->
