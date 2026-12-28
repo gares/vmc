@@ -1484,6 +1484,33 @@ case: (eqb_spec (Denote.arr_int_pos op) (Some j)) => Ei.
     SimTyped.camlprim_arr_type Σ wfΣ HPT Γ _ _ _ _ _ Hop Hmk' Hwt Ha'.
   exact: Hslp n _ _ _ _ _ _ Hn Hda Hinva (Hty _ HaA) HIA.
 Qed.
+(** A tested argument is not the bare function of a block of fixpoints,
+    whose type is a product. *)
+Lemma not_wrong_camlprim_fix ρ kn u op p args vs :
+  eval_args_ok ρ args vs ->
+  Exists (fun v => exists ρ' defs i, v = L.Vfix ρ' defs (S i) []) (firstn (L.arr_ntested op) vs) ->
+  forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR CB.
+move=> Hvs Hex ι t σ Ht Hρ Hc0 Hwt0 /= /andP [_ /andP [_ Hca]] Hc Hf.
+have [p' [args' [tp [targs [ui [[<- <-] _ Eargs [Hop Hlen] [_ Hcargs] [_ Hwargs] [_ [_ Hwt]]]]]]]] :=
+  camlprim_inst_inv _ _ _ _ _ _ _ Ht Hc0 Hwt0.
+have [[ts' [D [Hargs [Hvs' HD]]]] _] :=
+  ok_margs_facts_gen _ _ _ _ _ _ [] Hvs (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs Hc Hca Hf.
+have Hds : Forall2 denote (map Rv vs) ts'.
+  by apply: dargs_nodead Hvs' _ => i _; case ED: (D i) => //; move: (HD i ED); rw mask_keep_nil.
+move: Hex => /Exists_exists [v [Hin [ρ' [defs [i Ev]]]]]; subst v.
+have [j Hj] := In_nth_error _ _ Hin.
+have Hjt : j < L.arr_ntested op.
+  have := nth_error_Some (firstn (L.arr_ntested op) vs) j; rw Hj length_firstn => -[H _].
+  have := H ltac:(discriminate); lia.
+have {}Hj := nth_error_firstn _ _ _ _ _ Hj.
+have Hjm : nth_error (map Rv vs) j = Some (Rv (L.Vfix ρ' defs (S i) [])) by rw nth_error_map Hj.
+have [H _] := SimTyped.camlprim_tested_pos Σ wfΣ HPT Γ kn op ui _ _ _ _ _ _ Hop Hwt Hargs Hds Hjt Hjm.
+exact: H _ _ (S i) erefl.
+Qed.
+
 
 Lemma not_wrong_gen_all (sl : nat -> Prop)
   (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False)
@@ -1761,6 +1788,7 @@ apply: wrong_all_mut.
 - exact: not_wrong_camlprim_param.
 - exact: not_wrong_camlprim_const.
 - exact: not_wrong_camlprim_slot Hslp.
+- exact: not_wrong_camlprim_fix.
 - (* the head of a list of arguments *)
   move=> ρ l ls Hw IH ι ts σ m [Hlen Hm] Hρ Hcl Hwts /= /andP [Hl _] Hc Hf.
   case: ts Hlen Hm Hcl Hwts => [//|t0 ts0] [Hlen] Hm Hcl Hwts.

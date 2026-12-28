@@ -278,6 +278,12 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
 | w_camlprim_slot ρ kn u op p args vs :
     eval_args_ok G ρ args vs -> Exists (slot sl) (firstn (L.arr_ntested op) vs) ->
     wrong G sl ρ (Lcamlprim kn u op (p :: args))
+(** A tested argument is the bare function of a block of fixpoints: an
+    infix pointer, on which [Is_accu] is false. *)
+| w_camlprim_fix ρ kn u op p args vs :
+    eval_args_ok G ρ args vs ->
+    Exists (fun v => exists ρ' defs i, v = L.Vfix ρ' defs (S i) []) (firstn (L.arr_ntested op) vs) ->
+    wrong G sl ρ (Lcamlprim kn u op (p :: args))
 
 with wrong_args (G : ctable) (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
 | wa_head ρ l ls : wrong G sl ρ l -> wrong_args G sl ρ (l :: ls)
@@ -372,7 +378,7 @@ Arguments wfo_nodef {G sl}. Arguments wfo_arity {G sl}. Arguments wfo_body {G sl
 Arguments wfo_next {G sl}.
 Arguments w_parray_args {G sl}. Arguments w_parray_def {G sl}. Arguments w_camlprim_nil {G sl}.
 Arguments w_camlprim_args {G sl}. Arguments w_camlprim_stuck {G sl}.
-Arguments w_camlprim_param {G sl}. Arguments w_camlprim_const {G sl}.
+Arguments w_camlprim_param {G sl}. Arguments w_camlprim_const {G sl}. Arguments w_camlprim_fix {G sl}.
 Arguments wap_cofix_nodef {G sl}. Arguments wap_cofix_arity {G sl}.
 
 Lemma not_wrong_fun {G sl} f vs : ~ wrong_apply G sl f vs -> is_fun f.
@@ -455,6 +461,10 @@ Qed.
 
 Lemma slot_closure sl vs : Exists (slot sl) vs -> existsb L.is_closure_val vs.
 Proof. by elim=> [v l [n [-> _]]|v l _ IH] //=; rw IH orbT. Qed.
+
+Lemma fix_closure vs :
+  Exists (fun v => exists ρ' defs i, v = L.Vfix ρ' defs (S i) []) vs -> existsb L.is_closure_val vs.
+Proof. by elim=> [v l [ρ' [defs [i ->]]]|v l _ IH] //=; rw IH orbT. Qed.
 
 Lemma eval_sl_not_wrong_all G sl :
   (forall ρ t v, eval_sl G sl ρ t v -> ~ wrong G sl ρ t) /\
@@ -560,7 +570,8 @@ apply: eval_sl_all_mut.
 - move=> ρ kn u op p args vs r Ha IHa Hn He H; inversion H; subst; first exact: IHa.
   all: have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst.
   all: first [congruence | by match goal with Hx : is_true (existsb _ _) |- _ => rw Hx in Hn end
-    | by match goal with Hs : Exists _ _ |- _ => move: Hn; rw (slot_closure _ _ Hs) end].
+    | by match goal with Hs : Exists _ _ |- _ => move: Hn; rw (slot_closure _ _ Hs) end
+    | by match goal with Hs : Exists _ _ |- _ => move: Hn; rw (fix_closure _ Hs) end].
 - move=> ρ kn u u' op p args vp vs Hp IHp Ha IHa Hx Hnf Hu Hk Hi H; inversion H; subst; first exact: IHa.
   all: have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst.
   + by match goal with Hn : is_true (~~ _) |- _ => rw Hx in Hn end.
@@ -568,6 +579,9 @@ apply: eval_sl_all_mut.
   + by match goal with Ho : _ \/ _ |- _ => case: Ho; congruence end.
   + by match goal with Hs : Exists _ _ |- _ =>
       case/Exists_exists: Hs => v [Hin Hs]; case: (proj1 (Forall_forall _ _) Hnf v Hin) => _ /(_ Hs) end.
+  + by match goal with Hs : Exists _ _ |- _ =>
+      case/Exists_exists: Hs => v [Hin [ρ' [defs [i Ev]]]];
+      case: (proj1 (Forall_forall _ _) Hnf v Hin) => /(_ ρ' defs i Ev) end.
 - by move=> ρ H; inversion H.
 - by move=> ρ l ls v vs _ IHl _ IHls H; inversion H; subst.
 - move=> ρ n b vs v Hne Hn _ IHb H; inversion H; subst; first [done|lia|len_contra].
