@@ -567,6 +567,35 @@ exact: ok_camlprim_accu (IHp _ _ _ Ep Hρ Hcp Hwp)
   (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hnc Hne Hk Hu.
 Qed.
 
+(** No tested argument of a well-typed operation on arrays is the function
+    [i > 0] of a block of fixpoints, not applied: an [Infix_tag] pointer in
+    the VM, on which [Is_accu] is false. *)
+Lemma camlprim_tested_not_infix ρ kn u op p args vs ι t σ :
+  eval_args ρ args vs -> otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ ρ σ ι ->
+  (ι = None \/ closedn #|σ| t) -> wt (subst σ 0 (inst_term ι t)) ->
+  Forall (fun v => forall ρ' defs i, v <> Vfix ρ' defs (S i) []) (firstn (arr_ntested op) vs).
+Proof using wfΣ Hcc Hmk HPT MB SR CB.
+move=> Hargs0 /otr_Lcamlprim_inv [targs [Hs [Hop [Hlen Eargs]]]] Hρ Hc0 Hwt0.
+have [_ [S2 _]] := eval_sound_gen Σ wfΣ Γ Hcc Hmk HPT.
+case: targs Eargs Hs Hlen => [|tp targs] Eargs Hs Hlen; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
+have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+have [ui Eui] : exists ui, inst_term ι (tConst kn (Instance.of_level_instance u)) = tConst kn ui.
+  by clear; case: ι => [w|]; eexists.
+move: Hwt; rw inst_term_mkApps Eui subst_mkApps => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
+  by case: Hc => [->|]; [left|rw PCUICClosed.closedn_mkApps => /andP [_ /= /andP [_ ?]]; right].
+have [ts' [D [Hargs [Hvs' HD]]]] := S2 _ _ _ Hargs0 _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs'.
+have Hvs : Forall2 denote vs ts'.
+  by apply: dargs_nodead Hvs' _ => i _; case ED: (D i) => //; move: (HD i ED); rw mask_keep_nil.
+rw map_subst_inst in Hargs.
+have [H _] := camlprim_tested Σ wfΣ HPT Γ kn op ui (subst0 σ (inst_term ι tp))
+  (map (subst0 σ) (map (inst_term ι) targs)) _ _ Hop ltac:(by rw !length_map; case: Hlen) Hwt Hargs Hvs.
+exact: (Forall_impl H (fun v Hv ρ' defs i => Hv ρ' defs (S i))).
+Qed.
+
 (** [eval_ok], by mutual induction on the evaluation, for code run in any
     universe instance ([inst_env]); the motives are the hypotheses of
     [Denote.eval_sound_gen], whose conclusions keep the subterms well
