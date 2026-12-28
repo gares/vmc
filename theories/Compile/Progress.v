@@ -318,7 +318,18 @@ Qed.
 Lemma fixok_arr_eval op vs r :
   forallb fixok vs -> ArrOps.arr_eval val_int val_arr op vs = Some r -> fixok (value_of_arr_res r).
 Proof using Type.
-Admitted. (* INTERFACE: to prove *)
+move=> H; case: op; case: vs H => [|v1 [|v2 [|v3 [|? ?]]]] //=.
+- case: v1 => // i; rw /= andbT => Hv [<-] /=; rw Hv andbT /ArrOps.arr_make.
+  by elim: (ArrOps.trunc_size i) => //= n ->; rw Hv.
+- case: v1 => // es d; case: v2 => // i; rw /= !andbT => /andP [Hes Hd] [<-] /=; rw /ArrOps.arr_get.
+  by elim: es (ArrOps.int_nat i) Hes => [|e es IH] [|n] //= /andP [He Hes]; [|exact: IH].
+- by case: v1 => // es d; rw /= !andbT => /andP [_ Hd] [<-].
+- case: v1 => // es d; case: v2 => // i; rw /= !andbT => /andP [/andP [Hes Hd] Hv] [<-] /=.
+  rw Hd andbT /ArrOps.arr_set.
+  by elim: es (ArrOps.int_nat i) Hes => [|e es IH] [|n] //= /andP [He Hes]; rw ?Hv ?He ?Hes //= IH.
+- by case: v1 => // es d; rw /= !andbT => H [<-].
+- by case: v1 => // es d _ [<-].
+Qed.
 
 (** Evaluation keeps [fixok], given that the compiled bodies of the
     constants name only constants that evaluate. *)
@@ -789,14 +800,39 @@ Qed.
 Lemma array_app_typed_false es d t ts T :
   denote (Varr es d) t -> Σ ;;; Γ |-x mkApps t ts : T -> 0 < #|ts| -> False.
 Proof using wfΣ HPT MB.
-Admitted. (* INTERFACE: to prove *)
+move=> /denote_Varr_inv [u [ty [td [tl [-> _]]]]]; case: ts => [|a ts] Ht /= Hlt; first lia.
+have [A [HP hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Ht.
+have [na [B [C Hc]]] := spine_cons_inv Σ _ _ _ _ _ hsp.
+have [karr [cdecl [_ Hpc Hd Hinv _ Hcum]]] := rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HPT HP.
+have Hc2 := rmb_ws_trans_typed MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT HP Hcum Hc.
+have [na' [A' [B' [Hr _ _ _]]]] := rmb_Prod_r_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT Hc2.
+have Hnb : RewCommute.no_body Σ karr.
+  by move=> cb hcb; rw -(declared_constant_uniq _ _ _ _ _ Hd hcb); case: Hinv.
+have r1 : Σ ;;; Γ |- mkApps (tConst karr [u]) [ty] ⇝x* tProd na' A' B' by exact: Hr.
+have [args' [Ev _]] := RewMetaRed.invert_redx_axiom prim_rules_ok Σ Γ karr [u] [ty] _ HPT Hnb
+    (fun ui' args' u' h => prim_type_no_rule Σ HPT karr cdecl primArray ui' args' u' Hd Hinv h) r1.
+by case: args' Ev => [|x l] //= /(f_equal isApp); rw isApp_mkApps.
+Qed.
 
 (** An array has no inductive type. *)
 (* lot E *)
 Lemma not_ind_array es d a ind u iargs :
   denote (Varr es d) a -> Σ ;;; Γ |-x a : mkApps (tInd ind u) iargs -> False.
 Proof using wfΣ HPT MB.
-Admitted. (* INTERFACE: to prove *)
+move=> /denote_Varr_inv [u0 [ty [td [tl [-> _]]]]] HP.
+have [karr [cdecl [_ Hpc Hd Hinv _ Hcum]]] := rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HPT HP.
+have Hnb : RewCommute.no_body Σ karr.
+  by move=> cb hcb; rw -(declared_constant_uniq _ _ _ _ _ Hd hcb); case: Hinv.
+have [v [v' [r r' Hcmp]]] := rmb_ws_red MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Hcum.
+have r1 : Σ ;;; Γ |- mkApps (tConst karr [u0]) [ty] ⇝x* v by exact: r.
+have [args' [Ev _]] := RewMetaRed.invert_redx_axiom prim_rules_ok Σ Γ karr [u0] [ty] _ HPT Hnb
+    (fun ui' args' u' h => prim_type_no_rule Σ HPT karr cdecl primArray ui' args' u' Hd Hinv h) r1.
+have [args'' [Ev' _]] := rmb_invert_redx_mkApps_tInd MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT r'.
+subst v v'.
+have [u1 [l1 [[h1 _] Ev'']]] := PCUICEquality.eq_term_upto_univ_mkApps_l_inv _ _ _ _ _ _ _ Hcmp.
+inversion h1; subst.
+by have := f_equal decompose_app Ev''; rw !decompose_app_mkApps.
+Qed.
 
 Lemma not_ind_value_gen v a ind u iargs :
   denote v a -> fixok v -> no_unfold v -> is_cofix v = false ->
@@ -1242,6 +1278,50 @@ Qed.
     motive of [Denote.eval_sound_all]). The second motive of
     [wrong_apply] is the closure of a polymorphic body applied to its
     instance (as the second part on [apply] of [eval_sound_gen]). *)
+(** The pieces of a well-typed array literal and of a well-typed
+    operation on arrays, in an instance. *)
+Lemma parray_inst_inv ι t σ args def :
+  otr t (Lparray args def) -> (ι = None \/ closedn #|σ| t) -> wt (subst σ 0 (inst_term ι t)) ->
+  exists d l, [/\ Forall2 otr l args, otr d def,
+    (ι = None \/ closedn #|σ| d) /\ (ι = None \/ forallb (closedn #|σ|) l),
+    wt (subst σ 0 (inst_term ι d)) & Forall wt (map (subst σ 0 ∘ inst_term ι) l)].
+Proof.
+move=> /otr_Lparray_inv [u [ty [d [l [Hs [_ [Hl Hd]]]]]]] Hc0 Hwt0.
+have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+have [u' Eu] := inst_term_arr_lit ι u ty d l.
+move: Hwt; rw Eu subst_arr_lit => /(wt_arr_lit Σ wfΣ Γ HPT) [Hwd Hwl].
+rw -map_subst_inst in Hwl.
+exists d, l; split => //.
+by case: Hc => [->|]; [split; left|rw closedn_arr_lit => /andP [/andP [? ?] _]; split; right].
+Qed.
+
+Lemma camlprim_inst_inv ι t σ kn u op las :
+  otr t (Lcamlprim kn u op las) -> (ι = None \/ closedn #|σ| t) -> wt (subst σ 0 (inst_term ι t)) ->
+  exists p args tp targs ui, [/\ las = p :: args, otr tp p, Forall2 otr targs args,
+    pt_arr_op kn = Some op /\ #|targs| = ArrOps.arr_nargs op,
+    (ι = None \/ closedn #|σ| tp) /\ (ι = None \/ forallb (closedn #|σ|) targs),
+    wt (subst σ 0 (inst_term ι tp)) /\ Forall wt (map (subst σ 0 ∘ inst_term ι) targs) &
+    inst_term ι (tConst kn (Instance.of_level_instance u)) = tConst kn ui /\ #|ui| = #|u| /\
+    wt (mkApps (tConst kn ui) (subst σ 0 (inst_term ι tp) :: map (subst σ 0 ∘ inst_term ι) targs))].
+Proof.
+move=> /otr_Lcamlprim_inv [targs0 [Hs [Hop [Hlen Eargs]]]] Hc0 Hwt0.
+case: targs0 Eargs Hs Hlen => [|tp targs] Eargs Hs Hlen; inversion Eargs as [|? p ? args Ep Eargs']; subst.
+  by [].
+have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+have [ui [Eui Hl]] : exists ui, inst_term ι (tConst kn (Instance.of_level_instance u)) = tConst kn ui /\
+    #|ui| = #|u|.
+  by case: ι {Hc0 Hwt0 Hwt Hc} => [w|] /=; eexists; split; try reflexivity;
+    rw /Instance.of_level_instance ?length_map.
+move: Hwt; rw inst_term_mkApps Eui subst_mkApps => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+exists p, args, tp, targs, ui; split => //.
+- by case: Hlen.
+- by case: Hc => [->|]; [split; left|rw PCUICClosed.closedn_mkApps => /andP [_ /= /andP [? ?]]; split; right].
+- by move: Hwt; rw /= -map_subst_inst.
+Qed.
+
 (** The array cases of [not_wrong_gen_all]. *)
 (* lot E *)
 Lemma not_wrong_parray_args sl ρ args def :
@@ -1252,7 +1332,10 @@ Lemma not_wrong_parray_args sl ρ args def :
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lparray args def) -> forallb codeok ρ -> forallb fixok ρ -> False.
 Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: to prove *)
+move=> _ IH ι t σ Ht Hρ Hc0 Hwt0 /= /andP [Hca _] Hc Hf.
+have [d [l [Hl _ [_ Hcl] _ Hwl]]] := parray_inst_inv _ _ _ _ _ Ht Hc0 Hwt0.
+exact: IH _ _ _ [] (margs_of_Forall2 _ _ _ _ Hl) Hρ Hcl Hwl Hca Hc Hf.
+Qed.
 
 (* lot E *)
 Lemma not_wrong_parray_def sl ρ args def :
@@ -1263,7 +1346,10 @@ Lemma not_wrong_parray_def sl ρ args def :
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lparray args def) -> forallb codeok ρ -> forallb fixok ρ -> False.
 Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: to prove *)
+move=> _ IH ι t σ Ht Hρ Hc0 Hwt0 /= /andP [_ Hcd] Hc Hf.
+have [d [l [_ Hd [Hcd' _] Hwd _]]] := parray_inst_inv _ _ _ _ _ Ht Hc0 Hwt0.
+exact: IH _ _ _ Hd Hρ Hcd' Hwd Hcd Hc Hf.
+Qed.
 
 (* lot E *)
 Lemma not_wrong_camlprim_nil ρ kn u op :
@@ -1271,7 +1357,9 @@ Lemma not_wrong_camlprim_nil ρ kn u op :
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lcamlprim kn u op []) -> forallb codeok ρ -> forallb fixok ρ -> False.
 Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: to prove *)
+move=> ι t σ Ht _ Hc0 Hwt0 _ _ _.
+by have [p [args [tp [targs [ui H]]]]] := camlprim_inst_inv _ _ _ _ _ _ _ Ht Hc0 Hwt0; case: H.
+Qed.
 
 (* lot E *)
 Lemma not_wrong_camlprim_args sl ρ kn u op p args :
@@ -1282,7 +1370,11 @@ Lemma not_wrong_camlprim_args sl ρ kn u op p args :
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
 Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: to prove *)
+move=> _ IH ι t σ Ht Hρ Hc0 Hwt0 /= /andP [_ /andP [_ Hca]] Hc Hf.
+have [p' [args' [tp [targs [ui [[<- <-] _ Eargs _ [_ Hcargs] [_ Hwargs] _]]]]]] :=
+  camlprim_inst_inv _ _ _ _ _ _ _ Ht Hc0 Hwt0.
+exact: IH _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs Hca Hc Hf.
+Qed.
 
 (* lot E *)
 Lemma not_wrong_camlprim_stuck ρ kn u op p args vs :
@@ -1304,17 +1396,36 @@ Lemma not_wrong_camlprim_param sl ρ kn u op p args vs :
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
 Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: to prove *)
+move=> _ _ _ IH ι t σ Ht Hρ Hc0 Hwt0 /= /andP [_ /andP [Hcp _]] Hc Hf.
+have [p' [args' [tp [targs [ui [[<- <-] Ep _ _ [Hcp' _] [Hwp _] _]]]]]] :=
+  camlprim_inst_inv _ _ _ _ _ _ _ Ht Hc0 Hwt0.
+exact: IH _ _ _ Ep Hρ Hcp' Hwp Hcp Hc Hf.
+Qed.
 
 (* lot E *)
 Lemma not_wrong_camlprim_const ρ kn u op p args vs :
   eval_args_ok ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
-  u = [] \/ ccode Σ kn <> Some BCconstant \/ L.inst_eval (L.cur_inst ρ) u = None ->
+  u = [] \/ ccode Σ kn <> Some BCconstant ->
   forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
 Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: to prove *)
+move=> _ _ Hu ι t σ Ht _ Hc0 Hwt0 /= /andP [Hk _] _ _.
+have [p' [args' [tp [targs [ui [_ _ _ [Hop _] _ _ [_ [Hl Hwt]]]]]]]] :=
+  camlprim_inst_inv _ _ _ _ _ _ _ Ht Hc0 Hwt0.
+case: Hu => [Eu|Hnc].
+  have [u0 Eu0] := camlprim_inst Σ wfΣ Γ HPT _ _ _ _ Hop Hwt.
+  by move: Hl; rw Eu0 Eu.
+by move: Hk; rw /prim_const_ok; case E: (ccode Σ kn) => [[m b|kn'||nu m b]|] //= _; exact: Hnc E.
+Qed.
+
+Lemma not_wrong_camlprim_inst_none ρ kn u op p args vs :
+  eval_args_ok ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+  L.inst_eval (L.cur_inst ρ) u = None ->
+  forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Admitted. (* INTERFACE: goes away when w_camlprim_const loses its third disjunct *)
 
 Lemma not_wrong_gen_all (sl : nat -> Prop)
   (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) :
@@ -1587,7 +1698,10 @@ apply: wrong_all_mut.
 - exact: not_wrong_camlprim_args.
 - exact: not_wrong_camlprim_stuck.
 - exact: not_wrong_camlprim_param.
-- exact: not_wrong_camlprim_const.
+- move=> ρ kn u op p args vs Hvs Hex [Hu|[Hk|Hi]].
+  + exact: not_wrong_camlprim_const Hvs Hex (or_introl Hu).
+  + exact: not_wrong_camlprim_const Hvs Hex (or_intror Hk).
+  + exact: not_wrong_camlprim_inst_none Hvs Hex Hi.
 - (* the head of a list of arguments *)
   move=> ρ l ls Hw IH ι ts σ m [Hlen Hm] Hρ Hcl Hwts /= /andP [Hl _] Hc Hf.
   case: ts Hlen Hm Hcl Hwts => [//|t0 ts0] [Hlen] Hm Hcl Hwts.
