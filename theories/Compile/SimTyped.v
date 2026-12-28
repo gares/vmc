@@ -39,6 +39,7 @@ From VMC.Machine Require Import Values Machine.
 From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect.
+From VMC.Lambda Require Canonical VmInv.
 From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require ArrOps.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
@@ -159,6 +160,146 @@ by rw length_app List.length_rev -(Forall2_length Hvs) -Ha -Hlen.
 Qed.
 
 End CaseInst.
+
+(** ** Values at the tested positions of an operation on arrays
+
+    The tested arguments of [CHECKCAMLCALL*] have the type [int] or
+    [array A], two primitive types: constants without body that no rule
+    rewrites, so a type convertible to one of them reduces to no other
+    head ([other_head]). Hence a value there that is not closure-like is
+    an integer or an array ([axiom_typed_val]), and none is the bare
+    function of a block of fixpoints, whose type is a product. *)
+
+Section ArrArgs.
+Context {cf : checker_flags} `{PT : prim_table} (Σ : global_env_ext) (wfΣ : wf Σ) (HPT : prim_table_wf Σ) (Γ : context).
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
+
+(** The heads of types that a primitive type [k] is not convertible to. *)
+Inductive other_head (k : kername) : term -> Prop :=
+| oh_prod na A B : other_head k (tProd na A B)
+| oh_sort s : other_head k (tSort s)
+| oh_ind i u args : other_head k (mkApps (tInd i u) args)
+| oh_axiom k' u args cb tag :
+    k' <> k -> declared_constant Σ k' cb -> primitive_invariants tag cb ->
+    other_head k (mkApps (tConst k' u) args).
+
+Lemma axiom_redx k cb tag ui args v :
+  declared_constant Σ k cb -> primitive_invariants tag cb ->
+  Σ ;;; Γ |- mkApps (tConst k ui) args ⇝x* v -> exists args', v = mkApps (tConst k ui) args'.
+Proof.
+move=> Hd Hinv Hr.
+have Hnb : RewCommute.no_body Σ k.
+  by move=> cb' hcb; rw -(VmInv.declared_constant_uniq _ _ _ _ _ Hd hcb); case: tag Hinv => -[].
+have [args' [Ev _]] := RewMetaRed.invert_redx_axiom prim_rules_ok Σ Γ k ui args _ HPT Hnb
+  (fun ui' args' u' h => prim_type_no_rule Σ HPT k cb tag ui' args' u' Hd Hinv h) Hr.
+by exists args'.
+Qed.
+
+Lemma other_head_redx k h v : other_head k h -> Σ ;;; Γ |- h ⇝x* v -> other_head k v.
+Proof.
+case=> [na A B|s|i u args|k' u args cb tag Hk Hd Hinv] Hr.
+- by have [A' [B' [-> _ _]]] := rmb_invert_redx_prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT Hr; constructor.
+- by rw (rmb_invert_redx_sort MB Σ (wfΣ := wfΣ) _ _ _ HPT Hr); constructor.
+- by have [args' [-> _]] := rmb_invert_redx_mkApps_tInd MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT Hr; constructor.
+- by have [args' ->] := axiom_redx _ _ _ _ _ _ Hd Hinv Hr; exact: oh_axiom Hk Hd Hinv.
+Qed.
+
+Lemma other_head_const k u l : other_head k (mkApps (tConst k u) l) -> False.
+Proof.
+move E: (mkApps (tConst k u) l) => h H; case: H E => [na A B|s|i u' args|k' u' args cb tag Hk _ _] E.
+- by case: l E => [|a l] //= E; move: (f_equal isApp E); rw isApp_mkApps.
+- by case: l E => [|a l] //= E; move: (f_equal isApp E); rw isApp_mkApps.
+- by move/(f_equal decompose_app): E; rw !decompose_app_mkApps.
+- by move/(f_equal decompose_app): E; rw !decompose_app_mkApps //= => -[E _ _]; exact: Hk.
+Qed.
+
+(** A type convertible to a primitive type does not reduce to another
+    head. *)
+Lemma axiom_conv_other k cb tag ui args x A h :
+  declared_constant Σ k cb -> primitive_invariants tag cb -> Σ ;;; Γ |-x x : A ->
+  ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> Σ ;;; Γ |- A ⇝x* h -> other_head k h -> False.
+Proof.
+move=> Hd Hinv Hx Hc Hr Hh.
+have hΓ := typing_x_closed_context (MB := MB) Σ (wfΣ := wfΣ) HPT Γ _ _ Hx.
+have hA := typing_x_open_type (MB := MB) Σ (wfΣ := wfΣ) HPT Γ _ _ Hx.
+have Hc' := rmb_ws_trans_typed MB Σ (wfΣ := wfΣ) Γ Conv _ _ _ _ HPT Hx Hc
+  (rmb_red_ws_cumul MB Σ (wfΣ := wfΣ) Γ Conv _ _ HPT hΓ hA Hr).
+have [v [v' [r r' Hcmp]]] := rmb_ws_red MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Hc'.
+have [args' Ev] := axiom_redx _ _ _ _ _ _ Hd Hinv r; subst v.
+have Hv' := other_head_redx _ _ _ Hh r'.
+have [u1 [l1 [[h1 _] Ev]]] := PCUICEquality.eq_term_upto_univ_mkApps_l_inv _ _ _ _ _ _ _ Hcmp.
+inversion h1; subst.
+exact: other_head_const Hv'.
+Qed.
+
+(** The function of a block of fixpoints, not applied, has a product
+    type. *)
+Lemma fix_val_type_red ρ defs i t T :
+  denote Σ (Vfix ρ defs i []) t -> Σ ;;; Γ |-x t : T ->
+  exists na A B, ∥ Σ ;;; Γ |- T ⇝x* tProd na A B ∥.
+Proof.
+move=> /denote_fix_inv [ι [σ0 [mfix [ts0 [_ [_ [Hts [_ Et]]]]]]]]; subst t; inversion Hts; subst => /=.
+have [M ->] : exists M, subst σ0 0 (inst_term ι (tFix mfix i)) = tFix M i by case: ι => [w|]; eexists.
+move=> Ht.
+have [decl [_ Hn _ _ _ _]] := rmb_inversion_Fix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Ht.
+exact: (Canonical.fix_partial_type_prod Σ wfΣ (prim_env HPT) Γ M i decl [] T Hn (Nat.le_0_l _) Ht).
+Qed.
+
+(** A value denoting a reduct of a term whose type is convertible to the
+    primitive type [k]. *)
+Lemma axiom_typed_val k cb tag ui args a A v t :
+  declared_constant Σ k cb -> primitive_invariants tag cb ->
+  Σ ;;; Γ |-x a : A -> ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A ->
+  ∥ Σ ;;; Γ |- a ⇝p* t ∥ -> denote Σ v t ->
+  (forall ρ defs i, v <> Vfix ρ defs i []) /\
+  (~~ is_closure_val v ->
+     (exists i, v = Vint i /\ primitive_constant Σ primInt = Some k) \/
+     (exists es d, v = Varr es d /\ primitive_constant Σ primArray = Some k)).
+Proof.
+move=> Hd Hinv Ha Hc [Hr] Hden.
+have Ht := redp_typing_x (SR := SR) Σ (wfΣ := wfΣ) HPT Γ _ _ _ Hr Ha.
+have Hoth h : Σ ;;; Γ |- A ⇝x* h -> other_head k h -> False.
+  by move=> Hr' Hh; exact: axiom_conv_other Hd Hinv Ha Hc Hr' Hh.
+split.
+  move=> ρ defs i E; subst v.
+  have [na [B [C [HB]]]] := fix_val_type_red _ _ _ _ _ Hden Ht.
+  exact: Hoth _ HB (oh_prod _ _ _ _).
+have Hctor ind c u pars mib oib cdecl tg :
+    ctor_info Σ ind c mib oib cdecl tg -> #|pars| = ind_npars mib + cstr_arity cdecl ->
+    Σ ;;; Γ |-x mkApps (tConstruct ind c u) pars : A -> False.
+  move=> Hi Hl Hct.
+  have [u' [iargs [HB]]] := Canonical.ctor_full_type_ind Σ wfΣ (MB := MB) HPT Γ _ _ _ _ _ _ _ _ _ Hi Hl Hct.
+  exact: Hoth _ HB (oh_ind _ _ _ _).
+have Hprod na B C : Σ ;;; Γ |-x tProd na B C : A -> False.
+  move=> Hp.
+  have [s1 [s2 [_ _ Hs]]] := rmb_inversion_Prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT Hp.
+  have [w [w' [r r' Hcmp]]] := rmb_ws_red MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Hs.
+  rw (rmb_invert_redx_sort MB Σ (wfΣ := wfΣ) _ _ _ HPT r) in Hcmp.
+  by inversion Hcmp; subst; exact: Hoth _ r' (oh_sort _ _).
+case: v Hden => [ρ n b|i|tg vs|a0 vs|ρ defs i vs|ρ defs i vs|u|es d] Hden //= _.
+- inversion Hden as [| ind c u pars mib oib cdecl tg Hi Hp Har E1 E2| | | | | |i' E1 E2| | | | | | | |]; subst.
+    by exfalso; apply: Hctor Hi _ Ht; rw Hp Har Nat.add_0_r.
+  left; exists i; split => //.
+  have [kint [cdecl [_ Hpc Hdi Hinvi _ Hcum]]] := rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HPT Ht.
+  have HB := VmInv.axiom_cumul_red Σ wfΣ HPT Γ _ _ _ Hdi (let: And3 _ Hb _ := Hinvi in Hb) Hcum.
+  case: (eqb_spec kint k) => [<- //|Hne].
+  by exfalso; apply: Hoth _ (HB MB) (oh_axiom _ _ [] [] _ _ Hne Hdi Hinvi).
+- exfalso; inversion Hden as [| |ind c u pars vs' ts mib oib cdecl tg' Hi Hp Har _ Hvs| | | | | | | | | | | | |]; subst.
+  + by apply: Hctor Hi _ Ht; rw length_app Hp Har (Forall2_length Hvs).
+  + exact: Hprod Ht.
+  + exact: Hprod Ht.
+- by inversion Hden.
+- right; exists es, d; split => //.
+  have [u [ty [td [tl [Et _]]]]] := denote_Varr_inv _ _ _ _ Hden; subst t.
+  have [karr [cdecl [_ Hpc Hda Hinva _ _]]] := rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HPT Ht.
+  have [karr' [u' [ty'' [ty' [[Hk HB _ _ _] _]]]]] := VmInv.arr_type_red Σ wfΣ HPT Γ _ _ _ _ _ Ht.
+  have Ek : karr = karr' by move: Hpc; rw /= -/(primitive_constant Σ primArray) Hk => -[].
+  subst karr'; move: Hk => /= ->.
+  case: (eqb_spec karr k) => [-> //|Hne].
+  by exfalso; apply: Hoth _ HB (oh_axiom _ _ _ [ty'] _ _ Hne Hda Hinva).
+Qed.
+
+End ArrArgs.
 
 Section Typed.
 Context {cf : checker_flags} `{PT : prim_table} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
