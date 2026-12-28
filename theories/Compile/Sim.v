@@ -683,7 +683,8 @@ apply: eval_ok_all_mut; try by econstructor; eauto.
   by apply: sl_const_inst Hu Hk Hi _; exact: poly_inst_ok_sl Hf Ha.
 - move=> ρ kn u u' op p args vp vs _ Hp _ Hargs Hex Hf Hu Hk Hi.
   apply: sl_camlprim_accu Hp Hargs Hex _ Hu Hk Hi.
-  by eapply Forall_impl; [exact: Hf|] => v Hv; split; [exact: Hv|exact: Hn].
+  eapply Forall_impl; first exact: Hf.
+  by move=> v Hv; split; [exact: Hv|exact: Hn].
 Qed.
 
 Lemma eval_ok_sl :
@@ -706,7 +707,8 @@ apply: eval_sl_all_mut; try by econstructor; eauto.
   exact: ok_const_inst Hu Hk Hf Hi Ha.
 - move=> ρ kn u u' op p args vp vs _ Hp _ Hargs Hex Hf Hu Hk Hi.
   apply: ok_camlprim_accu Hp Hargs Hex _ Hu Hk Hi.
-  by eapply Forall_impl; [exact: Hf|] => v [].
+  eapply Forall_impl; first exact: Hf.
+  by move=> v [].
 Qed.
 
 Lemma eval_sl_ok sl :

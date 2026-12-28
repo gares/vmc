@@ -195,12 +195,14 @@ Proof.
 move=> Hd Hp. rw /lcheck Hd. by case: d {Hd}. Qed.
 
 (** [CHECKCAMLCALL*] passes the check of the code. *)
-(* lot D *)
 Lemma emit_instr_lcheck_camlprim o l q rest :
   placed q (emit_instr (Kcamlprim o l) ++ rest) ->
   B (q + isize (emit_instr (Kcamlprim o l))) -> lcheck B 0 gd c q.
-Proof using.
-Admitted. (* INTERFACE: to prove *)
+Proof using HBl.
+move=> /SimEmit.placed_app [Hp _] HB.
+have [id [_ Hd]] := decode_camlcall ge c gd lpos o l q Hp.
+by move: HB; rw /lcheck Hd /= => HB; split; [|exact: HBl].
+Qed.
 
 Lemma emit_instr_lcheck i q rest :
   kok i -> (forall x, i <> Klabel x) -> placed q (emit_instr i ++ rest) ->
