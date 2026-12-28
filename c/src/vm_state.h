@@ -12,6 +12,8 @@
 /* ModelFix: grabrec_arg, in the specification of rocq_is_accu. */
 //@rc::import ModelFix from VMC.Repr
 //@rc::import ModelInst from VMC.Repr
+//@rc::import ArrOps from VMC.Spec
+//@rc::import ModelParray from VMC.Repr
 //@rc::import RulesClosure from VMC.Repr (for proofs only)
 //@rc::import RulesStack from VMC.Repr (for proofs only)
 //@rc::import RulesFix from VMC.Repr (for proofs only)
@@ -116,6 +118,72 @@ value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h1}",
               "{subst_result h h1 a wu w h2}")]]
 value rocq_subst_instance_vm(struct vm_state *s, value tosubst);
+
+/* Trusted specifications of the bodies of CHECKCAMLCALL1, CHECKCAMLCALL2,
+   CHECKCAMLCALL2_1 and CHECKCAMLCALL3_1 around their OCaml calls
+   (rocq_interp.c:1997-2001, 2013-2017, 2031-2035, 2071-2075):
+   Setup_for_caml_call (env pushed on the VM stack, rocq_sp = sp),
+   caml_callback_exn(f, accu), caml_callback2_exn(f, accu, arg), resp.
+   caml_callback3_exn(f, accu, arg1, arg2), Restore_after_caml_call,
+   Handle_potential_exception.
+
+   f is the OCaml closure of an operation on primitive arrays
+   (ModelParray.ocaml_prim_word: Vmsymtable.eval_caml_prim, a function of
+   Parray), read from rocq_global_data before the call; the arguments are
+   accu and the stack words sp[0], sp[1], all GC roots.
+   Trusted: the function reads its arguments as ModelParray.arr_words_ok
+   describes them; it may allocate and run collections, whose roots are those
+   of Model.gc_step_full, as for rocq_subst_instance_vm (same rooting
+   discipline: the layout changes to vmlay_set_addr L A); it returns
+   ModelParray.arr_call_result: a fresh array handle (make, copy, set in
+   range), an element, the default or the length (get, default, length), or
+   its argument (set out of range); it changes no existing block and does
+   not re-enter the VM. An OCaml exception (Out_of_memory, a signal handler's)
+   means that the VM does not return (rocq_sp = rocq_stack_high; caml_raise),
+   which this partial specification does not describe. One stack word must
+   be free for env. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "wf : word")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "wf @ vmword<L>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 1%nat ∧ arr_words_ok h op [a]}",
+               "{(1 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "h1 : {gmap blk block}", "w : word", "h2 : {gmap blk block}")]]
+[[rc::returns("w @ vmword<{vmlay_set_addr L A}>")]]
+[[rc::ensures("own p : {(vmlay_set_addr L A, pc0, stk, a, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h1}",
+              "{∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 1%nat ∧ arr_call_result op h1 [a] w h2}")]]
+value rocq_caml_call1_vm(struct vm_state *s, value f);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "y : word", "rest : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "wf : word")]]
+[[rc::args("p @ &own<{(L, pc0, y :: rest, a, e, x)} @ vm_state>", "wf @ vmword<L>", "y @ vmword<L>")]]
+[[rc::requires("[vm_mem L (St pc0 (y :: rest) a e x h)]",
+               "{∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧ arr_words_ok h op [a; y]}",
+               "{(1 ≤ stack_free L (y :: rest))%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "h1 : {gmap blk block}", "w : word", "h2 : {gmap blk block}")]]
+[[rc::returns("w @ vmword<{vmlay_set_addr L A}>")]]
+[[rc::ensures("own p : {(vmlay_set_addr L A, pc0, y :: rest, a, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (y :: rest) a e x h2)]",
+              "{collect (a :: e :: (y :: rest) ++ ir_list (vl_gdp L)) h h1}",
+              "{∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧ arr_call_result op h1 [a; y] w h2}")]]
+value rocq_caml_call2_vm(struct vm_state *s, value f, value arg);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "y : word", "z : word", "rest : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "wf : word")]]
+[[rc::args("p @ &own<{(L, pc0, y :: z :: rest, a, e, x)} @ vm_state>", "wf @ vmword<L>", "y @ vmword<L>",
+           "z @ vmword<L>")]]
+[[rc::requires("[vm_mem L (St pc0 (y :: z :: rest) a e x h)]",
+               "{∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 3%nat ∧ arr_words_ok h op [a; y; z]}",
+               "{(1 ≤ stack_free L (y :: z :: rest))%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "h1 : {gmap blk block}", "w : word", "h2 : {gmap blk block}")]]
+[[rc::returns("w @ vmword<{vmlay_set_addr L A}>")]]
+[[rc::ensures("own p : {(vmlay_set_addr L A, pc0, y :: z :: rest, a, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (y :: z :: rest) a e x h2)]",
+              "{collect (a :: e :: (y :: z :: rest) ++ ir_list (vl_gdp L)) h h1}",
+              "{∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 3%nat ∧ arr_call_result op h1 [a; y; z] w h2}")]]
+value rocq_caml_call3_vm(struct vm_state *s, value f, value arg1, value arg2);
 
 /* rocq_interp.c:261-262 */
 #define StoreRA(p) ((value)(p) + 1)

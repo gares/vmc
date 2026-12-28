@@ -6,6 +6,9 @@ generated_proof_rocq_accumulate_fill.v
 generated_proof_rocq_accumulate_shr.v
 generated_proof_rocq_accumulate_small.v
 generated_proof_rocq_alloc_small.v
+generated_proof_rocq_caml_call1_vm.v
+generated_proof_rocq_caml_call2_vm.v
+generated_proof_rocq_caml_call3_vm.v
 generated_proof_rocq_check_stack.v
 generated_proof_rocq_closure_alloc.v
 generated_proof_rocq_ensure_stack.v

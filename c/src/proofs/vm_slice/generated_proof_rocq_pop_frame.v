@@ -10,6 +10,8 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelInst.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import ModelParray.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.

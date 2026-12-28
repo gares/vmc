@@ -10,6 +10,8 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelInst.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import ModelParray.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
@@ -23,6 +25,7 @@ From VMC.Spec Require Import PrimOps.
 From VMC.Repr Require Import ModelInt63.
 From VMC.Repr Require Import RulesInt63Spec.
 From VMC.Repr Require Import RulesInt63GSpec.
+From VMC.Repr Require Import RulesParraySpec.
 From VMC.Repr Require Import LoopCofix.
 From VMC.Repr Require Import LoopInt63.
 From VMC.Repr Require Import Rules.
@@ -30,6 +33,7 @@ From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesFix.
+From VMC.Repr Require Import RulesParrayLoop.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_loop.c]. *)
@@ -37,10 +41,11 @@ Section proof_dispatch_int63_c.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [dispatch_int63_c]. *)
-  Lemma type_dispatch_int63_c (global_dispatch_int63_5 global_dispatch_int63_6 : loc)  :
+  Lemma type_dispatch_int63_c (global_dispatch_int63_5 global_dispatch_int63_6 global_dispatch_parray : loc)  :
     global_dispatch_int63_5 ◁ᵥ global_dispatch_int63_5 @ function_ptr type_of_dispatch_int63_5 -∗
     global_dispatch_int63_6 ◁ᵥ global_dispatch_int63_6 @ function_ptr type_of_dispatch_int63_6 -∗
-    typed_function (impl_dispatch_int63_c global_dispatch_int63_5 global_dispatch_int63_6) (type_of_dispatch_int63_c ).
+    global_dispatch_parray ◁ᵥ global_dispatch_parray @ function_ptr type_of_dispatch_parray -∗
+    typed_function (impl_dispatch_int63_c global_dispatch_int63_5 global_dispatch_int63_6 global_dispatch_parray) (type_of_dispatch_int63_c ).
   Proof.
     Local Open Scope printing_sugar.
     start_function "dispatch_int63_c" ([[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.

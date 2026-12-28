@@ -10,6 +10,8 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelInst.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import ModelParray.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
@@ -23,6 +25,7 @@ From VMC.Spec Require Import PrimOps.
 From VMC.Repr Require Import ModelInt63.
 From VMC.Repr Require Import RulesInt63Spec.
 From VMC.Repr Require Import RulesInt63GSpec.
+From VMC.Repr Require Import RulesParraySpec.
 From VMC.Repr Require Import LoopCofix.
 From VMC.Repr Require Import LoopInt63.
 From VMC.Repr Require Import Rules.
@@ -30,6 +33,7 @@ From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesFix.
+From VMC.Repr Require Import RulesParrayLoop.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_loop.c]. *)
