@@ -343,7 +343,7 @@ Lemma fold_estep_patches its pos ws ds ps rt sl :
 Proof.
 elim: its pos ws ds ps rt sl => [|it its IH] pos ws ds ps rt sl Hw Hps //.
 have Hps' : decreasing (pos + 1) ps by apply: decreasing_le Hps; lia.
-case: it => [w|l b|l|r|]; cbn [fold_left estep]; try case: rt_enter => id rt1.
+case: it => [w|l b|l|r|bm]; cbn [fold_left estep]; try case: rt_enter => id rt1.
 all: apply: IH => //=; try lia.
 by split=> //; lia.
 Qed.

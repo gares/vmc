@@ -49,7 +49,7 @@ Local Open Scope Z_scope.
     of the type and body tables are in the code; forcing a cofixpoint
     passes [nargs + 1] to [rocq_ensure_stack] as an [int]. [p] is the
     position of the opcode, [s] the state. *)
-Definition l2_instr_co (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
+Definition l2_instr_co (prog : M.code) (op : opcode) (p : Z) (s : M.state) : Prop :=
   let pc := p + 1 in
   let len := Z.of_nat (length prog) in
   match op with
@@ -73,7 +73,7 @@ Definition l2_instr_co (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Pro
   | _ => True
   end.
 
-Definition l2_co_ok (prog : list Z) (s : M.state) : Prop :=
+Definition l2_co_ok (prog : M.code) (s : M.state) : Prop :=
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_instr_co prog op p s.
 
@@ -86,7 +86,7 @@ Lemma op_cofix_cases prog op :
 Proof. case: op; first [by do 5 right | by do 4 right; left=> ? ? /= [] | tauto]. Qed.
 
 Section safe_cofix.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).

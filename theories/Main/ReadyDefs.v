@@ -243,7 +243,7 @@ apply: eval_ok_all_mut.
 - by move=> ρ args def vs vd _ IHa _ IHd H /= /andP [Ha Hd]; rw (IHa H Ha) (IHd H Hd).
 - move=> ρ kn u op p args vs r _ IHa _ He H /= /andP [_ /andP [_ Ha]].
   exact: swok_arr_eval (IHa H Ha) He.
-- move=> ρ kn u u' op p args vp vs _ IHp _ IHa _ _ _ _ H /= /andP [_ /andP [Hp Ha]].
+- move=> ρ kn u u' op p args vp vs _ IHp _ IHa _ _ _ _ _ H /= /andP [_ /andP [Hp Ha]].
   by rw (IHp H Hp) (IHa H Ha).
 - by move=> *.
 - move=> ρ l ls v vs _ IHl _ IHls H /= /andP [Hl Hls].

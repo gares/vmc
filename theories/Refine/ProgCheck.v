@@ -89,24 +89,26 @@ Qed.
 (** ** [stack_ok] *)
 
 Definition need_at_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) -> Z ->
-    (Z -> option needs) -> Z -> option needs :=
-  ltac:(let t := eval cbv beta delta [need_at decode fetch_count sw_need] in (need_at []) in
-        let t := eval pattern (fetch []), (fetch_labels []), (Z.of_nat (length (@nil Z))) in t in
-        match t with ?f _ _ _ => exact f end).
+    (Z -> bool) -> (Z -> option needs) -> Z -> option needs :=
+  ltac:(let t := eval cbv beta delta [need_at decode fetch_count sw_need] in (need_at (mkCode [] [])) in
+        let t := eval pattern (fetch (mkCode [] [])), (fetch_labels (mkCode [] [])), (Z.of_nat (length (cwords (mkCode [] [])))),
+          (is_lit (mkCode [] [])) in t in
+        match t with ?f _ _ _ _ => exact f end).
 
 Lemma need_at_with_ok c :
-  need_at c = need_at_with (fetch c) (fetch_labels c) (Z.of_nat (length c)).
+  need_at c = need_at_with (fetch c) (fetch_labels c) (Z.of_nat (length c)) (is_lit c).
 Proof. reflexivity. Qed.
 
 Definition need_ok_with : (Z -> option needs) -> (Z -> option Z) ->
-    (Z -> nat -> nat -> option (list Z)) -> Z -> Z -> bool :=
+    (Z -> nat -> nat -> option (list Z)) -> Z -> (Z -> bool) -> Z -> bool :=
   ltac:(let t := eval cbv beta delta
-          [need_ok succ_le succ_le0 need_le entry_ok switch_ok decode fetch_count] in (need_ok [] []) in
-        let t := eval pattern (need []), (fetch []), (fetch_labels []), (Z.of_nat (length (@nil Z))) in t in
-        match t with ?f _ _ _ _ => exact f end).
+          [need_ok succ_le succ_le0 need_le entry_ok switch_ok decode fetch_count] in (need_ok (mkCode [] []) []) in
+        let t := eval pattern (need []), (fetch (mkCode [] [])), (fetch_labels (mkCode [] [])),
+          (Z.of_nat (length (cwords (mkCode [] [])))), (is_lit (mkCode [] [])) in t in
+        match t with ?f _ _ _ _ _ => exact f end).
 
 Lemma need_ok_with_ok c T :
-  need_ok c T = need_ok_with (need T) (fetch c) (fetch_labels c) (Z.of_nat (length c)).
+  need_ok c T = need_ok_with (need T) (fetch c) (fetch_labels c) (Z.of_nat (length c)) (is_lit c).
 Proof. reflexivity. Qed.
 
 (** [StackCheck.sweep], with [M] the map of the table [acc] of the
@@ -165,10 +167,10 @@ Qed.
 Definition stack_ok_fast (c : code) (gd : list value) : bool :=
   let W := code_map c 0 in
   let len := length c in
-  let T := sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) len 8
+  let T := sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len) (is_lit c)) len 8
              (repeat (Some (0, 0)%nat) len) in
   let R := tab_map T 0 in
-  zall (need_ok_with (tab_get R) (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) (length T) 0 &&
+  zall (need_ok_with (tab_get R) (fetch_in W) (fetch_labels_in W) (Z.of_nat len) (is_lit c)) (length T) 0 &&
   forallb (v_ok T) gd && entry_ok T 0.
 
 Theorem stack_ok_fast_ok c gd : stack_ok_fast c gd = stack_ok c gd.
@@ -188,13 +190,13 @@ Proof. by rw /code_check stack_ok_fast_ok => /andb_prop [/prog_smallb_ok H1 H2].
 
 (** ** The re-entries *)
 
-Definition decode_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) ->
+Definition decode_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) -> (Z -> bool) ->
     codeptr -> option (instr * Z) :=
-  ltac:(let t := eval cbv beta delta [decode fetch_count] in (decode []) in
-        let t := eval pattern (fetch []), (fetch_labels []) in t in
-        match t with ?f _ _ => exact f end).
+  ltac:(let t := eval cbv beta delta [decode fetch_count] in (decode (mkCode [] [])) in
+        let t := eval pattern (fetch (mkCode [] [])), (fetch_labels (mkCode [] [])), (is_lit (mkCode [] [])) in t in
+        match t with ?f _ _ _ => exact f end).
 
-Lemma decode_with_ok c : decode c = decode_with (fetch c) (fetch_labels c).
+Lemma decode_with_ok c : decode c = decode_with (fetch c) (fetch_labels c) (is_lit c).
 Proof. reflexivity. Qed.
 
 Definition entry_ok_with : (Z -> option needs) -> Z -> bool :=
@@ -211,7 +213,7 @@ Definition reentry_at (D : codeptr -> option (instr * Z)) (na : nat) (q : Z) : b
 Definition need_table_fast (c : code) : table :=
   let W := code_map c 0 in
   let len := length c in
-  sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) len 8
+  sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len) (is_lit c)) len 8
     (repeat (Some (0, 0)%nat) len).
 
 Definition reentry_bounds (c : code) (bounds : list Z) : bool :=
@@ -219,7 +221,7 @@ Definition reentry_bounds (c : code) (bounds : list Z) : bool :=
 
 Definition reentry_makeaccu (c : code) (frags : list Z) (na : nat) : bool :=
   let W := code_map c 0 in
-  forallb (reentry_at (decode_with (fetch_in W) (fetch_labels_in W)) na) frags.
+  forallb (reentry_at (decode_with (fetch_in W) (fetch_labels_in W) (is_lit c)) na) frags.
 
 (** The checks of the code for the re-entries of the conversion test:
     every boundary of [bounds] and every position of a MAKEACCU fragment

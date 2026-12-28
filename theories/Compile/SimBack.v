@@ -272,7 +272,11 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
     wrong G sl ρ p -> wrong G sl ρ (Lcamlprim kn u op (p :: args))
 | w_camlprim_const ρ kn u op p args vs :
     eval_args_ok G ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
-    u = [] \/ G kn <> Some BCconstant \/ L.inst_eval (L.cur_inst ρ) u = None ->
+    u = [] \/ G kn <> Some BCconstant ->
+    wrong G sl ρ (Lcamlprim kn u op (p :: args))
+(** A tested argument is a slot: [Is_accu] is false on its word. *)
+| w_camlprim_slot ρ kn u op p args vs :
+    eval_args_ok G ρ args vs -> Exists (slot sl) (firstn (L.arr_ntested op) vs) ->
     wrong G sl ρ (Lcamlprim kn u op (p :: args))
 
 with wrong_args (G : ctable) (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
@@ -449,6 +453,9 @@ move=> Hu Hg Hi Hn H; inversion H; subst; first by case: Hu.
 - by match goal with Hp : forall _ _, _ <> _ |- _ => exact: Hp _ _ Hg end.
 Qed.
 
+Lemma slot_closure sl vs : Exists (slot sl) vs -> existsb L.is_closure_val vs.
+Proof. by elim=> [v l [n [-> _]]|v l _ IH] //=; rw IH orbT. Qed.
+
 Lemma eval_sl_not_wrong_all G sl :
   (forall ρ t v, eval_sl G sl ρ t v -> ~ wrong G sl ρ t) /\
   (forall ρ ts vs, eval_args_sl G sl ρ ts vs -> ~ wrong_args G sl ρ ts) /\
@@ -552,12 +559,15 @@ apply: eval_sl_all_mut.
 - by move=> ρ args def vs vd _ IHa _ IHd H; inversion H; subst; [exact: IHa|exact: IHd].
 - move=> ρ kn u op p args vs r Ha IHa Hn He H; inversion H; subst; first exact: IHa.
   all: have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst.
-  all: first [congruence | by match goal with Hx : is_true (existsb _ _) |- _ => rw Hx in Hn end].
-- move=> ρ kn u u' op p args vp vs Hp IHp Ha IHa Hx Hu Hk Hi H; inversion H; subst; first exact: IHa.
+  all: first [congruence | by match goal with Hx : is_true (existsb _ _) |- _ => rw Hx in Hn end
+    | by match goal with Hs : Exists _ _ |- _ => move: Hn; rw (slot_closure _ _ Hs) end].
+- move=> ρ kn u u' op p args vp vs Hp IHp Ha IHa Hx Hnf Hu Hk Hi H; inversion H; subst; first exact: IHa.
   all: have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst.
   + by match goal with Hn : is_true (~~ _) |- _ => rw Hx in Hn end.
   + exact: IHp.
-  + by match goal with Ho : _ \/ _ |- _ => case: Ho => [|[]]; congruence end.
+  + by match goal with Ho : _ \/ _ |- _ => case: Ho; congruence end.
+  + by match goal with Hs : Exists _ _ |- _ =>
+      case/Exists_exists: Hs => v [Hin Hs]; case: (proj1 (Forall_forall _ _) Hnf v Hin) => _ /(_ Hs) end.
 - by move=> ρ H; inversion H.
 - by move=> ρ l ls v vs _ IHl _ IHls H; inversion H; subst.
 - move=> ρ n b vs v Hne Hn _ IHb H; inversion H; subst; first [done|lia|len_contra].
@@ -648,7 +658,11 @@ apply: eval_ok_all_mut;
  | (move=> ρ kn u mask b vf u' v Hu Hk Hf _ Hi _ IHa Hnw;
     apply: (sl_const_inst _ _ _ _ _ _ _ _ Hu Hk Hi); apply: (poly_inst_ok_sl _ _ _ _ _ _ Hf (IHa _)) => Hw;
     apply: Hnw; exact: w_const_inst Hk Hf Hi Hw)
- | c sl_const_accu_inst | c sl_parray | c sl_camlprim | c sl_camlprim_accu
+ | c sl_const_accu_inst | c sl_parray | c sl_camlprim
+ | (move=> ρ kn u u' op p args vp vs Hp IHp Ha IHa Hx Hnf Hu Hk Hi Hnw;
+    apply: sl_camlprim_accu; [eapply IHp; nw|eapply IHa; nw|exact Hx| |exact Hu|exact Hk|exact Hi];
+    apply/Forall_forall => v Hv; split; first exact: (proj1 (Forall_forall _ _) Hnf v Hv);
+    move=> Hs; apply: Hnw; apply: w_camlprim_slot Ha _; apply/Exists_exists; by exists v)
  | c sl_args_nil | c sl_args_cons
  | c sl_apply_exact | c sl_apply_partial | c sl_apply_over | c sl_apply_accu | c sl_apply_fix_partial
  | c sl_apply_fix_accu | c sl_apply_fix_exact | c sl_apply_fix_grab | c sl_apply_fix_over
@@ -2623,6 +2637,7 @@ Qed.
 Lemma back_parray n ρ args def :
   Forall (fun t => forall ρ, B_eval n ρ t) args -> (forall ρ, B_eval n ρ def) ->
   B_eval n ρ (Lparray args def).
+Proof using.
 Admitted. (* INTERFACE: to prove *)
 
 (* lot E *)
@@ -2630,6 +2645,7 @@ Lemma back_camlprim n ρ kn u op args :
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
   (forall m, n = S m -> forall ρ t, B_eval m ρ t) ->
   Forall (fun t => forall ρ, B_eval n ρ t) args -> B_eval n ρ (Lcamlprim kn u op args).
+Proof using.
 Admitted. (* INTERFACE: to prove *)
 
 Lemma back_eval n :
@@ -2867,10 +2883,10 @@ Context {GG : ge_global ge}.
     [compile_program_correct_ext]: in a code and global data extending
     the program's) reaches a state where it cannot continue, and the
     evaluation of the term does not go wrong, then the term evaluates. *)
-Theorem compile_program_terminates_ext ρ sp a envv x s' c gd lpos W σ :
+Theorem compile_program_terminates_ext ρ sp a envv x s' (c : Machine.code) gd lpos W σ :
   wf_lam #|ρ| lam -> ~ wrong G noslot ρ lam -> Sim.L.cur_inst ρ = None ->
   let P := compile_program ge lam in
-  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> clit c = pg_lit P -> is_prefix (pg_globals P) gd ->
   (forall l, In l (prog_labels ge lam) -> lpos l = prog_lpos ge lam l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -2884,9 +2900,9 @@ Proof.
 move=> Hwf Hnw Hρ.
 have Hpl := program_placed_ext ge lam ak _ _ _ c gd lpos Hwf.
 rw /compile_program.
-case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hg Hl Hcs Hσ HFV Hs Hf.
+case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hcl Hg Hl Hcs Hσ HFV Hs Hf.
 have [n Hfin] := fin_of_star _ _ _ _ Hs Hf.
-have {}Hpl := Hpl _ _ erefl (prefix_app_l _ _ _ Hc) Hg Hl.
+have {}Hpl := Hpl _ _ erefl (prefix_app_l _ _ _ Hc) Hcl Hg Hl.
 move: Hpl HFV; rw /term_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.
@@ -2929,7 +2945,7 @@ Theorem compile_program_terminates ρ sp a envv x s' W σ :
 Proof.
 move=> Hwf Hnw Hρ P Hcs Hσ HFV Hs Hf.
 exact: compile_program_terminates_ext ρ sp a envv x s' _ _ (prog_lpos ge lam) W σ Hwf Hnw Hρ
-  (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV Hs Hf.
+  (prefix_refl _) erefl (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV Hs Hf.
 Qed.
 
 End Program.

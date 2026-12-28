@@ -47,7 +47,7 @@ Let P : program := compile_program ge lam.
 (** The code image is some code [c0], then [static_code]; [stop_pos] is the
     end of [c0]. *)
 Lemma image_static : exists c0,
-  pg_code P = c0 ++ static_code (pg_popstop P) (pg_makeaccu P) /\ stop_pos P = Z.of_nat #|c0|.
+  pg_code P = mkCode (c0 ++ static_code (pg_popstop P) (pg_makeaccu P)) (pg_lit P) /\ stop_pos P = Z.of_nat #|c0|.
 Proof.
 rw /stop_pos /accumulate_pos /P /compile_program.
 case: to_memory => code relocs; cbn [pg_code pg_popstop pg_makeaccu]; exists code; split => //.
@@ -64,7 +64,7 @@ Proof.
 rw /popstop_pos; case: Nat.leb_spec => // Hn [<-].
 case: n Hn => [|n] Hn; first by rw Z.add_0_r; exact: stop_pos_at.
 have [c0 [-> ->]] := image_static.
-have [H1 H2] := decode_popstop c0 (pg_popstop P) (pg_makeaccu P) (S n) ltac:(lia).
+have [H1 H2] := decode_popstop c0 (pg_popstop P) (pg_makeaccu P) (pg_lit P) (S n) ltac:(lia).
 by do 2 eexists; split; [exact: H1|exact: H2].
 Qed.
 
@@ -147,7 +147,7 @@ Proof.
 rw /makeaccu_at /is_op /= /rs_prog /rs_P /makeaccu_pos; case: Nat.ltb_spec => // Hn [<-].
 have [c0 [Ec Es]] := image_static ge (rs_lam R).
 move: Hn Ec Es; set P := compile_program ge (rs_lam R) => Hn Ec Es.
-have [H1 H2] := fetch_makeaccu c0 (pg_popstop P) (pg_makeaccu P) n Hn.
+have [H1 H2] := fetch_makeaccu c0 (pg_popstop P) (pg_makeaccu P) (pg_lit P) n Hn.
 rw -!VMC.Refine.Sim.fetch_operand Ec.
 have -> : (accumulate_pos P - 2 * Z.of_nat (pg_makeaccu P) + 2 * Z.of_nat n)%Z =
     (Z.of_nat #|c0| + popstop_ofs (S (pg_popstop P)) + 2 * Z.of_nat n)%Z.

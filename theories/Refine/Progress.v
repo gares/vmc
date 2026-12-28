@@ -67,7 +67,7 @@ Local Open Scope Z_scope.
 
 (** At the instruction [op] at position [p], in L2 state [s]. Stated, as
     [c_ok], on the position [pc = p + 1] of the first operand. *)
-Definition l2_instr_n (prog : list Z) (gd : list value) (na : nat) (op : opcode) (p : Z) (s : M.state) : Prop :=
+Definition l2_instr_n (prog : M.code) (gd : list value) (na : nat) (op : opcode) (p : Z) (s : M.state) : Prop :=
   let pc := p + 1 in
   let len := Z.of_nat (length prog) in
   match op with
@@ -193,7 +193,7 @@ Definition l2_extra (s : M.state) : Prop := Z.of_nat (M.st_extra s) ≤ tagged_m
 (** ** Facts about represented stacks and values, in the L2 → L3 direction *)
 
 Section progress.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
@@ -541,6 +541,26 @@ Section progress.
     match goal with H : l2_nocofix _ _ |- _ => clear H end.
   Local Ltac clr' := match goal with H : l2_nocofix _ _ |- _ => clear H end.
 
+  Definition is_camlcall (op : opcode) : bool :=
+    match op with
+    | CHECKCAMLCALL1 | CHECKCAMLCALL2 | CHECKCAMLCALL2_1 | CHECKCAMLCALL3_1 => true
+    | _ => false
+    end.
+
+  (* lot F *)
+  Lemma progress_camlcall {m} op p sp accu env extra sto stk a e h o :
+    is_camlcall op = true →
+    operand prog p = Some (Z.of_nat (opcode_number op)) →
+    store_inv acc_pc fw m h sto →
+    Forall2 (repr_item m h) sp stk → repr_val m h accu a → repr_val m h env e → repr_gd m h →
+    M.step prog gd (M.mkState (Cpos p) sp accu env extra sto) = Some o →
+    match o with
+    | M.Halt _ => False
+    | M.Continue _ => ∃ σ', handler_full prog acc_pc gdp op (St (p + 1) stk a e (Z.of_nat extra) h) σ'
+    end.
+  Proof using.
+  Admitted. (* INTERFACE: to prove *)
+
   (** One instruction at position [p]: if L2 steps, L3 makes the handler
       step of the same opcode (L2 halts only on STOP). *)
   Lemma progress_pos {m} op p sp accu env extra sto stk a e h o :
@@ -555,8 +575,12 @@ Section progress.
     | M.Continue _ => ∃ σ', handler_full prog acc_pc gdp op (St (p + 1) stk a e (Z.of_nat extra) h) σ'
     end.
   Proof.
-    move=> Hf Hsi Hst Ha He Hgd0 Hl Hnc. have [Hgd _] := Hgd0. dec Hf.
-    case: op Hf Hl Hnc => Hf Hl Hnc.
+    move=> Hf Hsi Hst Ha He Hgd0 Hl Hnc.
+    case Ecc: (is_camlcall op).
+    { move=> Hs; have := progress_camlcall _ _ _ _ _ _ _ _ _ _ _ _ Ecc Hf Hsi Hst Ha He Hgd0 Hs.
+      by case: o {Hs}. }
+    have [Hgd _] := Hgd0. dec Hf.
+    case: op Hf Hl Hnc Ecc => Hf Hl Hnc Ecc.
     - (* ACC0 *) clr; simpl_exec; case Ev: M.nth_val => [v|] //; fin; have [w Hw] := nth_val_inv _ _ _ _ _ Hst Ev; eexists; hA; apply: (h_acc_n _ ACC0 0%nat); [mem|exact Hw].
     - (* ACC1 *) clr; simpl_exec; case Ev: M.nth_val => [v|] //; fin; have [w Hw] := nth_val_inv _ _ _ _ _ Hst Ev; eexists; hA; apply: (h_acc_n _ ACC1 1%nat); [mem|exact Hw].
     - (* ACC2 *) clr; simpl_exec; case Ev: M.nth_val => [v|] //; fin; have [w Hw] := nth_val_inv _ _ _ _ _ Hst Ev; eexists; hA; apply: (h_acc_n _ ACC2 2%nat); [mem|exact Hw].
@@ -616,7 +640,7 @@ Section progress.
     - (* GETGLOBAL *) clr; simpl_exec; case Ec: M.fetch_count => [n|] //; case Eg: nth_error => [v|] //; fin; fcount Ec; (have Hg : field (Vblock default_tag gd) n = Some v by []); case: (field_inv _ _ _ _ _ Hgd Hg ltac:(by move=> ???)) => bg [gbl [w [Egdp [Hbg [Hw _]]]]]; eexists; hY; apply: (hy_getglobal prog acc_pc gdp _ _ _ _ _ _ (Z.of_nat n) bg gbl w Ec); [lia|exact Egdp|exact Hbg|rw Nat2Z.id; exact Hw].
     - (* PUSHGETGLOBAL *) clr; simpl_exec; case Ec: M.fetch_count => [n|] //; case Eg: nth_error => [v|] //; fin; fcount Ec; (have Hg : field (Vblock default_tag gd) n = Some v by []); case: (field_inv _ _ _ _ _ Hgd Hg ltac:(by move=> ???)) => bg [gbl [w [Egdp [Hbg [Hw _]]]]]; eexists; hY; apply: (hy_pushgetglobal prog acc_pc gdp _ _ _ _ _ _ (Z.of_nat n) bg gbl w Ec); [lia|exact Egdp|exact Hbg|rw Nat2Z.id; exact Hw].
     - (* MAKEBLOCK *) clr; simpl_exec; case Ec: M.fetch_count => [[|k]|] //; case Et: M.fetch => [tag|] //; fcount Ec; rw fetch_operand in Et; case: (_ && _) => //; [ fin; eexists; hA; exact: h_makeblock_0 Ec Et | case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock prog _ _ _ _ _ _ (Z.of_nat (S k)) tag b Ec Et); [lia|lia|exact Hb] ].
-    - (* MAKEBLOCK1 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK1 1%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
+    - (* MAKEBLOCK1 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (M.is_lit prog p && (tag =? 0)); [ move=> Hx; suff [s' Eo] : ∃ s', o = M.Continue s'; [ subst o; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK1 1%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb] | move: Hx; repeat (match goal with |- context [match ?x with _ => _ end] => destruct x end); try discriminate; move=> [<-]; eexists; reflexivity ] | ]; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK1 1%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
     - (* MAKEBLOCK2 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK2 2%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
     - (* MAKEBLOCK3 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK3 3%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
     - (* MAKEBLOCK4 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK4 4%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
@@ -712,11 +736,11 @@ Section progress.
     - (* CHECKNEXTDOWNFLOAT *) simpl_exec; by move=> E; discriminate E.
     - (* CHECKNEXTUPFLOATINPLACE *) simpl_exec; by move=> E; discriminate E.
     - (* CHECKNEXTDOWNFLOATINPLACE *) simpl_exec; by move=> E; discriminate E.
-    - (* CHECKCAMLCALL2_1 *) simpl_exec; by move=> E; discriminate E.
-    - (* CHECKCAMLCALL1 *) simpl_exec; by move=> E; discriminate E.
-    - (* CHECKCAMLCALL2 *) simpl_exec; by move=> E; discriminate E.
+    - (* %s *) by [].
+    - (* %s *) by [].
+    - (* %s *) by [].
     - (* CHECKCAMLCALL3 *) simpl_exec; by move=> E; discriminate E.
-    - (* CHECKCAMLCALL3_1 *) simpl_exec; by move=> E; discriminate E.
+    - (* %s *) by [].
     - (* STOP *) simpl_exec; by move=> [<-].
   Qed.
 
@@ -884,7 +908,7 @@ Section progress.
     - (* GETGLOBAL *) done.
     - (* PUSHGETGLOBAL *) done.
     - (* MAKEBLOCK *) move=> tag Ht; move: Hstep; dec Hf; simpl_exec; case: M.fetch_count => [sz|] //; rw fetch_operand Ht; case E: (_ && _) => // _; apply andb_prop in E as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2; rw /max_block_tag in E2; lia.
-    - (* MAKEBLOCK1 *) move=> tag Ht; move: Hstep; dec Hf; simpl_exec; rw fetch_operand Ht; case E: (_ && _) => // _; apply andb_prop in E as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2; rw /max_block_tag in E2; lia.
+    - (* MAKEBLOCK1 *) move=> tag Ht; move: Hstep; dec Hf; simpl_exec; rw fetch_operand Ht; case El: (M.is_lit _ _ && (tag =? 0)); [ move: El => /andb_prop [_ /Z.eqb_eq ->] _; rw /max_block_tag; lia | ]; case E: (_ && _) => // _; apply andb_prop in E as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2; rw /max_block_tag in E2; lia.
     - (* MAKEBLOCK2 *) move=> tag Ht; move: Hstep; dec Hf; simpl_exec; rw fetch_operand Ht; case E: (_ && _) => // _; apply andb_prop in E as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2; rw /max_block_tag in E2; lia.
     - (* MAKEBLOCK3 *) move=> tag Ht; move: Hstep; dec Hf; simpl_exec; rw fetch_operand Ht; case E: (_ && _) => // _; apply andb_prop in E as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2; rw /max_block_tag in E2; lia.
     - (* MAKEBLOCK4 *) move=> tag Ht; move: Hstep; dec Hf; simpl_exec; rw fetch_operand Ht; case E: (_ && _) => // _; apply andb_prop in E as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2; rw /max_block_tag in E2; lia.

@@ -51,16 +51,23 @@
       linking model of Bytegen.v ([Vmsymtable.slot_for_getglobal]).
     - [Kcamlprim o lbl] emits [CHECKCAMLCALL*], the label and the
       relocation [Reloc_caml_prim o], whose global data is the OCaml
-      closure [Vcamlprim o] (vmsymtable.ml:213-252). [Const_blob es] is the
-      block of tag 0 of the elements.
-    - [Kmkparray] emits [MAKEBLOCK1 0] followed by the ghost item [Lmark];
-      [lit_table] lists the positions of these instructions. *)
+      closure [Vcamlprim o] (vmsymtable.ml:213-252). The VM puts the 12
+      OCaml primitives in fixed slots, first in the global data
+      ([make_static_prim], [slot_for_caml_prim]); here the slot is
+      allocated like any relocation. The difference is immaterial: only
+      [gd[slot] = Vcamlprim o] matters, and the code and the global data
+      are produced together. [Const_blob es] is the block of tag 0 of the
+      elements.
+    - [Kmkparray] emits [MAKEBLOCK1 0] followed by the ghost item
+      [Lmark true], and [Kmakeblock 1 t] emits [MAKEBLOCK1 t] followed by
+      [Lmark false]; [lit_table] lists the positions of the former
+      ([Machine.clit]). *)
 
 From Stdlib Require Import List ZArith Arith Bool.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
 From VMC.Spec Require Import ArrOps.
-From VMC.Machine Require Import Opcodes Values PrimInt PrimArray.
+From VMC.Machine Require Import Opcodes Values PrimInt PrimArray Machine.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -100,8 +107,8 @@ Inductive item :=
                                  words before this one *)
 | Ldef (l : label)            (* [define_label env l]: no word *)
 | Slot (r : reloc_info)       (* [slot_for env r] *)
-| Lmark.                      (* ghost, no word: the next word is the
-                                 MAKEBLOCK1 of a literal handle *)
+| Lmark (b : bool).           (* ghost, no word: the two words before are
+                                 a MAKEBLOCK1, of a literal handle iff [b] *)
 
 (** [out_label env l]: relative to the label word itself. *)
 Definition out_label (l : label) : item := Lref l 0.
@@ -165,7 +172,8 @@ Definition emit_instr (i : instruction) : list item :=
       else [Word (op GETGLOBAL); Slot (Reloc_const (Const_b0 i))]
   | Kconst c => [Word (op GETGLOBAL); Slot (Reloc_const c)]
   | Kmakeblock n t =>
-      if (0 <? n)%nat && (n <? 4)%nat then [Word (op MAKEBLOCK1 + Z.of_nat n - 1); Zn t]
+      if (0 <? n)%nat && (n <? 4)%nat then
+        Word (op MAKEBLOCK1 + Z.of_nat n - 1) :: Zn t :: (if (n =? 1)%nat then [Lmark false] else [])
       else [Word (op MAKEBLOCK); Zn n; Zn t]
   | Kmakeswitchblock typlbl swlbl annot sz =>
       [Word (op MAKESWITCHBLOCK); out_label typlbl; out_label swlbl;
@@ -194,7 +202,7 @@ Definition emit_instr (i : instruction) : list item :=
       (* [out env (check_caml_prim_op op); out_label env lbl;
          slot_for_caml_prim env op] *)
       [Word (op (opcode_of_arr_op o)); out_label lbl; Slot (Reloc_caml_prim o)]
-  | Kmkparray => [Word (op MAKEBLOCK1); Zn 0; Lmark]
+  | Kmkparray => [Word (op MAKEBLOCK1); Zn 0; Lmark true]
   | Kstop => [Word (op STOP)]
   end.
 
@@ -271,7 +279,7 @@ Definition emit_code (insns : bytecodes) : list item := emit (2 * #|insns| + 1) 
 (** ** Second pass: placement, labels and relocations *)
 
 Definition item_size (it : item) : Z :=
-  match it with Ldef _ | Lmark => 0 | _ => 1 end.
+  match it with Ldef _ | Lmark _ => 0 | _ => 1 end.
 
 (** The position of each label definition, as an association list. *)
 Fixpoint label_positions (pos : Z) (its : list item) : list (label * Z) :=
@@ -312,7 +320,7 @@ Fixpoint assemble (lbls : list (label * Z)) (pos : Z) (its : list item)
   | Lref l back :: its =>
       let w := assoc_label l lbls - (pos - back) in
       let '(ws, relocs) := assemble lbls (pos + 1) its relocs in (w :: ws, relocs)
-  | Ldef _ :: its | Lmark :: its => assemble lbls pos its relocs
+  | Ldef _ :: its | Lmark _ :: its => assemble lbls pos its relocs
   | Slot r :: its =>
       let '(id, relocs) := enter r relocs in
       let '(ws, relocs) := assemble lbls (pos + 1) its relocs in
@@ -327,11 +335,11 @@ Definition to_memory (segments : list bytecodes) : list Z * list reloc_info :=
 
 (** The ghost table of the literal handles: the positions of the
     [MAKEBLOCK1 0] instructions of the [Kmkparray]s (Bytecodes.v), two
-    words before their [Lmark]. *)
+    words before their [Lmark true]. *)
 Fixpoint lit_positions (pos : Z) (its : list item) : list Z :=
   match its with
   | [] => []
-  | Lmark :: its => (pos - 2)%Z :: lit_positions pos its
+  | Lmark true :: its => (pos - 2)%Z :: lit_positions pos its
   | it :: its => lit_positions (pos + item_size it) its
   end.
 
@@ -479,7 +487,7 @@ Definition max_saved (segments : list bytecodes) : nat :=
 
 Record program := mk_program {
   pg_fv : list fv_elem;
-  pg_code : list Z;
+  pg_code : code;     (* the words, and the ghost table [lit_table] *)
   pg_globals : list value;
   pg_popstop : nat;  (* the last [n] with a [popstop_code n] in the image *)
   pg_makeaccu : nat  (* the number of fragments [MAKEACCU n] in the image *) }.
@@ -489,7 +497,10 @@ Definition compile_program (env : glob_env) (lam : lambda) : program :=
   let '(code, relocs) := to_memory (image_segments env lam) in
   let N := max_saved (image_segments env lam) in
   let M := ge_makeaccu env in
-  mk_program (cp_fv cp) (code ++ static_code N M) (globals env relocs) N M.
+  mk_program (cp_fv cp) (mkCode (code ++ static_code N M) (lit_table (image_segments env lam)))
+    (globals env relocs) N M.
+
+Definition pg_lit (P : program) : list Z := clit (pg_code P).
 
 (** The position of [accumulate] in the code image. *)
 Definition accumulate_pos (P : program) : Z := Z.of_nat (length (pg_code P)) - 1.

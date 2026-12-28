@@ -24,7 +24,7 @@ From VMC.Refine Require Import Repr Sim SimExt SimSwitch.
 Local Open Scope Z_scope.
 
 Section sim_full.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
 
   Context {na : nat}.
   Local Abbreviation repr_gd := (repr_gd_n gd acc_pc fw gdp na).

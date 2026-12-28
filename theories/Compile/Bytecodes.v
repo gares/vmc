@@ -54,7 +54,8 @@ Record annot_switch := mk_annot_switch {
     pre-built constant block, [Lval]), [Const_uint],
     [Const_univ_instance] and [Const_blob es]: the [Const_val] of the
     block of tag 0 holding the elements [es] of a constant array literal
-    ([Vmlambda.as_value 0], hash-consed; [Atom(0)] when [es] is empty),
+    ([Vmlambda.as_value 0], hash-consed; [Atom(0)] when [es] is empty,
+    that is [Vblock 0 []] in L2, as for a MAKEBLOCK of size 0),
     a separate constructor since [SCblock] carries constructor tags. *)
 Inductive structured_constant :=
 | Const_b0 (tag : nat)

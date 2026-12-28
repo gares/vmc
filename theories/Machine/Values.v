@@ -70,9 +70,10 @@
       it, as the VM never reads them on a well-typed array;
     - the OCaml closure of an operation on arrays that the linker puts in
       the global data ([Vmvalues.parray_*], vmsymtable.ml:213-252) is
-      [Vcamlprim op]. Only CHECKCAMLCALL reads it; it has no field, no
-      tag and no code pointer here, so GETGLOBAL on it is stuck (the
-      compiler never emits it).
+      [Vcamlprim op]. Only CHECKCAMLCALL calls it; it has no field, no
+      tag and no code pointer here. GETGLOBAL loads it as any slot, as the
+      VM does, but the compiler never emits a GETGLOBAL on such a slot, and
+      every other instruction is stuck on it.
 
     Room left for later extensions (not defined here):
     - the atoms with tags 3-7 ([ATOM_PROJ_TAG] .. [ATOM_COFIXEVALUATED_TAG],

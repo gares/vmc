@@ -57,7 +57,7 @@ Context `{PT : prim_table}.
 (** ** The code of the functions of a block *)
 
 (** The GRABREC of a function and its operand. *)
-Lemma decode_grabrec c p r q :
+Lemma decode_grabrec (c : Machine.code) p r q :
   Machine.decode c (Values.Cpos p) = Some (Machine.Igrabrec r, q) ->
   Machine.fetch c p = Some (op Opcodes.GRABREC) /\ Machine.fetch_count c (p + 1) = Some r.
 Proof.
@@ -72,14 +72,14 @@ all: match goal with E : Machine.grab_instr _ = _ |- _ => move: E end.
 all: rw /Machine.grab_instr; case: ifP => _ E1; inversion E1.
 Qed.
 
-Lemma fetch_count_operand c p n :
+Lemma fetch_count_operand (c : Machine.code) p n :
   Machine.fetch_count c p = Some n -> Model.operand c p = Some (Z.of_nat n).
 Proof.
 rw /Machine.fetch_count operand_fetch; case: Machine.fetch => [w|] //=.
 by case: Z.ltb_spec => // Hw [<-]; rw Z2Nat.id.
 Qed.
 
-Lemma operand_fetch_count c p n :
+Lemma operand_fetch_count (c : Machine.code) p n :
   Model.operand c p = Some (Z.of_nat n) -> Machine.fetch_count c p = Some n.
 Proof.
 rw /Machine.fetch_count -operand_fetch => -> /=.
@@ -103,10 +103,11 @@ exact: fetch_count_operand Hc.
 Qed.
 
 (** The code of a function slot of the copy ([relaccu_code]). *)
-Lemma makeaccu_decode Sd p n :
-  makeaccu_at Sd p n -> Machine.decode (sd_prog Sd) (Values.Cpos p) = Some (Machine.Imakeaccu n, p + 1)%Z.
+Lemma makeaccu_decode Sd (c : Machine.code) p n :
+  makeaccu_at Sd p n -> Machine.cwords c = sd_prog Sd ->
+  Machine.decode c (Values.Cpos p) = Some (Machine.Imakeaccu n, p + 1)%Z.
 Proof.
-move=> [_ [/is_op_fetch Hf /operand_fetch_count Hc]].
+move=> [_ [Hf Hc]] Ec; move: Hf Hc; rw -Ec => /is_op_fetch Hf /operand_fetch_count Hc.
 by rw /Machine.decode Hf /= Hc.
 Qed.
 
@@ -670,7 +671,7 @@ split.
     move=> j0 Hj0.
     have [p Ep] : is_Some (ps !! j0) by apply: lookup_lt_is_Some_2; lia.
     exists p, (p + 1)%Z; split; first by rw nth_error_map StdppLists.nth_error_lookup Ep.
-    split; first exact: makeaccu_decode (Hps _ _ Ep).
+    split; first exact: makeaccu_decode (Hps _ _ Ep) erefl.
     split; first by right; lia.
     (* the operand of MAKEACCU is a 32-bit word of the code *)
     have [_ [_ Hop]] := Hps _ _ Ep.
@@ -729,7 +730,7 @@ Fixpoint scrut_ok (sl : nat -> Prop) (a : atom) {struct a} : Prop :=
   end.
 
 (** The kinds of the codes of closures ([rocq_kind_of_closure]). *)
-Lemma fetch_kind_fix prog l : Machine.fetch prog l = Some (op GRABREC) ->
+Lemma fetch_kind_fix (prog : Machine.code) l : Machine.fetch prog l = Some (op GRABREC) ->
   kind_of_closure prog l = VCfix /\ is_accumulate prog l = false.
 Proof.
 move=> Hg; split; last by rw /is_accumulate (is_op_fetch_false _ _ _ ACCUMULATE Hg).
@@ -737,7 +738,7 @@ rw /kind_of_closure (is_op_fetch_false _ _ _ GRAB Hg) // (is_op_fetch_false _ _ 
 by rw (proj2 (is_op_fetch _ _ _) Hg).
 Qed.
 
-Lemma fetch_kind_partial prog l : Machine.fetch prog (l - 1) = Some (op RESTART) ->
+Lemma fetch_kind_partial (prog : Machine.code) l : Machine.fetch prog (l - 1) = Some (op RESTART) ->
   Machine.fetch prog l = Some (op GRABREC) ->
   kind_of_closure prog (l - 1) = VCfix_partial /\ is_accumulate prog (l - 1) = false.
 Proof.
@@ -747,7 +748,7 @@ rw /kind_of_closure (is_op_fetch_false _ _ _ GRAB Hr) // (proj2 (is_op_fetch _ _
 by rw (proj2 (is_op_fetch _ _ _) Hg).
 Qed.
 
-Lemma fetch_kind_makeaccu prog p : Machine.fetch prog p = Some (op MAKEACCU) ->
+Lemma fetch_kind_makeaccu (prog : Machine.code) p : Machine.fetch prog p = Some (op MAKEACCU) ->
   kind_of_closure prog p = VCaccu /\ is_accumulate prog p = false.
 Proof.
 move=> Hm; split; last by rw /is_accumulate (is_op_fetch_false _ _ _ ACCUMULATE Hm).
@@ -755,7 +756,7 @@ rw /kind_of_closure (is_op_fetch_false _ _ _ GRAB Hm) // (is_op_fetch_false _ _ 
 by rw (is_op_fetch_false _ _ _ GRABREC Hm) // (proj2 (is_op_fetch _ _ _) Hm).
 Qed.
 
-Lemma fetch_kind_acc prog a : Model.operand prog a = Some (op ACCUMULATE) ->
+Lemma fetch_kind_acc (prog : Machine.code) a : Model.operand prog a = Some (op ACCUMULATE) ->
   kind_of_closure prog a = VCfun /\ is_accumulate prog a = true.
 Proof.
 move=> Ha; have Hf : Machine.fetch prog a = Some (op ACCUMULATE) by rw -operand_fetch.

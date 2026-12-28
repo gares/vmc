@@ -182,7 +182,7 @@ Qed.
     state whose heap loads the global data at [gdp] (hence for
     [vm_step_full]: [ModelCofix.rtc_vm_step_full_co]); [vm_step_pi] is
     the machine of the C loop's postcondition. *)
-Lemma l3_co_of_l2_halt prog gd gdp s0 s' m σ0 σ1 r :
+Lemma l3_co_of_l2_halt (prog : code) gd gdp s0 s' m σ0 σ1 r :
   prog_acc acc_pc prog -> prog_int32 prog ->
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   star prog gd s0 s' -> step_rel prog gd s' (Halt s') -> VMC.Refine.Sim.accu_ok prog gd s0 ->

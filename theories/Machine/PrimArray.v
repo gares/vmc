@@ -101,3 +101,43 @@ Definition value_of_arr_res (r : arr_res value) : value :=
 Definition arr_exec (op : arr_op) (args : list value) : option value :=
   let view := match op with Arrayset => val_handle | _ => val_arr_ro end in
   option_map value_of_arr_res (arr_eval val_int view op args).
+
+(** A property of values that holds of integers, of a handle exactly when
+    it holds of its elements and default, and of the fields of a block of
+    tag 0 when it holds of the block, holds of the result of a call whose
+    arguments have it. *)
+Lemma arr_exec_pres (P : value -> Prop) op args r :
+  (forall es d, Forall P es -> P d -> P (Varray es d)) ->
+  (forall es d, P (Varray es d) -> Forall P es /\ P d) ->
+  (forall i, P (Vint i)) ->
+  (forall fs, P (Vblock 0 fs) -> Forall P fs) ->
+  Forall P args -> arr_exec op args = Some r -> P r.
+Proof.
+move=> Ha Ha' Hi Hb Hargs.
+have Hro : forall v es d, P v -> val_arr_ro v = Some (es, d) -> Forall P es /\ P d.
+{ move=> v es d Hv; rw /val_arr_ro.
+  case: v Hv => //; last by move=> es' d' Hv [<- <-]; exact: Ha'.
+  move=> [|?|?] fs Hv //.
+  case: fs Hv => [|k [|? ?]] // Hv.
+  - move: (Hb _ Hv) => /Forall_cons_iff [Hk _]. clear Hv.
+    case: k Hk => // - [|?|?] // [|ar [|d0 [|? ?]]] // Hk; case: ar Hk => // - [|?|?] // es0 Hk;
+      move: (Hb _ Hk) => /Forall_cons_iff [Har /Forall_cons_iff [Hd0 _]] [<- <-].
+    by split; [exact: Hb|].
+  - clear Hv; repeat (match goal with |- context [match ?x with _ => _ end] => destruct x end); done. }
+have Hh : forall v es d, P v -> val_handle v = Some (es, d) -> Forall P es /\ P d.
+{ by move=> [] // es' d' es d Hv [<- <-]; exact: Ha'. }
+rw /arr_exec.
+case: op; case: args Hargs => [|a [|b [|c [|? ?]]]] Hargs //=;
+  repeat match goal with |- context [match ?x with _ => _ end] => let E := fresh "E" in destruct x eqn:E end;
+  move=> //= [<-] /=.
+all: move: Hargs => /Forall_cons_iff [Pa Hargs]; try move: Hargs => /Forall_cons_iff [Pb Hargs];
+  try move: Hargs => /Forall_cons_iff [Pc Hargs].
+- by apply: Ha => //; rw /arr_make; elim: (trunc_size i) => //= n IH; constructor.
+- have [Hl Hv] := Hro _ _ _ Pa E. rw /arr_get. clear E0 E.
+  by elim: l Hl (int_nat i) => [|x l IH] Hl [|n] //=; inversion Hl; auto.
+- by have [] := Hro _ _ _ Pa E.
+- have [Hl Hv] := Hh _ _ _ Pa E. apply: Ha => //. rw /arr_set. clear E0 E.
+  by elim: l Hl (int_nat i) => [|x l IH] Hl [|n] //=; inversion Hl; constructor => //; apply: IH.
+- by have [Hl Hv] := Hro _ _ _ Pa E; apply: Ha.
+- exact: Hi.
+Qed.

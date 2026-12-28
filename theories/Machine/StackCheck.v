@@ -201,6 +201,8 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
          arguments, or call the constant as APPLY1 / APPLY2 / APPLY3 *)
       | Icheckint63g op _ =>
           (4 <=? r.1)%nat && (4 <=? r.2)%nat && succ_le T p' (- Z.of_nat (prim_arity op - 1)) r
+      | Imkparray => succ_le T p' 0 r
+      | Icamlcall _ _ _ => false
       end
     end
   end.
@@ -288,6 +290,8 @@ Section sweep.
       | Isetfield _ => sl p' (- 1)
       | Icheckint63 _ _ => omax (Some (4, 4)%nat) (sl p' (- 1))
       | Icheckint63g op _ => omax (Some (4, 4)%nat) (sl p' (- Z.of_nat (prim_arity op - 1)))
+      | Imkparray => sl p' 0
+      | Icamlcall _ _ _ => None
       end
     end.
 End sweep.
@@ -805,6 +809,7 @@ destruct op; cbn iota beta zeta;
          | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         | |- context [if ?b then _ else _] => destruct b
          end;
   move=> H; try discriminate H.
 injection H as _ <-. lia.
@@ -1202,6 +1207,14 @@ case: i Hd Hex Hok Hplain => /=.
   apply/forallb_forall => x /(subst_inst_levels_in _ _ _ _ Er) [] Hx.
   + exact: (proj1 (forallb_forall _ _) Hli _ Hx).
   + exact: (proj1 (forallb_forall _ _) Hlu _ Hx).
+(* Icamlcall: rejected by the check *)
+- by move=> k lbl n Hd Hx.
+(* Imkparray *)
+- move=> Hd Hx Hok Hp. clear Hsw. move: Hp.
+  case: accu Ha Hx => // - [] // [|v [|d [|]]] //=; case: v => // - [] // es; rw !andbT.
+  move=> /andP [Hes Hd'] [<-] Hp. apply: Hp => //.
+  constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
+  by move: Hes => /= Hes; rw /= Hes Hd'.
 (* Istop *)
 - done.
 Qed.
@@ -1302,6 +1315,7 @@ destruct op; cbn iota beta zeta;
          | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         | |- context [if ?b then _ else _] => destruct b
          end;
   move=> H; try discriminate H; injection H as <- <-; split=> //=.
 Qed.
@@ -1318,6 +1332,7 @@ destruct op; cbn iota beta zeta;
          | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         | |- context [if ?b then _ else _] => destruct b
          end;
   move=> H; try discriminate H; injection H as <- <-; move=> //= _; auto.
 Qed.

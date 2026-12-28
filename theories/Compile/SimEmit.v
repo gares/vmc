@@ -33,6 +33,7 @@ From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Machine Require Import Opcodes Values Machine Dyn.
 From VMC.Machine Require StackCheck.
+From VMC.Machine Require Import PrimArray.
 From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
@@ -53,7 +54,7 @@ Fixpoint placed (q : Z) (its : list item) : Prop :=
   | Word w :: its => fetch c q = Some w /\ placed (q + 1) its
   | Lref l back :: its => fetch c q = Some (lpos l - (q - back))%Z /\ placed (q + 1) its
   | Ldef l :: its => lpos l = q /\ placed q its
-  | Lmark :: its => placed q its
+  | Lmark b :: its => is_lit c (q - 2) = b /\ placed q its
   | Slot r :: its =>
       (exists id : nat, fetch c q = Some (Z.of_nat id) /\
                         nth_error gd id = Some (value_of_reloc ge r)) /\
@@ -76,8 +77,7 @@ elim: a q => [|it a IH] q; cbn [placed isize app].
   by rw Z.add_0_r; tauto.
 have E1 : (q + (1 + isize a) = q + 1 + isize a)%Z by lia.
 have E0 : (q + (0 + isize a) = q + isize a)%Z by lia.
-case: it => [w|l bk|l|r|]; cbn [item_size]; rw ?E1 ?E0.
-5: exact: IH.
+case: it => [w|l bk|l|r|bm]; cbn [item_size]; rw ?E1 ?E0.
 all: split => [[H1 /IH [H2 H3]]|[[H1 H2] H3]] //.
 all: by split => //; apply/IH.
 Qed.
@@ -425,7 +425,7 @@ Definition dinstr (i : instruction) : option instr :=
   | Kprim _ _ => None
   | Kcamlprim _ _ => None
   | Kbranch l => Some (Ibranch (lpos l))
-  | Kmkparray => Some (Imakeblock 1 0)
+  | Kmkparray => Some Imkparray
   | Kmakeblock n t => Some (Imakeblock n (Z.of_nat t))
   | Kpushfields n => Some (Ipushfields n)
   | Kfield n => Some (Igetfield n)
@@ -453,6 +453,7 @@ Local Arguments fetch_count : simpl never.
 Local Ltac dec :=
   repeat match goal with
   | H : placed _ (_ :: _) |- _ => cbn [SimEmit.placed Zn] in H
+  | H : placed _ (if (_ =? _)%nat then _ else _) |- _ => cbn [Nat.eqb] in H
   | H : _ /\ _ |- _ => case: H => ? ?
   | H : True |- _ => clear H
   end;
@@ -468,6 +469,10 @@ Local Ltac dec :=
       end
     | match goal with
       | H : fetch c ?p = Some _ |- context [fetch c ?p] => rw H
+      end
+    | match goal with
+      | H : is_lit c ?x = ?b |- context [is_lit c ?y] =>
+          have -> : is_lit c y = b by (have -> : y = x by lia); exact H
       end
     | rw opcode_of_word_op
     | rw opcode_of_word_addS
@@ -896,6 +901,20 @@ Proof.
 move=> Hi /= [Hf [[id [Hid Hgd]] _]]; exists id; split => //.
 rw /decode Hf opcode_of_word_op.
 by case: po {Hf} Hi => //= _; rw (fetch_count_nat _ _ Hid); do 2 f_equal; lia.
+Qed.
+
+(** CHECKCAMLCALL* reads its label and the global data slot of the OCaml
+    closure of the operation. *)
+Lemma decode_camlcall o l q :
+  placed q (emit_instr (Kcamlprim o l)) ->
+  exists id, nth_error gd id = Some (value_of_reloc ge (Reloc_caml_prim o)) /\
+    decode c (Cpos q) = Some (Icamlcall (camlcall_of_arr_op o) (lpos l) id, (q + 3)%Z).
+Proof.
+move=> /= [Hf [Hl [[id [Hid Hgd]] _]]]; exists id; split => //.
+rw /decode Hf opcode_of_word_op.
+have Hn := fetch_count_nat _ _ Hid.
+case: o {Hf Hgd} => /=.
+all: rw Hl Hn; do 2 f_equal; [congr Icamlcall|]; lia.
 Qed.
 
 (** One fused window of straight-line instructions runs as one machine

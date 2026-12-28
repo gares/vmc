@@ -60,12 +60,12 @@ Qed.
 
 (** The L2 states that the L3 model covers: no cofixpoint is built,
     matched or projected ([l2_nocofix]). *)
-Definition l2_nocofix_ok (prog : list Z) (s : M.state) : Prop :=
+Definition l2_nocofix_ok (prog : M.code) (s : M.state) : Prop :=
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_nocofix op s.
 
 (** The conditions on reachable L2 states that L2 safety does not give. *)
-Definition l2_ok_n (prog : list Z) (gd : list value) (na : nat) (s : M.state) : Prop :=
+Definition l2_ok_n (prog : M.code) (gd : list value) (na : nat) (s : M.state) : Prop :=
   pam_ok prog s ∧
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_instr_n prog gd na op p s.
@@ -85,7 +85,7 @@ Definition l2_pending (s : M.state) : Prop :=
   ∀ q, M.st_pc s = Cpos q → (M.st_extra s ≤ length (M.st_sp s))%nat.
 
 Section safe.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
@@ -226,12 +226,12 @@ End safe.
     hold (Refine/Boundary.v) and [l2_ok] reduces to its dynamic part
     [l2_dyn_ok]: PUSHACCMANY copying values, and the conditions [l2_dyn]
     on the state. *)
-Definition l2_dyn_ok (prog : list Z) (s : M.state) : Prop :=
+Definition l2_dyn_ok (prog : M.code) (s : M.state) : Prop :=
   pam_ok prog s ∧
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_dyn prog op p s.
 
-Lemma l2_ok_of_bound (B : Z → bool) {na} prog gd s0 :
+Lemma l2_ok_of_bound (B : Z → bool) {na} (prog : M.code) gd s0 :
   (∀ q, B q = true → CodeBound.lcheck B na gd prog q) →
   (∀ q, B q = true → 0 ≤ q ≤ Z.of_nat (length prog)) →
   prog_small prog → forallb (CodeBound.vb B) gd = true → CodeBound.binv B s0 →
@@ -249,7 +249,7 @@ Qed.
 
 (** [l2_dyn_ok] from [Dyn.dyn] (which the simulation gives on the runs of
     compiled code). *)
-Lemma l2_dyn_ok_of_dyn prog gd s0 :
+Lemma l2_dyn_ok_of_dyn (prog : M.code) gd s0 :
   prog_small prog → safe prog gd s0 →
   (∀ s, M.star prog gd s0 s → Dyn.dyn prog s) →
   ∀ s, M.star prog gd s0 s → l2_dyn_ok prog s.

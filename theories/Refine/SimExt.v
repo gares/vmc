@@ -25,7 +25,7 @@ From VMC.Refine Require Import Repr Sim.
 Local Open Scope Z_scope.
 
 Section sim_ext.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
 

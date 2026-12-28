@@ -31,7 +31,7 @@ Local Open Scope Z_scope.
 Section pre.
 Variables (acc_pc : Z) (fw : nat -> Model.word).
 
-Theorem vm_safe_pi_reentry (B : Z -> bool) {na} prog gd gdp m cap σ0 s0 sf :
+Theorem vm_safe_pi_reentry (B : Z -> bool) {na} (prog : code) gd gdp m cap σ0 s0 sf :
   prog_acc acc_pc prog -> Boundary.prog_small prog ->
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   (forall q, B q = true -> CodeBound.lcheck B na gd prog q) ->

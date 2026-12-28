@@ -32,7 +32,8 @@ From VMC.Compile Require Import Link.
 From VMC.Compile Require StaticSyn.
 From VMC.Refine Require Load.
 From VMC.Main Require Import Top VmCheck.
-From VMC.Machine Require Values.
+From VMC.Machine Require Values Machine.
+Coercion Machine.cwords : Machine.code >-> list.
 From VMC.Test Require TopApplicable TypesApplicable UnivApplicable PolyIndApplicable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Spec Require Import PrimRed RewRules RewPrim RewMeta.

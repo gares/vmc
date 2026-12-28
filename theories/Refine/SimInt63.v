@@ -58,7 +58,7 @@ Local Open Scope Z_scope.
     operand, and [accu] and the stack arguments are not return addresses
     ([l2_noret_g], for [c_ok_ig]).
     The other instructions keep the conditions of [l2_instr_co]. *)
-Definition l2_instr_pi (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
+Definition l2_instr_pi (prog : M.code) (op : opcode) (p : Z) (s : M.state) : Prop :=
   if PrimInt.prim_op_of_opcode op is Some _ then
     (∀ n, operand prog (p + 1) = Some n → 0 ≤ n) ∧ l2_noret s
   else if PrimInt.prim_op_of_opcode_g op is Some pop then
@@ -66,7 +66,7 @@ Definition l2_instr_pi (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Pro
   else if op is SUBSTINSTANCE then True
   else l2_instr_co prog op p s.
 
-Definition l2_pi_ok (prog : list Z) (s : M.state) : Prop :=
+Definition l2_pi_ok (prog : M.code) (s : M.state) : Prop :=
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_instr_pi prog op p s.
 
@@ -120,7 +120,7 @@ Qed.
 
 (** ** Decoding and executing CHECK<OP>INT63 *)
 
-Lemma decode_checkint63 prog op pop p :
+Lemma decode_checkint63 (prog : M.code) op pop p :
   operand prog p = Some (Z.of_nat (opcode_number op)) → PrimInt.prim_op_of_opcode op = Some pop →
   M.decode prog (Cpos p) =
     match M.fetch_count prog (p + 1) with
@@ -133,7 +133,7 @@ Proof.
   case: M.fetch_count => [n|]; case: op Hf Hpop => // _ [<-] //.
 Qed.
 
-Lemma decode_checkint63g prog op pop p :
+Lemma decode_checkint63g (prog : M.code) op pop p :
   operand prog p = Some (Z.of_nat (opcode_number op)) → PrimInt.prim_op_of_opcode_g op = Some pop →
   M.decode prog (Cpos p) =
     match M.fetch_count prog (p + 1) with
@@ -148,7 +148,7 @@ Qed.
 
 (** The fallback of the check: not two immediates, no foreign value and
     no saved count ([M.is_opaque]). *)
-Lemma exec_checkint63_apply prog gd pop n p pc y sp accu env extra sto :
+Lemma exec_checkint63_apply (prog : M.code) gd pop n p pc y sp accu env extra sto :
   (M.is_imm accu && M.is_imm y) = false → (M.is_opaque accu || M.is_opaque y) = false →
   M.exec prog gd (M.Icheckint63 pop n) p (M.mkState pc (SVal y :: sp) accu env extra sto) =
     match nth_error gd n with
@@ -166,7 +166,7 @@ Proof.
 Qed.
 
 (** A foreign argument or a saved count: the check is stuck. *)
-Lemma exec_checkint63_foreign prog gd pop n p pc y sp accu env extra sto :
+Lemma exec_checkint63_foreign (prog : M.code) gd pop n p pc y sp accu env extra sto :
   (M.is_opaque accu || M.is_opaque y) = true →
   M.exec prog gd (M.Icheckint63 pop n) p (M.mkState pc (SVal y :: sp) accu env extra sto) = None.
 Proof.
@@ -175,7 +175,7 @@ Proof.
 Qed.
 
 Section sim_int63.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).

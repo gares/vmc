@@ -65,7 +65,7 @@ Context `{PT : prim_table}.
     ([Sim.accu_ok]: [Slice.compile_program_accu_ok_nw] for compiled code). *)
 
 Section Final.
-Context (prog : list Z) (gd : list Values.value) (acc_pc : Z) (fw : nat -> Model.word)
+Context (prog : code) (gd : list Values.value) (acc_pc : Z) (fw : nat -> Model.word)
   (gdp : Model.iroots).
 Hypothesis Hacc : prog_acc acc_pc prog.
 Hypothesis H32 : prog_int32 prog.

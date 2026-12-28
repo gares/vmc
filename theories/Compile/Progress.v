@@ -1439,14 +1439,15 @@ case: Hu => [Eu|Hnc].
 by move: Hk; rw /prim_const_ok; case E: (ccode Σ kn) => [[m b|kn'||nu m b]|] //= _; exact: Hnc E.
 Qed.
 
-Lemma not_wrong_camlprim_inst_none ρ kn u op p args vs :
-  eval_args_ok ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
-  L.inst_eval (L.cur_inst ρ) u = None ->
+(* lot E: as stated, this needs a hypothesis like [Hsl] of [not_wrong_gen_all]
+   (no slot has the type [int] nor [array A]), to add there *)
+Lemma not_wrong_camlprim_slot sl ρ kn u op p args vs :
+  eval_args_ok ρ args vs -> Exists (slot sl) (firstn (L.arr_ntested op) vs) ->
   forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
 Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: goes away when w_camlprim_const loses its third disjunct *)
+Admitted. (* INTERFACE: to prove *)
 
 Lemma not_wrong_gen_all (sl : nat -> Prop)
   (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) :
@@ -1719,10 +1720,8 @@ apply: wrong_all_mut.
 - exact: not_wrong_camlprim_args.
 - exact: not_wrong_camlprim_stuck.
 - exact: not_wrong_camlprim_param.
-- move=> ρ kn u op p args vs Hvs Hex [Hu|[Hk|Hi]].
-  + exact: not_wrong_camlprim_const Hvs Hex (or_introl Hu).
-  + exact: not_wrong_camlprim_const Hvs Hex (or_intror Hk).
-  + exact: not_wrong_camlprim_inst_none Hvs Hex Hi.
+- exact: not_wrong_camlprim_const.
+- exact: not_wrong_camlprim_slot.
 - (* the head of a list of arguments *)
   move=> ρ l ls Hw IH ι ts σ m [Hlen Hm] Hρ Hcl Hwts /= /andP [Hl _] Hc Hf.
   case: ts Hlen Hm Hcl Hwts => [//|t0 ts0] [Hlen] Hm Hcl Hwts.

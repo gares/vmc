@@ -542,31 +542,6 @@ have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
 exact: ok_camlprim (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hnc Hev.
 Qed.
 
-(* lot E *)
-Lemma ok_of_wt_camlprim_accu ρ kn u u' op p args vp vs :
-  eval ρ p vp -> (forall ι t σ, otr t p -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
-     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ p vp) ->
-  eval_args ρ args vs -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ ρ σ ι ->
-     (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
-     eval_args_ok ρ args vs) ->
-  existsb is_closure_val (firstn (arr_ntested op) vs) ->
-  u <> [] -> ccode Σ kn = Some BCconstant -> inst_eval (cur_inst ρ) u = Some u' ->
-  (forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
-     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs))).
-Proof using wfΣ Hcc Hmk HPT MB SR CB.
-move=> _ IHp _ IHargs Hnc Hne Hk Hu ι t σ /otr_Lcamlprim_inv [targs [Hs [Hop [_ Eargs]]]] Hρ Hc0 Hwt0.
-case: targs Eargs Hs => [|tp targs] Eargs Hs; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
-have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
-move: Hwt; rw inst_term_mkApps subst_mkApps => Hwt.
-have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
-inversion Hwargs as [|? ? Hwp Hwargs']; subst.
-rw -map_subst_inst in Hwargs'.
-have [Hcp Hcargs] : (ι = None \/ closedn #|σ| tp) /\ (ι = None \/ forallb (closedn #|σ|) targs).
-  by case: Hc => [->|]; [split; left|rw PCUICClosed.closedn_mkApps => /andP [_ /= /andP [? ?]]; split; right].
-exact: ok_camlprim_accu (IHp _ _ _ Ep Hρ Hcp Hwp)
-  (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hnc Hne Hk Hu.
-Qed.
-
 (** No tested argument of a well-typed operation on arrays is the function
     [i > 0] of a block of fixpoints, not applied: an [Infix_tag] pointer in
     the VM, on which [Is_accu] is false. *)
@@ -594,6 +569,32 @@ rw map_subst_inst in Hargs.
 have [H _] := camlprim_tested Σ wfΣ HPT Γ kn op ui (subst0 σ (inst_term ι tp))
   (map (subst0 σ) (map (inst_term ι) targs)) _ _ Hop ltac:(by rw !length_map; case: Hlen) Hwt Hargs Hvs.
 exact: (Forall_impl H (fun v Hv ρ' defs i => Hv ρ' defs (S i))).
+Qed.
+(* lot E *)
+Lemma ok_of_wt_camlprim_accu ρ kn u u' op p args vp vs :
+  eval ρ p vp -> (forall ι t σ, otr t p -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ p vp) ->
+  eval_args ρ args vs -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ ρ σ ι ->
+     (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+     eval_args_ok ρ args vs) ->
+  existsb is_closure_val (firstn (arr_ntested op) vs) ->
+  u <> [] -> ccode Σ kn = Some BCconstant -> inst_eval (cur_inst ρ) u = Some u' ->
+  (forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs))).
+Proof using wfΣ Hcc Hmk HPT MB SR CB.
+move=> _ IHp Hargs0 IHargs Hnc Hne Hk Hu ι t σ Ht Hρ Hc0 Hwt0.
+have Hnf := camlprim_tested_not_infix _ _ _ _ _ _ _ _ _ _ Hargs0 Ht Hρ Hc0 Hwt0.
+move: Ht => /otr_Lcamlprim_inv [targs [Hs [Hop [_ Eargs]]]].
+case: targs Eargs Hs => [|tp targs] Eargs Hs; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
+have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+move: Hwt; rw inst_term_mkApps subst_mkApps => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+have [Hcp Hcargs] : (ι = None \/ closedn #|σ| tp) /\ (ι = None \/ forallb (closedn #|σ|) targs).
+  by case: Hc => [->|]; [split; left|rw PCUICClosed.closedn_mkApps => /andP [_ /= /andP [? ?]]; split; right].
+exact: ok_camlprim_accu (IHp _ _ _ Ep Hρ Hcp Hwp)
+  (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hnc Hnf Hne Hk Hu.
 Qed.
 
 (** [eval_ok], by mutual induction on the evaluation, for code run in any

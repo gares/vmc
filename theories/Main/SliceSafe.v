@@ -78,7 +78,7 @@ Definition co_args_ok (s : state) : Prop :=
     of the body), which [Boundary.prog_small] bounds by [2^29]. On the
     runs of compiled code, [Dyn.dyn] comes from the L1–L2 simulation
     ([compile_program_dyn_typed], [SimProgram.compile_program_dyn]). *)
-Lemma co_args_of_dyn prog gd s o p op :
+Lemma co_args_of_dyn (prog : code) gd s o p op :
   Boundary.prog_small prog -> step_rel prog gd s o -> Dyn.dyn prog s -> st_pc s = Cpos p ->
   Machine.fetch prog p = Some (Z.of_nat (Opcodes.opcode_number op)) ->
   op = Opcodes.MAKESWITCHBLOCK \/ op = Opcodes.PROJ -> co_args_ok s.
@@ -112,7 +112,7 @@ Qed.
     ([fetch_count]), is then non-negative. The dynamic one, of MAKESWITCHBLOCK and PROJ,
     is [co_args_ok], from [Dyn.dyn] on the run ([Hdyn], [co_args_of_dyn]);
     so is the one of a check ([SimInt63Ret.l2_noret]). *)
-Lemma l2_pi_ok_of_bound (B : Z -> bool) {na} prog gd s0 :
+Lemma l2_pi_ok_of_bound (B : Z -> bool) {na} (prog : code) gd s0 :
   (forall q, B q = true -> CodeBound.lcheck B na gd prog q) ->
   (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
   Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->

@@ -249,7 +249,7 @@ split.
     move=> j0 Hj0.
     have [p Ep] : is_Some (ps !! j0) by apply: lookup_lt_is_Some_2; lia.
     exists p, (p + 1)%Z; split; first by rw nth_error_map StdppLists.nth_error_lookup Ep.
-    split; first exact: makeaccu_decode (Hps _ _ Ep).
+    split; first exact: makeaccu_decode (Hps _ _ Ep) erefl.
     split; first by right; lia.
     (* the operand of MAKEACCU is a 32-bit word of the code *)
     have [_ [_ Hop]] := Hps _ _ Ep.

@@ -301,7 +301,8 @@ Definition load_vals (fuel : nat) (ge0 : glob_env) (tab : ctab) (lam : lambda)
   let ge := link_env ge0 tab [] in
   let segs := image_segments ge lam in
   let '(code, relocs) := to_memory_fast segs in
-  load_from fuel (code ++ static_code (max_saved segs) (ge_makeaccu ge)) relocs (globals ge relocs)
+  load_from fuel (mkCode (code ++ static_code (max_saved segs) (ge_makeaccu ge)) (lit_table segs)) relocs
+    (globals ge relocs)
     (combine (map (fun kb => kb.1.1) (links tab)) (image_starts ge lam)) [].
 
 (** ** The checks *)
@@ -634,8 +635,9 @@ Proof.
 move=> Hwf Hwfl Hlk Hlp Hax Hev Hr P.
 have Hpl : placed ge (pg_code P) (pg_globals P) (prog_lpos ge lam) 0 (prog_items ge lam).
 { rw /P /compile_program; case Em: to_memory => [code relocs] /=.
-  have := image_placed ge lam ak _ _ _ Hwf Hwfl Em.
-  exact: placed_prefix (ex_intro _ (static_code _ _) erefl) (prefix_refl _). }
+  have Hp := image_placed ge lam ak _ _ _ Hwf Hwfl Em.
+  apply: (placed_prefix _ (mkCode code (image_lit ge lam)) _ _ _ _ _ _ _ _ (prefix_refl _) Hp) => //.
+  by eexists. }
 move: Hpl; rw prog_items_app => /placed_app [_]; rw Z.add_0_l => /link_starts_placed Hpl.
 have Hpoly : forall kn nu m b, G kn = Some (BCdefined_poly nu m b) -> 0 < nu ->
     exists lbl, ge_const_val ge kn = Vclos (Cpos (prog_lpos ge lam lbl)) closure_info [] /\

@@ -24,8 +24,11 @@ Open Scope Z_scope.
     code image ([Emit.static_code]), for the largest size operand [N] of
     their MAKESWITCHBLOCKs: 0 in [mk_program], and without MAKEACCU fragments. *)
 Definition mk_program_sw (N : nat) (fv : list fv_elem) (code : list Z) (gd : list value) : program :=
-  Emit.mk_program fv (code ++ static_code N 0) gd N 0.
+  Emit.mk_program fv (plain_code (code ++ static_code N 0)) gd N 0.
 Definition mk_program := mk_program_sw 0.
+(** With the table of the literal handles [lits]. *)
+Definition mk_program_lit (lits : list Z) (fv : list fv_elem) (code : list Z) (gd : list value) : program :=
+  Emit.mk_program fv (mkCode (code ++ static_code 0 0) lits) gd 0 0.
 
 (** An inductive type with one constant constructor (tag 0) and two
     constructors with arguments (tags 1 and 2, arities 1 and 2). *)
@@ -826,7 +829,7 @@ Proof. by vm_compute. Qed.
 
 Example t23_code :
   compile_program ge t23 =
-  mk_program []
+  mk_program_lit [10] []
     [ op CONST0             (* 0: the default                  *)
     ; op PUSHCONSTINT; 4    (* 1                               *)
     ; op PUSHCONST3         (* 3                               *)
@@ -863,7 +866,7 @@ Example t24_instructions :
 Proof. by vm_compute. Qed.
 
 Example t24_code :
-  pg_code (compile_program ge t24) =
+  cwords (pg_code (compile_program ge t24)) =
     [ op CONST1             (* 0: the index                    *)
     ; op PUSHCONST0         (* 1: Kpush; the default of t23    *)
     ; op PUSHCONSTINT; 4    (* 2                               *)
@@ -881,4 +884,7 @@ Example t24_code :
     ; op APPLY3             (* 24                              *)
     ; op BRANCH; -10 ]      (* 25: label 0                     *)
     ++ static_code 0 0.
+Proof. by vm_compute. Qed.
+
+Example t24_lits : pg_lit (compile_program ge t24) = [11].
 Proof. by vm_compute. Qed.

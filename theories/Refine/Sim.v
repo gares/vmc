@@ -40,7 +40,7 @@ Local Open Scope Z_scope.
 
 (** ** Facts about the L2 helper functions *)
 
-Lemma fetch_operand c i : M.fetch c i = operand c i.
+Lemma fetch_operand (c : M.code) i : M.fetch c i = operand c i.
 Proof.
   rw /M.fetch /operand nth_error_lookup.
   case: (Z.ltb_spec i 0) => Hi.
@@ -48,7 +48,7 @@ Proof.
   - by rw bool_decide_true.
 Qed.
 
-Lemma fetch_count_of c p w :
+Lemma fetch_count_of (c : M.code) p w :
   operand c p = Some w → 0 ≤ w → M.fetch_count c p = Some (Z.to_nat w).
 Proof.
   move=> Hw Hpos. rw /M.fetch_count fetch_operand Hw /=.
@@ -65,7 +65,7 @@ Qed.
     the runs of compiled code a cofixpoint atom is only found in a cell
     (Compile/Sim.v: a cofixpoint applied to arguments is a new cell). *)
 Section sim.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
 
@@ -131,7 +131,7 @@ Section sim.
     rw /M.nth_val nth_error_lookup Hi. by case: i {Hi} Hiw => // v' Hv' [<-].
   Qed.
 
-  Lemma fetch_count_neg c p w : operand c p = Some w → w < 0 → M.fetch_count c p = None.
+  Lemma fetch_count_neg (c : M.code) p w : operand c p = Some w → w < 0 → M.fetch_count c p = None.
   Proof.
     move=> Hw Hneg. rw /M.fetch_count fetch_operand Hw /=.
     by have -> : (w <? 0) = true by apply Z.ltb_lt.
@@ -165,6 +165,22 @@ Section sim.
   Local Ltac same := eexists _, _; split; first done; split; last exact: repr_ext_refl.
   Local Ltac grow Hsub :=
     eexists _, _; split; first done; split; last (apply: repr_ext_weaken; exact: Hsub).
+
+  (** [MAKEBLOCK1 0] at a position of the table of the literal handles
+      ([Imkparray]): the handle becomes OCaml's. A placeholder of the
+      interface: the L3 model of the adoption of the handle replaces
+      the plain block of the C by an array handle. *)
+  (* lot F *)
+  Lemma mkparray_refine {m} pc stk accu3 env3 x h b sp accu env extra sto o :
+    M.is_lit prog (pc - 1) = true → operand prog pc = Some 0 →
+    Forall2 (repr_item m h) sp stk → repr_val m h accu accu3 → repr_val m h env env3 →
+    x = Z.of_nat extra → store_inv m h sto → h !! b = None →
+    M.exec prog gd M.Imkparray (pc + 1) (M.mkState (Cpos (pc - 1)) sp accu env extra sto) = Some o →
+    ∃ s' m', o = M.Continue s' ∧
+      repr_state m' (St (pc + 1) stk (WPtr b) env3 x (<[b := Block 0 [accu3]]> h)) s' ∧
+      repr_ext m h m' (<[b := Block 0 [accu3]]> h).
+  Proof using.
+  Admitted. (* INTERFACE: to prove *)
 
   Theorem handler_refine {m} op σ0 σ' : handler prog op σ0 σ' →
     ∀ pc2 sp accu env extra sto o,
@@ -219,6 +235,11 @@ Section sim.
       have Hsub : h ⊆ <[b := Block tag (accu3 :: take (n - 1) stk)]> h
         by exact: insert_subseteq.
       split_mem Hmem; move: Hstep; dec Hf; rw fetch_operand Htag; simpl_exec;
+      [ case Elit: (M.is_lit prog (pc - 1) && (tag =? 0));
+        [ apply andb_prop in Elit as [Hlit Et]; apply Z.eqb_eq in Et; subst tag; rw drop_0 /=;
+          exact: (mkparray_refine _ _ _ _ _ _ _ _ _ _ _ _ _ Hlit Htag Hst Ha He eq_refl Hsi Hb)
+        | ]
+      | | | ];
       (case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp']|] // [<-];
        case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hlfs; subst sp;
        case: (repr_stack_app _ _ _ _ Hst); rw Hlfs => Hfs Hsp';

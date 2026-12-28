@@ -270,9 +270,13 @@ apply: eval_ok_all_mut => /=.
 - move=> ρ kn u op p args vs r _ IH Hc Hr.
   have [r' [Hr' <-]] := arr_eval_ren f op vs r Hr.
   by apply: ok_camlprim IH _ Hr'; rw firstn_map existsb_closure_ren.
-- move=> ρ kn u u' op p args vp vs _ IHp _ IH Hc Hne Hg Hu.
-  apply: ok_camlprim_accu IHp IH _ Hne Hg _; first by rw firstn_map existsb_closure_ren.
-  by rw cur_inst_ren.
+- move=> ρ kn u u' op p args vp vs _ IHp _ IH Hc Hnf Hne Hg Hu.
+  apply: ok_camlprim_accu IHp IH _ _ Hne Hg _; first by rw firstn_map existsb_closure_ren.
+  + rw firstn_map; elim: (firstn _ vs) Hnf => [|v l IHl] H /=; first by constructor.
+    inversion H as [|? ? Hv Hl]; subst; constructor; last exact: IHl.
+    move=> ρ' defs i; case: v Hv {H Hl IHl} => //= ρ0 d0 j a0 Hv [_ Ed Ej Ea]; subst.
+    by case: a0 Ea Hv => //= _ Hv; exact: Hv _ _ _ erefl.
+  + by rw cur_inst_ren.
 - move=> *; econstructor.
 - move=> *; econstructor; eauto.
 - move=> ρ n b vs v Hne Hlen _ IH; apply: ok_apply_exact.

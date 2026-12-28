@@ -33,7 +33,7 @@ Lemma prog_small_int32 prog : prog_small prog → Forall (λ w, - 2 ^ 31 ≤ w <
 Proof. move=> H. apply: (Forall_impl _ _ _ H) => w. lia. Qed.
 
 (** The dynamic conditions of [l2_instr]. *)
-Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
+Definition l2_dyn (prog : M.code) (op : opcode) (p : Z) (s : M.state) : Prop :=
   let pc := p + 1 in
   match op with
   | SWITCH => ∀ t, M.st_accu s ≠ Vblock t []
@@ -62,7 +62,7 @@ Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
   end.
 
 Section bound.
-Context (prog : list Z) (gd : list value) (B : Z → bool) {na : nat}.
+Context (prog : M.code) (gd : list value) (B : Z → bool) {na : nat}.
 Hypothesis Hc : ∀ q, B q = true → lcheck B na gd prog q.
 Hypothesis Hr : ∀ q, B q = true → 0 ≤ q ≤ Z.of_nat (length prog).
 Hypothesis Hs : prog_small prog.
@@ -106,7 +106,7 @@ Proof. exact: Hr. Qed.
 
 Local Ltac boundw :=
   repeat match goal with
-  | H : operand prog _ = Some _ |- _ => have := small_op _ _ H; clear H
+  | H : operand (M.cwords prog) _ = Some _ |- _ => have := small_op _ _ H; clear H
   | H : M.fetch prog _ = Some _ |- _ => have := small_fetch _ _ H; clear H
   end; lia.
 
@@ -195,7 +195,7 @@ End bound.
     (RESTART's environment, GRABREC's number of functions) into the
     [int] bounds of [l2_dyn]. *)
 Section dyn.
-Context (prog : list Z) (gd : list value).
+Context (prog : M.code) (gd : list value).
 Hypothesis Hs : prog_small prog.
 
 Lemma l2_dyn_bound op p s :

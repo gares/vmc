@@ -278,6 +278,7 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
 | ok_camlprim_accu ρ kn u u' op p args vp vs :
     eval_ok ρ p vp -> eval_args_ok ρ args vs ->
     existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+    Forall (fun v => forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) (firstn (L.arr_ntested op) vs) ->
     u <> [] -> G kn = Some BCconstant ->
     L.inst_eval (L.cur_inst ρ) u = Some u' ->
     eval_ok ρ (Lcamlprim kn u op (p :: args)) (L.Vaccu (L.Aconst kn) (L.Vuinst u' :: vp :: vs))
@@ -528,6 +529,8 @@ Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
 | sl_camlprim_accu ρ kn u u' op p args vp vs :
     eval_sl sl ρ p vp -> eval_args_sl sl ρ args vs ->
     existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+    Forall (fun v => (forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) /\ ~ slot sl v)
+      (firstn (L.arr_ntested op) vs) ->
     u <> [] -> G kn = Some BCconstant ->
     L.inst_eval (L.cur_inst ρ) u = Some u' ->
     eval_sl sl ρ (Lcamlprim kn u op (p :: args)) (L.Vaccu (L.Aconst kn) (L.Vuinst u' :: vp :: vs))
@@ -676,8 +679,11 @@ Lemma eval_ok_sl_all :
 Proof.
 have Hn : forall v, ~ slot noslot v by move=> v [n [_ []]].
 apply: eval_ok_all_mut; try by econstructor; eauto.
-move=> ρ kn u mask b vf u' v Hu Hk Hf _ Hi _ Ha.
-by apply: sl_const_inst Hu Hk Hi _; exact: poly_inst_ok_sl Hf Ha.
+- move=> ρ kn u mask b vf u' v Hu Hk Hf _ Hi _ Ha.
+  by apply: sl_const_inst Hu Hk Hi _; exact: poly_inst_ok_sl Hf Ha.
+- move=> ρ kn u u' op p args vp vs _ Hp _ Hargs Hex Hf Hu Hk Hi.
+  apply: sl_camlprim_accu Hp Hargs Hex _ Hu Hk Hi.
+  by eapply Forall_impl; [exact: Hf|] => v Hv; split; [exact: Hv|exact: Hn].
 Qed.
 
 Lemma eval_ok_sl :
@@ -696,8 +702,11 @@ Lemma eval_sl_ok_all sl :
   (forall v w, force_sl sl v w -> force_ok v w).
 Proof.
 apply: eval_sl_all_mut; try by econstructor; eauto.
-move=> ρ kn u mask b u' v Hu Hk Hi _ /poly_inst_sl_ok [vf [Hf Ha]].
-exact: ok_const_inst Hu Hk Hf Hi Ha.
+- move=> ρ kn u mask b u' v Hu Hk Hi _ /poly_inst_sl_ok [vf [Hf Ha]].
+  exact: ok_const_inst Hu Hk Hf Hi Ha.
+- move=> ρ kn u u' op p args vp vs _ Hp _ Hargs Hex Hf Hu Hk Hi.
+  apply: ok_camlprim_accu Hp Hargs Hex _ Hu Hk Hi.
+  by eapply Forall_impl; [exact: Hf|] => v [].
 Qed.
 
 Lemma eval_sl_ok sl :
@@ -866,7 +875,7 @@ apply: eval_ok_all_mut.
 - move=> ρ kn u op p args vs r _ IHa Ht Hr v' H; inversion H; subst;
     have E := IHa _ ltac:(eassumption); subst; first congruence.
   by match goal with H : is_true (existsb _ _) |- _ => rw H in Ht end.
-- move=> ρ kn u u' op p args vp vs _ IHp _ IHa Ht Hu Hg Hi v' H; inversion H; subst;
+- move=> ρ kn u u' op p args vp vs _ IHp _ IHa Ht Hnf Hu Hg Hi v' H; inversion H; subst;
     have E := IHa _ ltac:(eassumption); subst.
   + by match goal with H : is_true (~~ existsb _ _) |- _ => rw Ht in H end.
   + by rw (IHp _ ltac:(eassumption)); congruence.
@@ -8881,6 +8890,7 @@ Lemma sim_parray ρ args def vs vd :
   eval_args_ok ρ args vs -> P_argsA ρ args vs ->
   eval_ok ρ def vd -> P_evalA ρ def vd ->
   P_evalA ρ (Lparray args def) (L.Varr vs vd).
+Proof using.
 Admitted. (* INTERFACE: to prove *)
 
 (* lot E *)
@@ -8889,6 +8899,7 @@ Lemma sim_camlprim ρ kn u op p args vs r :
   ~~ existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
   ArrOps.arr_eval L.val_int L.val_arr op vs = Some r ->
   P_evalA ρ (Lcamlprim kn u op (p :: args)) (L.value_of_arr_res r).
+Proof using.
 Admitted. (* INTERFACE: to prove *)
 
 (* lot E *)
@@ -8896,8 +8907,11 @@ Lemma sim_camlprim_accu ρ kn u u' op p args vp vs :
   const_slots ->
   eval_ok ρ p vp -> P_evalA ρ p vp -> eval_args_ok ρ args vs -> P_argsA ρ args vs ->
   existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+  Forall (fun v => (forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) /\ ~ slot sl v)
+    (firstn (L.arr_ntested op) vs) ->
   u <> [] -> G kn = Some BCconstant -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
   P_evalA ρ (Lcamlprim kn u op (p :: args)) (L.Vaccu (L.Aconst kn) (L.Vuinst u' :: vp :: vs)).
+Proof using.
 Admitted. (* INTERFACE: to prove *)
 
 (** The simulation, by induction on the evaluation. *)

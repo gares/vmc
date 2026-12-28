@@ -71,6 +71,7 @@ From VMC.Repr Require Import Model.
 Local Open Scope Z_scope.
 
 Module M := VMC.Machine.Machine.
+Coercion M.cwords : M.code >-> list.
 
 (** Silences the warning on the nested inductive [repr_val]. *)
 Scheme All for Forall2.

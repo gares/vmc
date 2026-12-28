@@ -19,6 +19,7 @@ From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63 Loop.
 From VMC.Refine Require Import Repr Sim SimFix SimSwitch SimCofix SimInt63 ReprGood.
 
 Module M := VMC.Machine.Machine.
+Coercion M.cwords : M.code >-> list.
 Module FK := VMC.Machine.ForeignKeys.
 
 (** ** The blocks a handler keeps *)
@@ -372,7 +373,7 @@ Section closure.
 End closure.
 
 Section run.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).

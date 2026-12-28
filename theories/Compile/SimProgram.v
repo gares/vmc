@@ -200,11 +200,26 @@ Qed.
 Lemma label_positions_fst pos its : map fst (label_positions pos its) = ldefs its.
 Proof. by elim: its pos => [|it its IH] pos //=; case: it => * /=; rw IH. Qed.
 
+(** The marks of the items agree with the literal table [tbl]. *)
+Fixpoint marks_ok (tbl : list Z) (q : Z) (its : list item) : Prop :=
+  match its with
+  | [] => True
+  | Lmark b :: its => existsb (Z.eqb (q - 2)) tbl = b /\ marks_ok tbl q its
+  | it :: its => marks_ok tbl (q + item_size it) its
+  end.
+
+Lemma marks_ok_app tbl q a b : marks_ok tbl q (a ++ b) -> marks_ok tbl q a.
+Proof.
+elim: a q => [|it a IH] q //=.
+case: it => [w|l bk|l|r|bm] /=; [exact: IH..|by case=> ? /IH].
+Qed.
+
 Lemma assemble_placed ge c F lbls its : forall pos relocs ws relocs',
   assemble lbls pos its relocs = (ws, relocs') ->
   (forall k, fetch c (pos + Z.of_nat k) = nth_error ws k) ->
   (exists F', F = relocs' ++ F') ->
   (forall l p, In (l, p) (label_positions pos its) -> assoc_label l lbls = p) ->
+  marks_ok (clit c) pos its ->
   placed ge c (globals ge F) (fun l => assoc_label l lbls) pos its /\ exists R, relocs' = relocs ++ R.
 Proof.
 elim: its => [|it its IH] pos relocs ws relocs' /=.
@@ -213,21 +228,21 @@ have Hsh : forall ws0 w, (forall k, fetch c (pos + Z.of_nat k) = nth_error (w ::
     fetch c pos = Some w /\ forall k, fetch c (pos + 1 + Z.of_nat k) = nth_error ws0 k.
   move=> ws0 w Hc; split; first by have := Hc 0; rw Z.add_0_r.
   by move=> k; have := Hc (S k); rw (_ : (pos + Z.of_nat (S k) = pos + 1 + Z.of_nat k)%Z) //; lia.
-case: it => [w|l back|l|r|] /=.
-- case E: assemble => [ws0 r0] [<- <-] Hc HF Hl.
+case: it => [w|l back|l|r|b] /=.
+- case E: assemble => [ws0 r0] [<- <-] Hc HF Hl Hm.
   have [Hf Hc'] := Hsh _ _ Hc.
-  have [Hp HR] := IH _ _ _ _ E Hc' HF Hl.
+  have [Hp HR] := IH _ _ _ _ E Hc' HF Hl Hm.
   by split.
-- case E: assemble => [ws0 r0] [<- <-] Hc HF Hl.
+- case E: assemble => [ws0 r0] [<- <-] Hc HF Hl Hm.
   have [Hf Hc'] := Hsh _ _ Hc.
-  have [Hp HR] := IH _ _ _ _ E Hc' HF Hl.
+  have [Hp HR] := IH _ _ _ _ E Hc' HF Hl Hm.
   by split.
-- move=> E Hc HF Hl.
-  have [Hp HR] := IH _ _ _ _ E Hc HF (fun l p H => Hl l p (or_intror H)).
+- move=> E Hc HF Hl; rw Z.add_0_r => Hm.
+  have [Hp HR] := IH _ _ _ _ E Hc HF (fun l p H => Hl l p (or_intror H)) Hm.
   by split => //; split => //; apply: Hl; left.
-- case Ee: enter => [id relocs1]; case E: assemble => [ws0 r0] [<- <-] Hc HF Hl.
+- case Ee: enter => [id relocs1]; case E: assemble => [ws0 r0] [<- <-] Hc HF Hl Hm.
   have [Hf Hc'] := Hsh _ _ Hc.
-  have [Hp [R2 HR2]] := IH _ _ _ _ E Hc' HF Hl.
+  have [Hp [R2 HR2]] := IH _ _ _ _ E Hc' HF Hl Hm.
   have [[R1 HR1] Hid] := enter_spec _ _ _ _ Ee.
   split; last by exists (R1 ++ R2); rw HR2 HR1 app_assoc.
   split => //; exists id; split => //.
@@ -235,7 +250,9 @@ case: it => [w|l back|l|r|] /=.
     by rw length_map; apply: nth_error_Some_length (_ : nth_error r0 id = Some r);
       rw HR2 nth_error_app1 //; apply: nth_error_Some_length Hid.
   by rw nth_error_map HR2 nth_error_app1 ?Hid //; apply: nth_error_Some_length Hid.
-- by move=> E Hc HF; rw Z.add_0_r => Hl; exact: IH _ _ _ _ E Hc HF Hl.
+- move=> E Hc HF; rw Z.add_0_r => Hl [Hb Hm].
+  have [Hp HR] := IH _ _ _ _ E Hc HF Hl Hm.
+  by split.
 Qed.
 
 (** Assembling a concatenation. *)
@@ -248,7 +265,7 @@ elim: a pos relocs => [|it a IH] pos relocs /=.
   by rw Z.add_0_r; case: assemble.
 have E1 : (pos + (1 + isize a) = pos + 1 + isize a)%Z by lia.
 have E0 : (pos + (0 + isize a) = pos + isize a)%Z by lia.
-case: it => [w|l bk|l|r|]; cbn [assemble item_size]; rw ?E1 ?E0 ?IH.
+case: it => [w|l bk|l|r|bm]; cbn [assemble item_size]; rw ?E1 ?E0 ?IH.
 - case: (assemble lbls (pos + 1) a relocs) => ws1 r1.
   by case: (assemble lbls (pos + 1 + isize a) b r1).
 - case: (assemble lbls (pos + 1) a relocs) => ws1 r1.
@@ -265,7 +282,7 @@ Lemma assemble_relocs lbls pos its relocs ws relocs' :
 Proof.
 elim: its pos relocs ws relocs' => [|it its IH] pos relocs ws relocs' /=.
   by case=> _ <-; exists []; rw app_nil_r.
-case: it => [w|l bk|l|r|]; cbn [assemble].
+case: it => [w|l bk|l|r|bm]; cbn [assemble].
 - by case E: assemble => [ws0 r0] [_ <-]; exact: IH E.
 - by case E: assemble => [ws0 r0] [_ <-]; exact: IH E.
 - exact: IH.
@@ -281,7 +298,7 @@ Proof.
 elim: a q => [|it a IH] q /=; first by rw Z.add_0_r.
 have E1 : (q + (1 + isize a) = q + 1 + isize a)%Z by lia.
 have E0 : (q + (0 + isize a) = q + isize a)%Z by lia.
-by case: it => [w|l bk|l|r|]; cbn [item_size]; rw ?E1 ?E0 ?Z.add_0_r IH.
+by case: it => [w|l bk|l|r|bm]; cbn [item_size]; rw ?E1 ?E0 ?Z.add_0_r IH.
 Qed.
 
 Lemma assoc_label_app_in l A B :
@@ -321,19 +338,19 @@ Lemma placed_lpos ge c gd lpos lpos' q its :
   placed ge c gd lpos q its -> placed ge c gd lpos' q its.
 Proof.
 elim: its q => [|it its IH] q //=.
-case: it => [w|l bk|l|r|] /= Hl.
+case: it => [w|l bk|l|r|bm] /= Hl.
 - by case=> H1 H2; split => //; apply: IH H2 => l' H; apply: Hl.
 - case=> H1 H2; split; first by rw -(Hl l (or_introl erefl)).
   by apply: IH H2 => l' H; apply: Hl; right.
 - case=> H1 H2; split; first by rw -(Hl l (or_introl erefl)).
   by apply: IH H2 => l' H; apply: Hl; right.
 - by case=> H1 H2; split => //; apply: IH H2.
-- exact: IH.
+- by case=> H1 H2; split => //; apply: IH H2.
 Qed.
 
-Lemma fetch_prefix c c' q w : is_prefix c c' -> fetch c q = Some w -> fetch c' q = Some w.
+Lemma fetch_prefix (c c' : code) q w : is_prefix c c' -> fetch c q = Some w -> fetch c' q = Some w.
 Proof.
-move=> [rest ->]; rw /fetch; case: Z.ltb => //.
+move=> [rest E]; rw /fetch E; case: Z.ltb => //.
 by move=> H; rw nth_error_app1 //; apply: nth_error_Some_length H.
 Qed.
 
@@ -342,18 +359,18 @@ Lemma nth_error_prefix {A} (l l' : list A) i x :
 Proof. by move=> [rest ->] H; rw nth_error_app1 //; apply: nth_error_Some_length H. Qed.
 
 (** Placement in a code and global data extending the program's. *)
-Lemma placed_prefix ge c c' gd gd' lpos q its :
-  is_prefix c c' -> is_prefix gd gd' ->
+Lemma placed_prefix ge (c c' : code) gd gd' lpos q its :
+  is_prefix c c' -> clit c' = clit c -> is_prefix gd gd' ->
   placed ge c gd lpos q its -> placed ge c' gd' lpos q its.
 Proof.
-move=> Hc Hg; elim: its q => [|it its IH] q //=.
-case: it => [w|l bk|l|r|] /=.
+move=> Hc Hcl Hg; elim: its q => [|it its IH] q //=.
+case: it => [w|l bk|l|r|bm] /=.
 - by case=> H1 H2; split; [exact: fetch_prefix Hc H1|exact: IH].
 - by case=> H1 H2; split; [exact: fetch_prefix Hc H1|exact: IH].
 - by case=> H1 H2; split => //; exact: IH.
 - case=> [[id [H1 H2]] H3]; split; last exact: IH.
   by exists id; split; [exact: fetch_prefix Hc H1|exact: nth_error_prefix Hg H2].
-- exact: IH.
+- by case=> H1 H2; split; [rw /is_lit Hcl|exact: IH].
 Qed.
 
 (** ** The whole program *)
@@ -399,12 +416,20 @@ Proof. by rw /prog_items /image_segments map_app concat_app. Qed.
 (** The labels of the code image. *)
 Definition prog_labels : list label := ilabels prog_items.
 
+(** The code image with its literal table. *)
+Definition image_lit : list Z := lit_table (image_segments ge lam).
+
+(* lot E *)
+Lemma image_marks : marks_ok image_lit 0 prog_items.
+Proof using.
+Admitted. (* INTERFACE: to prove *)
+
 (** The items of the program are placed in the code image, with the label
     positions of the image: a label of the program is resolved by its
     first definition, in the program. *)
 Lemma program_placed n code relocs :
   wf_lam n lam -> to_memory (image_segments ge lam) = (code, relocs) ->
-  placed ge code (globals ge relocs) prog_lpos 0 term_items.
+  placed ge (mkCode code image_lit) (globals ge relocs) prog_lpos 0 term_items.
 Proof.
 move=> Hwf E.
 have Hnd : NoDup (map fst (label_positions 0 term_items)).
@@ -418,16 +443,19 @@ have -> : assemble (label_positions 0 prog_items) 0 prog_items [] =
 rw assemble_app.
 case E1: assemble => [ws1 r1]; case E2: assemble => [ws2 r2] [<- <-].
 have [R ->] := assemble_relocs _ _ _ _ _ _ E2.
-apply: (placed_prefix _ ws1 _ (globals ge (r1 ++ R)) _ _ _ _ (ex_intro _ ws2 erefl)
-  (prefix_refl _)).
+apply: (placed_prefix _ (mkCode ws1 image_lit) (mkCode (ws1 ++ ws2) image_lit) (globals ge (r1 ++ R)) _ _ _ _
+  (ex_intro _ ws2 erefl) erefl (prefix_refl _)).
 have Hl : forall l p, In (l, p) (label_positions 0 term_items) ->
     assoc_label l (label_positions 0 prog_items) = p.
 { move=> l p Hin; rw prog_items_app label_positions_app assoc_label_app_in.
   + by apply/in_map_iff; exists (l, p).
   + exact: assoc_label_In Hnd Hin. }
-have [Hp _] := assemble_placed ge ws1 (r1 ++ R) (label_positions 0 prog_items) term_items 0 []
-  ws1 r1 E1 ltac:(by move=> k; rw /fetch Z.add_0_l; case: Z.ltb_spec; [lia|rw Nat2Z.id])
-  ltac:(by exists R) Hl.
+have Hm : marks_ok image_lit 0 term_items.
+  by apply: (marks_ok_app _ _ _ link_items); rw -prog_items_app; exact: image_marks.
+have [Hp _] := assemble_placed ge (mkCode ws1 image_lit) (r1 ++ R) (label_positions 0 prog_items)
+  term_items 0 [] ws1 r1 E1
+  ltac:(by move=> k; rw /fetch Z.add_0_l; case: Z.ltb_spec; [lia|rw Nat2Z.id])
+  ltac:(by exists R) Hl Hm.
 exact: Hp.
 Qed.
 
@@ -436,7 +464,7 @@ Qed.
 Lemma image_placed n code relocs :
   wf_lam n lam -> Forall link_ok (ge_link ge) ->
   to_memory (image_segments ge lam) = (code, relocs) ->
-  placed ge code (globals ge relocs) prog_lpos 0 prog_items.
+  placed ge (mkCode code image_lit) (globals ge relocs) prog_lpos 0 prog_items.
 Proof.
 move=> Hwf Hl E.
 have Hnd : NoDup (map fst (label_positions 0 prog_items)).
@@ -444,24 +472,25 @@ have Hnd : NoDup (map fst (label_positions 0 prog_items)).
   have -> : forall s, map (fun l => ldefs (emit_code l)) s = map deflabels s.
     by elim=> //= s0 s IH; rw IH emit_ldefs.
   exact: image_labels Hwf Hl.
-have [Hp _] := assemble_placed ge code relocs (label_positions 0 prog_items) prog_items 0 [] code
-  relocs E ltac:(by move=> k; rw /fetch Z.add_0_l; case: Z.ltb_spec; [lia|rw Nat2Z.id])
-  ltac:(by exists []; rw app_nil_r) (fun l p => assoc_label_In _ l p Hnd).
+have [Hp _] := assemble_placed ge (mkCode code image_lit) relocs (label_positions 0 prog_items)
+  prog_items 0 [] code relocs E
+  ltac:(by move=> k; rw /fetch Z.add_0_l; case: Z.ltb_spec; [lia|rw Nat2Z.id])
+  ltac:(by exists []; rw app_nil_r) (fun l p => assoc_label_In _ l p Hnd) image_marks.
 exact: Hp.
 Qed.
 
 (** The program in a code and global data extending the code image, with
     label positions agreeing with the image's on its labels. *)
-Lemma program_placed_ext n code relocs c gd lpos :
+Lemma program_placed_ext n code relocs (c : Machine.code) gd lpos :
   wf_lam n lam -> to_memory (image_segments ge lam) = (code, relocs) ->
-  is_prefix code c -> is_prefix (globals ge relocs) gd ->
+  is_prefix code c -> clit c = image_lit -> is_prefix (globals ge relocs) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   placed ge c gd lpos 0 term_items.
 Proof.
-move=> Hwf E Hc Hg Hl.
+move=> Hwf E Hc Hcl Hg Hl.
 apply: (placed_lpos _ _ _ prog_lpos) => [l Hin|].
   by rw Hl // /prog_labels prog_items_app ilabels_app; apply: in_or_app; left.
-exact: placed_prefix Hc Hg (program_placed _ _ _ Hwf E).
+exact: (placed_prefix _ (mkCode code image_lit) c _ _ _ _ _ Hc Hcl Hg (program_placed _ _ _ Hwf E)).
 Qed.
 
 (** Running the compiled code of a term that evaluates, in a code [c]
@@ -471,10 +500,10 @@ Qed.
     [rocq_env] (from field 2), the machine reaches STOP with the value of
     the term in [accu]. [off] bounds the number of initial pending
     arguments that are not on the stack ([Dyn.pending]). *)
-Theorem compile_program_run_ext off ρ v sp a envv x c gd lpos W σ :
+Theorem compile_program_run_ext off ρ v sp a envv x (c : Machine.code) gd lpos W σ :
   x <= #|sp| + off -> wf_lam #|ρ| lam -> eval_ok G ρ lam v -> Sim.L.cur_inst ρ = None ->
   let P := compile_program ge lam in
-  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> clit c = pg_lit P -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -489,8 +518,8 @@ Proof.
 move=> Hx Hwf Hev Hρ.
 have Hpl := program_placed_ext _ _ _ c gd lpos Hwf.
 rw /compile_program.
-case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hg Hl Hcs Hσ HFV.
-have {}Hpl := Hpl _ _ erefl (prefix_app_l _ _ _ Hc) Hg Hl.
+case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hcl Hg Hl Hcs Hσ HFV.
+have {}Hpl := Hpl _ _ erefl (prefix_app_l _ _ _ Hc) Hcl Hg Hl.
 move: Hpl HFV; rw /term_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.
@@ -539,13 +568,13 @@ Theorem compile_program_run off ρ v sp a envv x W σ :
 Proof.
 move=> Hx Hwf Hev Hρ P Hcs Hσ HFV.
 exact: compile_program_run_ext off ρ v sp a envv x _ _ prog_lpos W σ Hx Hwf Hev Hρ (prefix_refl _)
-  (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
+  erefl (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
 Qed.
 
-Theorem compile_program_correct_ext ρ v sp a envv x c gd lpos W σ :
+Theorem compile_program_correct_ext ρ v sp a envv x (c : Machine.code) gd lpos W σ :
   wf_lam #|ρ| lam -> eval_ok G ρ lam v -> Sim.L.cur_inst ρ = None ->
   let P := compile_program ge lam in
-  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> clit c = pg_lit P -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -556,9 +585,9 @@ Theorem compile_program_correct_ext ρ v sp a envv x c gd lpos W σ :
     vrelW ge c gd lpos ak noslot W' v w /\
     store_invW ge c gd lpos ak noslot G W' (st_store s') /\ st_accu s' = w /\ step_rel c gd s' (Halt s').
 Proof.
-move=> Hwf Hev Hρ P Hc Hg Hl Hcs Hσ HFV.
+move=> Hwf Hev Hρ P Hc Hcl Hg Hl Hcs Hσ HFV.
 have [W' [w [s' [HW [Hs [Hvw [Hσ' [Ew [Hh _]]]]]]]]] :=
-  compile_program_run_ext x ρ v sp a envv x c gd lpos W σ (Nat.le_add_l _ _) Hwf Hev Hρ Hc Hg Hl Hcs Hσ HFV.
+  compile_program_run_ext x ρ v sp a envv x c gd lpos W σ (Nat.le_add_l _ _) Hwf Hev Hρ Hc Hcl Hg Hl Hcs Hσ HFV.
 by exists W', w, s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
@@ -577,16 +606,16 @@ Theorem compile_program_correct ρ v sp a envv x W σ :
 Proof.
 move=> Hwf Hev Hρ P Hcs Hσ HFV.
 exact: compile_program_correct_ext ρ v sp a envv x _ _ prog_lpos W σ Hwf Hev Hρ
-  (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
+  (prefix_refl _) erefl (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
 Qed.
 
 (** The dynamic conditions of the C handlers ([Dyn.dyn]) hold on every
     state of the run: the run of the simulation meets them, and L2 is
     deterministic. *)
-Theorem compile_program_dyn_ext ρ v sp a envv x c gd lpos W σ :
+Theorem compile_program_dyn_ext ρ v sp a envv x (c : Machine.code) gd lpos W σ :
   wf_lam #|ρ| lam -> eval_ok G ρ lam v -> Sim.L.cur_inst ρ = None ->
   let P := compile_program ge lam in
-  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> clit c = pg_lit P -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -595,9 +624,9 @@ Theorem compile_program_dyn_ext ρ v sp a envv x c gd lpos W σ :
        vrelW ge c gd lpos ak noslot W v0 w0) ->
   forall s1, star c gd (mkState (Cpos 0) sp a envv x σ) s1 -> Dyn.dyn c s1.
 Proof.
-move=> Hwf Hev Hρ P Hc Hg Hl Hcs Hσ HFV.
+move=> Hwf Hev Hρ P Hc Hcl Hg Hl Hcs Hσ HFV.
 have [W' [w [s' [_ [Hs [_ [_ [_ [Hh _]]]]]]]]] :=
-  compile_program_run_ext x ρ v sp a envv x c gd lpos W σ (Nat.le_add_l _ _) Hwf Hev Hρ Hc Hg Hl Hcs Hσ HFV.
+  compile_program_run_ext x ρ v sp a envv x c gd lpos W σ (Nat.le_add_l _ _) Hwf Hev Hρ Hc Hcl Hg Hl Hcs Hσ HFV.
 exact: Dyn.gstar_halt_dyn Hs Hh.
 Qed.
 
@@ -614,15 +643,15 @@ Theorem compile_program_dyn ρ v sp a envv x W σ :
 Proof.
 move=> Hwf Hev Hρ P Hcs Hσ HFV.
 exact: compile_program_dyn_ext ρ v sp a envv x _ _ prog_lpos W σ Hwf Hev Hρ
-  (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
+  (prefix_refl _) erefl (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
 Qed.
 
 (** The pending arguments are on the stack in every state of the run, when
     they are on it at the start. *)
-Theorem compile_program_pending_ext ρ v sp a envv x c gd lpos W σ :
+Theorem compile_program_pending_ext ρ v sp a envv x (c : Machine.code) gd lpos W σ :
   x <= #|sp| -> wf_lam #|ρ| lam -> eval_ok G ρ lam v -> Sim.L.cur_inst ρ = None ->
   let P := compile_program ge lam in
-  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> clit c = pg_lit P -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -631,9 +660,9 @@ Theorem compile_program_pending_ext ρ v sp a envv x c gd lpos W σ :
        vrelW ge c gd lpos ak noslot W v0 w0) ->
   forall s1, star c gd (mkState (Cpos 0) sp a envv x σ) s1 -> st_extra s1 <= #|st_sp s1|.
 Proof.
-move=> Hx Hwf Hev Hρ P Hc Hg Hl Hcs Hσ HFV s1 Hs1.
+move=> Hx Hwf Hev Hρ P Hc Hcl Hg Hl Hcs Hσ HFV s1 Hs1.
 have [W' [w [s' [_ [Hs [_ [_ [_ [Hh Hp]]]]]]]]] :=
-  compile_program_run_ext 0 ρ v sp a envv x c gd lpos W σ ltac:(lia) Hwf Hev Hρ Hc Hg Hl Hcs Hσ HFV.
+  compile_program_run_ext 0 ρ v sp a envv x c gd lpos W σ ltac:(lia) Hwf Hev Hρ Hc Hcl Hg Hl Hcs Hσ HFV.
 have := Dyn.gstar_halt_pending _ _ _ _ Hs Hh Hp _ Hs1.
 by rw /Dyn.pending Nat.add_0_r.
 Qed.
@@ -651,16 +680,16 @@ Theorem compile_program_pending ρ v sp a envv x W σ :
 Proof.
 move=> Hx Hwf Hev Hρ P Hcs Hσ HFV.
 exact: compile_program_pending_ext ρ v sp a envv x _ _ prog_lpos W σ Hx Hwf Hev Hρ
-  (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
+  (prefix_refl _) erefl (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
 Qed.
 
 (** L2 safety: the machine started on the compiled code of a term that
     evaluates is never stuck (every reachable state makes a step, until
     STOP), and [run] reaches STOP. *)
-Theorem compile_program_safe_ext ρ v sp a envv x c gd lpos W σ :
+Theorem compile_program_safe_ext ρ v sp a envv x (c : Machine.code) gd lpos W σ :
   wf_lam #|ρ| lam -> eval_ok G ρ lam v -> Sim.L.cur_inst ρ = None ->
   let P := compile_program ge lam in
-  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> clit c = pg_lit P -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -670,9 +699,9 @@ Theorem compile_program_safe_ext ρ v sp a envv x c gd lpos W σ :
   (forall s1, star c gd (mkState (Cpos 0) sp a envv x σ) s1 -> exists o, step c gd s1 = Some o) /\
   exists n s', run n c gd (mkState (Cpos 0) sp a envv x σ) = Some (Halt s').
 Proof.
-move=> Hwf Hev Hρ P Hc Hg Hl Hcs Hσ HFV.
+move=> Hwf Hev Hρ P Hc Hcl Hg Hl Hcs Hσ HFV.
 have [W' [w [s' [_ [Hs [_ [_ [_ Hh]]]]]]]] :=
-  compile_program_correct_ext ρ v sp a envv x c gd lpos W σ Hwf Hev Hρ Hc Hg Hl Hcs Hσ HFV.
+  compile_program_correct_ext ρ v sp a envv x c gd lpos W σ Hwf Hev Hρ Hc Hcl Hg Hl Hcs Hσ HFV.
 split; last by have [n Hn] := star_run _ _ _ _ Hs Hh; exists n, s'.
 move=> s1 Hs1; have Hd := star_halt_det _ _ _ _ _ Hs1 Hs Hh; move: Hd Hh.
 case=> [s0|s0 s2 s3 Hst _] Hh.
@@ -694,7 +723,7 @@ Theorem compile_program_safe ρ v sp a envv x W σ :
 Proof.
 move=> Hwf Hev Hρ P Hcs Hσ HFV.
 exact: compile_program_safe_ext ρ v sp a envv x _ _ prog_lpos W σ Hwf Hev Hρ
-  (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
+  (prefix_refl _) erefl (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
 Qed.
 
 End Program.

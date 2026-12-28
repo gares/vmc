@@ -188,7 +188,7 @@ Lemma lcheck_succ q d p :
   | Iapply _ | Iappterm _ _ | Ireturn _ | Iaccumulate | Istop | Iswitch _ _ | Ibranch _
   | Ipushacc _ | Ipushfields _ | Iclosure _ _ | Ipush_retaddr _ | Igrab _ | Igrabneg _
   | Iclosurerec _ _ _ _ | Iclosurecofix _ _ _ _ | Imakeswitchblock _ _ _ _ | Igrabrec _
-  | Iconst _ | Ipushconst _ | Iensurestackcapacity _ | Imakeaccu _ => False
+  | Iconst _ | Ipushconst _ | Iensurestackcapacity _ | Imakeaccu _ | Icamlcall _ _ _ => False
   | _ => True
   end -> lcheck B 0 gd c q.
 Proof.
@@ -199,6 +199,7 @@ move=> Hd Hp. rw /lcheck Hd. by case: d {Hd}. Qed.
 Lemma emit_instr_lcheck_camlprim o l q rest :
   placed q (emit_instr (Kcamlprim o l) ++ rest) ->
   B (q + isize (emit_instr (Kcamlprim o l))) -> lcheck B 0 gd c q.
+Proof using.
 Admitted. (* INTERFACE: to prove *)
 
 Lemma emit_instr_lcheck i q rest :
@@ -602,7 +603,7 @@ Lemma lp_app_noldef q w rest : ldefs w = [] -> label_positions q (w ++ rest) = l
 Proof.
 elim: w q => [|it w IH] q; first by rw /= Z.add_0_r.
 change (isize (it :: w)) with (item_size it + isize w)%Z.
-case: it => [x|x y|x|x|] H; cbn [app label_positions item_size ldefs] in H |- *; try discriminate H.
+case: it => [x|x y|x|x|x] H; cbn [app label_positions item_size ldefs] in H |- *; try discriminate H.
 all: rw IH //; congr label_positions; lia.
 Qed.
 
@@ -634,7 +635,7 @@ Lemma assemble_length lbls pos its relocs ws r :
   assemble lbls pos its relocs = (ws, r) -> Z.of_nat (length ws) = isize its.
 Proof.
 elim: its pos relocs ws r => [|it its IH] pos relocs ws r /=; first by case=> <-.
-case: it => [w|l b|l|rl|]; cbn [isize item_size].
+case: it => [w|l b|l|rl|bm]; cbn [isize item_size].
 - case E: assemble => [ws' r'] [<- _]. rw length_cons Nat2Z.inj_succ (IH _ _ _ _ E). lia.
 - case E: assemble => [ws' r'] [<- _]. rw length_cons Nat2Z.inj_succ (IH _ _ _ _ E). lia.
 - move=> /IH ->. lia.
@@ -677,19 +678,19 @@ Definition static_starts (e : Z) (N M : nat) : list Z :=
   [(e + popstop_ofs (S N) + 2 * Z.of_nat M)%Z].
 
 Section StaticCode.
-Variables (c0 : code) (N M : nat).
-Let c := c0 ++ static_code N M.
+Variables (c0 : list Z) (N M : nat) (L : list Z).
+Let c := mkCode (c0 ++ static_code N M) L.
 Let e := Z.of_nat (length c0).
 
 Lemma fetch_popstop n k w : n <= N -> nth_error (popstop_frag n) k = Some w ->
   fetch c (e + popstop_ofs n + Z.of_nat k) = Some w.
 Proof.
 move=> Hn Hw; have Hk := nth_error_Some_length Hw.
-have -> : c = (c0 ++ concat (map popstop_frag (seq 0 n))) ++ popstop_frag n ++
-                concat (map popstop_frag (seq (S n) (N - n))) ++ makeaccu_frags M ++ [op ACCUMULATE].
+have -> : c = mkCode ((c0 ++ concat (map popstop_frag (seq 0 n))) ++ popstop_frag n ++
+                concat (map popstop_frag (seq (S n) (N - n))) ++ makeaccu_frags M ++ [op ACCUMULATE]) L.
 { rw /c /static_code /popstop_frags (_ : S N = n + S (N - n)); first lia.
   by rw seq_app map_app concat_app /= -!app_assoc. }
-rw -popstop_ofs_length /e -!Nat2Z.inj_add -length_app /fetch.
+rw -popstop_ofs_length /e -!Nat2Z.inj_add -length_app /fetch; cbn [cwords].
 case: Z.ltb_spec => ?; first lia.
 rw Nat2Z.id nth_error_app2; first lia.
 by rw Nat.add_comm Nat.add_sub nth_error_app1.
@@ -720,11 +721,11 @@ Proof.
 move=> Hn; set l := (c0 ++ popstop_frags N) ++ makeaccu_frags n.
 have Ep : p = Z.of_nat (length l).
 { by rw /l 2!length_app makeaccu_frags_length !Nat2Z.inj_add popstop_frags_length /p /e; lia. }
-have -> : c = l ++ [op MAKEACCU; Z.of_nat n] ++
-                concat (map (fun n => [op MAKEACCU; Z.of_nat n]) (seq (S n) (M - S n))) ++ [op ACCUMULATE].
+have -> : c = mkCode (l ++ [op MAKEACCU; Z.of_nat n] ++
+                concat (map (fun n => [op MAKEACCU; Z.of_nat n]) (seq (S n) (M - S n))) ++ [op ACCUMULATE]) L.
 { rw /l /c /static_code /makeaccu_frags {1}(_ : M = n + S (M - S n)); first lia.
   by rw seq_app map_app concat_app /= -!app_assoc. }
-clearbody l; rw Ep /fetch; do 2 (case: Z.ltb_spec => ?; first lia).
+clearbody l; rw Ep /fetch; cbn [cwords]; do 2 (case: Z.ltb_spec => ?; first lia).
 rw Nat2Z.id (_ : Z.to_nat (Z.of_nat (length l) + 1) = length l + 1); first lia.
 rw !(nth_error_app2 l); [lia|lia|by rw Nat.sub_diag Nat.add_comm Nat.add_sub].
 Qed.
@@ -851,14 +852,14 @@ have Hn : isize (prog_items ge lam) = Z.of_nat (length code).
 { by move: Em; rw /to_memory -/(prog_items ge lam) => /assemble_length ->. }
 have Hpl := image_placed ge lam id n code relocs Hwf
   ltac:(by apply/Forall_forall => kb /(proj1 (Forall_forall _ _) Hlk) []) Em.
-have {}Hpl := placed_prefix _ _ (code ++ static_code prog_saved (ge_makeaccu ge)) _ _ _ _ _ (ex_intro _ (static_code _ _) erefl) (prefix_refl _) Hpl.
+have {}Hpl := placed_prefix _ (mkCode code (image_lit ge lam)) (mkCode (code ++ static_code prog_saved (ge_makeaccu ge)) (image_lit ge lam)) _ _ _ _ _ (ex_intro _ (static_code _ _) erefl) erefl (prefix_refl _) Hpl.
 (* the code after the program: [static_code] *)
 have Hs : forall x, In x (isize (prog_items ge lam) :: static_starts (isize (prog_items ge lam)) prog_saved (ge_makeaccu ge)) ->
-    lcheck bset 0 (globals ge relocs) (code ++ static_code prog_saved (ge_makeaccu ge)) x.
+    lcheck bset 0 (globals ge relocs) (mkCode (code ++ static_code prog_saved (ge_makeaccu ge)) (image_lit ge lam)) x.
 { rw Hn => x; apply: static_lcheck => y Hy; apply/bset_spec; right; by rw Hn. }
 case: Hq => [Hq|Hq]; last by apply: Hs; right.
 have {Hs} Hend := Hs _ (or_introl erefl).
-move: Hpl Hend; clear Hn Em; move: (code ++ static_code prog_saved (ge_makeaccu ge)) => {}code Hpl Hend.
+move: Hpl Hend; clear Hn Em; move: (mkCode (code ++ static_code prog_saved (ge_makeaccu ge)) (image_lit ge lam)) => {}code Hpl Hend.
 have Hst : forall q, In q (starts 0 prog_wins) -> bset q by move=> q' Hq'; apply/bset_spec; left.
 have [main [funs [Es [Hmain Hfuns]]]] := compile_segments_ok ge lam n Hwf Hwb.
 (* the main code is not empty *)
@@ -909,6 +910,7 @@ rw /decode; case Hf: fetch => [w|] //; case Ho: opcode_of_word => [o|] //.
 rw (opcode_of_word_inv _ _ Ho); case: o {Ho} => //; cbv beta iota zeta.
 all: repeat case: fetch_count => [?|] //; repeat case: fetch => [?|] //.
 all: repeat case: fetch_count => [?|] //; repeat case: fetch_labels => [?|] //.
+all: try by case: (_ && _).
 by rw /grab_instr; case: Z.ltb.
 Qed.
 
@@ -955,11 +957,11 @@ case Em: to_memory => [code relocs]; cbn [pg_code pg_popstop] => /bset_spec Hq H
 have Hn : isize (prog_items ge lam) = Z.of_nat (length code).
 { by move: Em; rw /to_memory -/(prog_items ge lam) => /assemble_length ->. }
 have Hs : ~ In q (isize (prog_items ge lam) :: static_starts (isize (prog_items ge lam)) prog_saved (ge_makeaccu ge)).
-{ by rw Hn => /static_decode [d [p' [Hd']]]; move: Hd'; rw Hd => -[<-]. }
+{ by rw Hn => /(static_decode _ _ _ (image_lit ge lam)) [d [p' [Hd']]]; move: Hd'; rw Hd => -[<-]. }
 case: Hq => [Hq|Hq]; last by case: Hs; right.
 have Hpl := image_placed ge lam id n code relocs Hwf
   ltac:(by apply/Forall_forall => kb /(proj1 (Forall_forall _ _) Hlk) []) Em.
-have {}Hpl := placed_prefix _ _ (code ++ static_code prog_saved (ge_makeaccu ge)) _ _ _ _ _ (ex_intro _ (static_code _ _) erefl) (prefix_refl _) Hpl.
+have {}Hpl := placed_prefix _ (mkCode code (image_lit ge lam)) (mkCode (code ++ static_code prog_saved (ge_makeaccu ge)) (image_lit ge lam)) _ _ _ _ _ (ex_intro _ (static_code _ _) erefl) erefl (prefix_refl _) Hpl.
 rw prog_items_wins in Hpl Hs.
 suff HW : forall w, In w prog_wins -> exists l', l' <> [] /\
     Forall (fun i => opk i /\ saved_size i <= prog_saved) l' /\ w = (step1 l').1.

@@ -47,7 +47,7 @@ Lemma find_label_ok its l : forall pos,
   find_label (label_map pos its) l = assoc_label l (label_positions pos its).
 Proof.
 elim: its => [|it its IH] pos; first by rw /find_label /= PM.gempty.
-case: it => [w|l' b|l'|r|] /=; rw -?IH //.
+case: it => [w|l' b|l'|r|bm] /=; rw -?IH //.
 case: Nat.eqb_spec => [->|N]; first by rw /find_label PM.gss.
 by rw /find_label PM.gso // => /SuccNat2Pos.inj.
 Qed.
@@ -62,7 +62,7 @@ Fixpoint assemble_with (lpos : label -> Z) (pos : Z) (its : list item)
   | Lref l back :: its =>
       let w := lpos l - (pos - back) in
       let '(ws, relocs) := assemble_with lpos (pos + 1) its relocs in (w :: ws, relocs)
-  | Ldef _ :: its | Lmark :: its => assemble_with lpos pos its relocs
+  | Ldef _ :: its | Lmark _ :: its => assemble_with lpos pos its relocs
   | Slot r :: its =>
       let '(id, relocs) := enter r relocs in
       let '(ws, relocs) := assemble_with lpos (pos + 1) its relocs in
@@ -73,7 +73,7 @@ Lemma assemble_with_ok lpos lbls its : (forall l, lpos l = assoc_label l lbls) -
   forall pos relocs, assemble_with lpos pos its relocs = assemble lbls pos its relocs.
 Proof.
 move=> H; elim: its => [|it its IH] pos relocs //.
-by case: it => [w|l b|l|r|] /=; rw ?H ?IH //; case: enter => id relocs'; rw IH.
+by case: it => [w|l b|l|r|bm] /=; rw ?H ?IH //; case: enter => id relocs'; rw IH.
 Qed.
 
 Definition to_memory_fast (segments : list bytecodes) : list Z * list reloc_info :=
@@ -90,7 +90,7 @@ Definition compile_program_fast (env : glob_env) (lam : lambda) : program :=
   let '(code, relocs) := to_memory_fast segs in
   let N := max_saved segs in
   let M := ge_makeaccu env in
-  mk_program (cp_fv cp) (code ++ static_code N M) (globals env relocs) N M.
+  mk_program (cp_fv cp) (VMC.Machine.Machine.mkCode (code ++ static_code N M) (lit_table segs)) (globals env relocs) N M.
 
 Theorem compile_program_fast_ok env lam : compile_program_fast env lam = compile_program env lam.
 Proof. by rw /compile_program_fast /compile_program to_memory_fast_ok. Qed.
@@ -147,7 +147,8 @@ Definition emit_instr_rev (i : instruction) (acc : list item) : list item :=
       else Slot (Reloc_const (Const_b0 i)) :: Word (op GETGLOBAL) :: acc
   | Kconst c => Slot (Reloc_const c) :: Word (op GETGLOBAL) :: acc
   | Kmakeblock n t =>
-      if (0 <? n)%nat && (n <? 4)%nat then Zn t :: Word (op MAKEBLOCK1 + Z.of_nat n - 1) :: acc
+      if (0 <? n)%nat && (n <? 4)%nat then
+        (if (n =? 1)%nat then [Lmark false] else []) ++ Zn t :: Word (op MAKEBLOCK1 + Z.of_nat n - 1) :: acc
       else Zn t :: Zn n :: Word (op MAKEBLOCK) :: acc
   | Kmakeswitchblock typlbl swlbl annot sz =>
       Zn sz :: Slot (Reloc_annot annot) :: out_label swlbl :: out_label typlbl
@@ -169,7 +170,7 @@ Definition emit_instr_rev (i : instruction) (acc : list item) : list item :=
   | Ksubstinstance u => Slot (Reloc_const (Const_univ_instance u)) :: Word (op SUBSTINSTANCE) :: acc
   | Kbranch lbl => out_label lbl :: Word (op BRANCH) :: acc
   | Kcamlprim o lbl => Slot (Reloc_caml_prim o) :: out_label lbl :: Word (op (opcode_of_arr_op o)) :: acc
-  | Kmkparray => Lmark :: Zn 0 :: Word (op MAKEBLOCK1) :: acc
+  | Kmkparray => Lmark true :: Zn 0 :: Word (op MAKEBLOCK1) :: acc
   | Kstop => Word (op STOP) :: acc
   end.
 
@@ -272,7 +273,7 @@ Lemma label_map_tr_ok its pos m k :
   match PM.find k m with Some p => Some p | None => PM.find k (label_map pos its) end.
 Proof.
 elim: its pos m => [|it its IH] pos m /=; first by rw PM.gempty; case: PM.find.
-case: it => [w|l b|l|r|] /=; rw IH //.
+case: it => [w|l b|l|r|bm] /=; rw IH //.
 case: (Pos.eq_dec k (Pos.of_succ_nat l)) => [->|N].
 - by case E: (PM.find _ m) => [p|]; rw ?E ?PM.gss.
 - by case: (PM.find (Pos.of_succ_nat l) m) => [p|]; rw ?PM.gso.
@@ -394,7 +395,7 @@ Fixpoint assemble_tr (lpos : label -> Z) (pos : Z) (its : list item) (t : rtable
   | [] => (ws, t, slots)
   | Word w :: its => assemble_tr lpos (pos + 1) its t (w :: ws) slots
   | Lref l back :: its => assemble_tr lpos (pos + 1) its t ((lpos l - (pos - back)) :: ws) slots
-  | Ldef _ :: its | Lmark :: its => assemble_tr lpos pos its t ws slots
+  | Ldef _ :: its | Lmark _ :: its => assemble_tr lpos pos its t ws slots
   | Slot r :: its =>
       let '(id, t) := rt_enter r t in
       assemble_tr lpos (pos + 1) its t (Z.of_nat id :: ws) (pos :: slots)
@@ -406,7 +407,7 @@ Lemma assemble_tr_ok lpos pos its t tbl ws slots : rt_inv t tbl ->
   ws2 = rev_append ws' ws /\ rt_inv t2 tbl'.
 Proof.
 elim: its pos t tbl ws slots => [|it its IH] pos t tbl ws slots Ht //=.
-case: it => [w|l b|l|r|] /=.
+case: it => [w|l b|l|r|bm] /=.
 - by move: (IH (pos + 1) t tbl (w :: ws) slots Ht); case: assemble_with.
 - by move: (IH (pos + 1) t tbl ((lpos l - (pos - b)) :: ws) slots Ht); case: assemble_with.
 - exact: IH.
@@ -454,7 +455,7 @@ Definition label_pos (its : list item) : label -> Z :=
 Lemma max_label_acc its acc : (acc <= max_label its acc)%nat.
 Proof.
 elim: its acc => [|it its IH] acc //=.
-case: it => [w|l b|l|r|] //; apply: Nat.le_trans (IH _); lia.
+case: it => [w|l b|l|r|bm] //; apply: Nat.le_trans (IH _); lia.
 Qed.
 
 Lemma max_label_def its acc l : In (Ldef l) its -> (l < max_label its acc)%nat.
@@ -483,7 +484,7 @@ have Hinj' l' : In (Ldef l') its -> label_index l' = label_index l -> l' = l.
   by move=> H; apply: Hinj; right.
 have Hlen' l' : In (Ldef l') its -> PrimInt63.ltb (label_index l') (PArray.length a) = true.
   by move=> H; apply: Hlen; right.
-case: it Hlen Hinj => [w|l' b|l'|r|] /= Hlen Hinj; try (rw IH //; lia).
+case: it Hlen Hinj => [w|l' b|l'|r|bm] /= Hlen Hinj; try (rw IH //; lia).
 case E: (PArray.get a (label_index l') =? 0)%Z.
 - case: (Nat.eq_dec l l') => [El|N].
   + subst l'; rw IH //; first by move=> l'' H; rw PArray.length_set; apply: Hlen'.
@@ -503,7 +504,7 @@ Lemma assoc_label_undef pos its l :
 Proof.
 elim: its pos => [|it its IH] pos //= H.
 have H' l' : In (Ldef l') its -> l' <> l by move=> ?; apply: H; right.
-case: it H => [w|l' b|l'|r|] /= H; try exact: IH.
+case: it H => [w|l' b|l'|r|bm] /= H; try exact: IH.
 case: (Nat.eqb_spec l l') => [El|_]; last exact: IH.
 by case: (H l' (or_introl erefl)).
 Qed.
@@ -763,7 +764,7 @@ Definition estep (st : estate) (it : item) : estate :=
   | Lref l back => (pos + 1, 0 :: ws, ds, mk_patch pos l back :: ps, rt, sl)
   | Ldef l => (pos, ws, mk_ldef l pos :: ds, ps, rt, sl)
   | Slot r => let '(id, rt1) := rt_enter r rt in (pos + 1, Z.of_nat id :: ws, ds, ps, rt1, pos :: sl)
-  | Lmark => (pos, ws, ds, ps, rt, sl)
+  | Lmark _ => (pos, ws, ds, ps, rt, sl)
   end.
 
 (** [put_table] folds [estep] over the references of a table. *)
@@ -863,7 +864,7 @@ Proof.
 elim: its pos ws ds ps rt sl => [|it its IH] pos ws ds ps rt sl Hps; first by [].
 have Hps' : Forall (fun q => p_pos q < pos + 1) ps.
   by apply: (Forall_impl Hps) => q /=; lia.
-case: it => [w|l b|l|r|] /=.
+case: it => [w|l b|l|r|bm] /=.
 - by move: (IH (pos + 1) (w :: ws) ds ps rt sl Hps'); rw Z.add_simpl_r patched_cons.
 - have Hps2 : Forall (fun q => p_pos q < pos + 1) (mk_patch pos l b :: ps).
     by constructor => //=; lia.
@@ -880,7 +881,7 @@ Lemma assemble_tr_ext f g pos its t ws sl : (forall l, f l = g l) ->
   assemble_tr f pos its t ws sl = assemble_tr g pos its t ws sl.
 Proof.
 move=> H; elim: its pos t ws sl => [|it its IH] pos t ws sl //=.
-case: it => [w|l b|l|r|] /=; rw ?H ?IH //.
+case: it => [w|l b|l|r|bm] /=; rw ?H ?IH //.
 by case: rt_enter => id t'; rw IH.
 Qed.
 
@@ -898,11 +899,11 @@ rw IH /=; congr max_defs; rw max_defs_acc (max_defs_acc acc a); lia.
 Qed.
 
 Lemma max_defs_ldefs pos its a : max_defs (ldefs_at pos its) a = max_label its a.
-Proof. by elim: its pos a => [|[w|l b|l|r|] its IH] pos a //=. Qed.
+Proof. by elim: its pos a => [|[w|l b|l|r|bm] its IH] pos a //=. Qed.
 
 Lemma fill_labels_ldefs pos its lab :
   fill_labels (ldefs_at pos its) lab = label_arr_tr pos its lab.
-Proof. by elim: its pos lab => [|[w|l b|l|r|] its IH] pos lab //=. Qed.
+Proof. by elim: its pos lab => [|[w|l b|l|r|bm] its IH] pos lab //=. Qed.
 
 Theorem to_memory_one_ok segments : to_memory_one segments = to_memory_tr segments.
 Proof.

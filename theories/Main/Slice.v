@@ -296,7 +296,7 @@ Local Abbreviation eval := (eval (ccode Σ)).
     global data ([repr_gd]) for [vm_step_full] and [vm_step_co]. *)
 Definition runs_refine (ld : Repr.locmap -> mheap -> Prop)
     (vstep : list Z -> Model.state -> Model.state -> Prop)
-    (prog : list Z) (gd : list Values.value) : Prop :=
+    (prog : code) (gd : list Values.value) : Prop :=
   forall m σ0 σ1 s r,
     Repr.repr_state acc_pc fw m σ0 s -> ld m (Model.st_heap σ0) ->
     relations.rtc (vstep prog) σ0 σ1 ->
@@ -383,7 +383,7 @@ Qed.
 
 (** ** Instance: the L3 interpreter [Model.vm_step] *)
 
-Lemma vm_step_runs_refine prog gd :
+Lemma vm_step_runs_refine (prog : code) gd :
   prog_acc prog -> prog_int32 prog -> runs_refine (fun _ _ => True) Model.vm_step prog gd.
 Proof.
 move=> Hacc H32 m σ0 σ1 s r Hr _ Hrun Hfin Hsafe Hok.
@@ -550,7 +550,7 @@ Lemma compile_program_acc lam (P := compile_program ge lam) :
 Proof.
 rw /P /accumulate_pos /compile_program. case: to_memory => code relocs /=.
 rw /static_code 2!app_assoc; move: ((code ++ _) ++ _) => {}code.
-rw -VMC.Refine.Sim.fetch_operand /Machine.fetch length_app /=.
+rw -(VMC.Refine.Sim.fetch_operand (Machine.plain_code (code ++ _))) /Machine.fetch length_app /=.
 case: Z.ltb_spec => ?; first lia.
 have -> : Z.to_nat (Z.of_nat (length code + 1) - 1) = length code by lia.
 by rw nth_error_app2 // Nat.sub_diag.
@@ -561,7 +561,7 @@ Qed.
 Definition repr_gd (gd : list Values.value) (gdp : Model.iroots) (m : Repr.locmap) h : Prop :=
   SimSwitch.repr_gd gd acc_pc fw gdp m h.
 
-Lemma vm_step_pi_runs_refine prog gd gdp :
+Lemma vm_step_pi_runs_refine (prog : code) gd gdp :
   prog_acc prog -> prog_int32 prog ->
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   runs_refine (repr_gd gd gdp) (fun prog => ModelInt63.vm_step_pi prog acc_pc gdp) prog gd.
@@ -573,7 +573,7 @@ have [Hh Hv] := VMC.Refine.Sim.final_refine prog gd acc_pc fw Hacc _ _ _ Hr' Hfi
 by exists s', m'.
 Qed.
 
-Lemma vm_step_full_runs_refine prog gd gdp :
+Lemma vm_step_full_runs_refine (prog : code) gd gdp :
   prog_acc prog -> prog_int32 prog ->
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   runs_refine (repr_gd gd gdp) (fun prog => Model.vm_step_full prog acc_pc gdp) prog gd.

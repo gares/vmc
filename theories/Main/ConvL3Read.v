@@ -86,6 +86,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed.
+Coercion Machine.cwords : Machine.code >-> list.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -249,10 +250,10 @@ Context {UB : ctable_univs_bounded G}.
 Context {GG : ge_global ge}.
 
 Definition rs_P (R : rside) : program := compile_program ge (rs_lam R).
-Definition rs_prog (R : rside) : list Z := pg_code (rs_P R).
+Definition rs_prog (R : rside) : Machine.code := pg_code (rs_P R).
 
 Definition rs_side (R : rside) : side :=
-  mk_side (rs_prog R) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R) (makeaccu_pos (rs_P R)).
+  mk_side (Machine.cwords (rs_prog R)) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R) (makeaccu_pos (rs_P R)).
 
 (** The L1–L2 relation of the side in the world [W], with the function
     slots [sl] of the copies of blocks of fixpoints that the comparison
