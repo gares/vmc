@@ -137,12 +137,44 @@ Lemma existsb_closure_ren f l :
   existsb is_closure_val (map (ren_val f) l) = existsb is_closure_val l.
 Proof. by elim: l => //= v l ->; case: v. Qed.
 
-(* lot B *)
+(** A property of values that holds of integers and of an array exactly
+    when it holds of its elements and default holds of the result of an
+    operation on arrays whose arguments have it. *)
+Lemma arr_eval_pres (P : value -> bool) op vs r :
+  (forall es d, P (Varr es d) = forallb P es && P d) -> (forall i, P (Vint i)) ->
+  forallb P vs -> arr_eval val_int val_arr op vs = Some r -> P (value_of_arr_res r).
+Proof using.
+move=> Harr Hint; case: op; case: vs => [|v1 [|v2 [|v3 [|v4 vs]]]] //=; case: v1 => //=.
+- move=> i /and3P [_ H _] [<-]; rw /= Harr /arr_make; apply/andP; split => //.
+  by elim: (trunc_size _) => //= n ->; rw H.
+- move=> es d; rw Harr => /and3P [/andP [Hes Hd] _ _]; case: v2 => //= i [<-] /=.
+  by rw /arr_get; elim: es Hes (int_nat i) => [|e es IH] /= Hes [|n] //;
+    move: Hes => /andP [He Hes]; [|apply: IH].
+- by move=> es d; rw Harr => /andP [/andP [_ Hd] _] [<-].
+- move=> es d; rw Harr => /and4P [/andP [Hes Hd] _ Hv3 _]; case: v2 => //= i [<-] /=.
+  rw Harr Hd andbT /arr_set.
+  elim: es Hes (int_nat i) => [|e es IH] /= Hes [|n] //=; move: Hes => /andP [He Hes] /=;
+    rw ?Hv3 ?He ?Hes //=.
+  exact: IH.
+- by move=> es d; rw Harr => /andP [/andP [Hes Hd] _] [<-] /=; rw Harr Hes Hd.
+- by move=> es d _ [<-]; exact: Hint.
+Qed.
+
 Lemma arr_eval_ren f op vs r :
   arr_eval val_int val_arr op vs = Some r ->
   exists r', arr_eval val_int val_arr op (map (ren_val f) vs) = Some r' /\
     value_of_arr_res r' = ren_val f (value_of_arr_res r).
-Proof using. Admitted. (* INTERFACE: to prove *)
+Proof using.
+case: op; case: vs => [|v1 [|v2 [|v3 [|v4 vs]]]] //=; case: v1 => //=.
+- by move=> i [<-]; eexists; split; first reflexivity; rw /= /arr_make map_repeat.
+- move=> es d; case: v2 => //= i [<-]; eexists; split; first reflexivity.
+  by rw /= /arr_get map_nth.
+- by move=> es d [<-]; eexists; split; first reflexivity.
+- move=> es d; case: v2 => //= i [<-]; eexists; split; first reflexivity.
+  rw /= /arr_set; congr Varr; elim: es (int_nat i) => [|e es IH] [|n] //=; by rw IH.
+- by move=> es d [<-]; eexists; split; first reflexivity.
+- by move=> es d [<-]; eexists; split; first reflexivity; rw /= /arr_length length_map.
+Qed.
 
 Lemma ren_sconst f c : ren_val f (value_of_sconst c) = value_of_sconst c.
 Proof.
@@ -613,10 +645,9 @@ Proof.
 move=> H Hk; apply: closedL_liftL1; apply: (liftL_closed _ k) => //.
 Qed.
 
-(* lot B *)
 Lemma arr_eval_codeok op vs r :
   forallb codeok vs -> arr_eval val_int val_arr op vs = Some r -> codeok (value_of_arr_res r).
-Proof using. Admitted. (* INTERFACE: to prove *)
+Proof using. exact: arr_eval_pres. Qed.
 
 Lemma codeok_sconst c : codeok (value_of_sconst c).
 Proof.
@@ -901,28 +932,63 @@ Definition ar_args ρ ls vs : Prop :=
     (ι = None \/ forallb (closedn #|σ|) ts) ->
     Forall wt (map (subst σ 0 ∘ inst_term ι) ts) -> eval_args_ar ρ ls vs.
 
-(* lot B *)
 Lemma eval_wt_ar_parray ρ args def vs vd :
   eval_args ρ args vs -> ar_args ρ args vs -> eval ρ def vd -> ar_eval ρ def vd ->
   ar_eval ρ (Lparray args def) (Varr vs vd).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> _ IHargs _ IHd ι t σ /otr_Lparray_inv [u [ty [d [l [Hs [Hlen [Hl Hd]]]]]]] Hρ Hc0 Hwt0.
+have [Hc [Hwt _]] := @sred_inst_wt _ _ Σ wfΣ Γ HPT SR _ _ _ _ Hs Hc0 Hwt0.
+have [u' Eu] := inst_term_arr_lit ι u ty d l.
+move: Hwt; rw Eu subst_arr_lit => /(wt_arr_lit _ wfΣ _ HPT) [Hwd Hwl].
+rw -map_subst_inst in Hwl.
+have [Hcd Hcl] : (ι = None \/ closedn #|σ| d) /\ (ι = None \/ forallb (closedn #|σ|) l).
+  by case: Hc => [->|]; [split; left|rw closedn_arr_lit => /andP [/andP [? ?] _]; split; right].
+exact: ear_parray (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Hl) Hρ Hcl Hwl) (IHd _ _ _ Hd Hρ Hcd Hwd).
+Qed.
 
-(* lot B *)
 Lemma eval_wt_ar_camlprim ρ kn u op p args vs r :
   eval_args ρ args vs -> ar_args ρ args vs ->
   ~~ existsb is_closure_val (firstn (arr_ntested op) vs) ->
   arr_eval val_int val_arr op vs = Some r ->
   ar_eval ρ (Lcamlprim kn u op (p :: args)) (value_of_arr_res r).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> _ IHargs Hnc Hev ι t σ /otr_Lcamlprim_inv [targs [Hs [Hop [_ Eargs]]]] Hρ Hc0 Hwt0.
+case: targs Eargs Hs => [|tp targs] Eargs Hs; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
+have [Hc [Hwt _]] := @sred_inst_wt _ _ Σ wfΣ Γ HPT SR _ _ _ _ Hs Hc0 Hwt0.
+have [ui Eui] : exists ui, inst_term ι (tConst kn (Instance.of_level_instance u)) = tConst kn ui.
+  by clear; case: ι => [w|]; eexists.
+have Ek : subst σ 0 (tConst kn ui) = tConst kn ui by [].
+move: Hwt; rw inst_term_mkApps Eui subst_mkApps Ek => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
+  by case: Hc => [->|]; [left|rw closedn_mkApps => /andP [_ /= /andP [_ ?]]; right].
+exact: ear_camlprim (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hnc Hev.
+Qed.
 
-(* lot B *)
 Lemma eval_wt_ar_camlprim_accu ρ kn u u' op p args vp vs :
   eval ρ p vp -> ar_eval ρ p vp -> eval_args ρ args vs -> ar_args ρ args vs ->
   existsb is_closure_val (firstn (arr_ntested op) vs) ->
   u <> [] -> ccode Σ kn = Some BCconstant ->
   inst_eval (cur_inst ρ) u = Some u' ->
   ar_eval ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs)).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> _ IHp _ IHargs Hex Hne Hk Hu ι t σ /otr_Lcamlprim_inv [targs [Hs [Hop [_ Eargs]]]] Hρ Hc0 Hwt0.
+case: targs Eargs Hs => [|tp targs] Eargs Hs; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
+have [Hc [Hwt _]] := @sred_inst_wt _ _ Σ wfΣ Γ HPT SR _ _ _ _ Hs Hc0 Hwt0.
+have [ui Eui] : exists ui, inst_term ι (tConst kn (Instance.of_level_instance u)) = tConst kn ui.
+  by clear; case: ι => [w|]; eexists.
+have Ek : subst σ 0 (tConst kn ui) = tConst kn ui by [].
+move: Hwt; rw inst_term_mkApps Eui subst_mkApps Ek => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+have [Hcp Hcargs] : (ι = None \/ closedn #|σ| tp) /\ (ι = None \/ forallb (closedn #|σ|) targs).
+  by case: Hc => [->|]; [split; left|rw closedn_mkApps => /andP [_ /= /andP [? ?]]; split; right].
+exact: ear_camlprim_accu (IHp _ _ _ Ep Hρ Hcp Hwp)
+  (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hex Hne Hk Hu.
+Qed.
 
 (** [eval_wt_ar_all] in every instance [ι], with the closedness premises
     of [eval_sound_gen] (Denote.v). The second part of the application
@@ -1589,11 +1655,10 @@ Proof.
 by move=> Hρ; rw /cofix_env forallb_app Hρ andbT; apply: forallb_cofix_vals => j /=; rw Hρ.
 Qed.
 
-(* lot B *)
 Lemma arr_eval_levels k op vs r :
   forallb (levels_lt k) vs -> arr_eval val_int val_arr op vs = Some r ->
   levels_lt k (value_of_arr_res r).
-Proof using. Admitted. (* INTERFACE: to prove *)
+Proof using. exact: arr_eval_pres. Qed.
 
 Section EvalLevels.
 Context {G : ctable}.
@@ -2055,9 +2120,13 @@ Qed.
 Definition lift_ok (v : value) : Prop :=
   forall t, denote Σ v t -> codeok v -> denote Σ (r v) (lift0 n t).
 
-(* lot B *)
 Lemma lift_ok_arr es d : Forall lift_ok es -> lift_ok d -> lift_ok (Varr es d).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> Hes Hd t Ht /= /andP [Hce Hcd]; inversion Ht as [| | | | | | | | | | | | | | | ? ? ts td u ty Hlen Hts Htd]; subst.
+apply: den_arr; first by rw length_map.
+  exact: Forall2_denote_lift Hes Hts Hce.
+exact: Hd _ Htd Hcd.
+Qed.
 
 Lemma Forall_lift_ok (l : list value) :
   Forall (fun v => lift_ok v /\ match v with Vclos ρ _ _ => Forall lift_ok ρ | _ => True end) l ->
@@ -2360,17 +2429,26 @@ Section OtrClosedn.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 
 (** The new cases of [otr_closedn]. *)
-(* lot B *)
 Lemma otr_closedn_parray args def :
   Forall (fun a => (forall k t, otr Σ t a -> closedn k t -> closedL k a)) args -> (forall k t, otr Σ t def -> closedn k t -> closedL k def) ->
   (forall k t, otr Σ t (Lparray args def) -> closedn k t -> closedL k (Lparray args def)).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> IH IHd k t /otr_Lparray_inv [u [ty [d [l [Hr [_ [Hargs Hd]]]]]]] Ht /=.
+move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_arr_lit => /andP [/andP [Hl Hcd] _].
+rw (IHd _ _ Hd Hcd) andbT.
+elim: Hargs IH Hl => //= a l0 targs' ls Hal _ IHl /Forall_cons_iff [IHh IHt] /andP [Ha Hl].
+by rw (IHh _ _ Hal Ha) (IHl IHt Hl).
+Qed.
 
-(* lot B *)
 Lemma otr_closedn_camlprim kn u op args :
   Forall (fun a => (forall k t, otr Σ t a -> closedn k t -> closedL k a)) args ->
   (forall k t, otr Σ t (Lcamlprim kn u op args) -> closedn k t -> closedL k (Lcamlprim kn u op args)).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> IH k t /otr_Lcamlprim_inv [targs [Hr [_ [_ Hargs]]]] Ht /=.
+move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_mkApps => /andP [_].
+elim: Hargs IH => //= a l targs' ls Hal _ IHl /Forall_cons_iff [IHh IHt] /andP [Ha Hl].
+by rw (IHh _ _ Hal Ha) (IHl IHt Hl).
+Qed.
 
 (** Code for a term closed under [k] is closed under [k]. *)
 Lemma otr_closedn l : forall k t, otr Σ t l -> closedn k t -> closedL k l.
