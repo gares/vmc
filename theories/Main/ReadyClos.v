@@ -859,9 +859,10 @@ have Hbe : closedL #|List.rev (fresh K n) ++ ρ| b.
   by rw length_app List.length_rev length_fresh.
 split.
 - move/wrong_apply_clos; rw length_fresh => -[|[Em Hwr]]; first lia.
-  subst m; apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K + n - S l) Ξ _ _ ι t σ T _ Ht _ Hic
-    HT Hbe Hkb Hce Hfe Hwr).
+  subst m; apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K + n - S l) Ξ _ _ ι t σ T _ _ Ht _
+    Hic HT Hbe Hkb Hce Hfe Hwr).
   * exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ (K + n) HΞ HslΞ).
+  * exact: (slots_Hslp_K Σ wfΣ HPT (MB := MB) sl Ξ (K + n) HΞ HslΞ).
   * exact: ienv_inst_env Hie.
 - move=> w /apply_ok_clos; rw length_fresh => -[[Em He]|[[Hlt ->]|]]; last lia.
   + subst m.

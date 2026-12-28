@@ -108,8 +108,9 @@ have Hkty : consts_ok (ccode Σ) (lf_type d).
     /= /andP [].
 split.
 - apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) Ξ ρ (lf_type d) ι (dtype dd) σ _ _
-    Hot (ienv_inst_env Σ _ _ _ _ Hρ) (iclosed_closedn _ _ _ Hict) Hs Hcl Hkty Hco Hfρ).
-  exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl).
+    _ Hot (ienv_inst_env Σ _ _ _ _ Hρ) (iclosed_closedn _ _ _ Hict) Hs Hcl Hkty Hco Hfρ).
+  + exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl).
+  + exact: (slots_Hslp_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl).
 - move=> vt He.
   have [t' [Hr [Hd Hok]]] := eval_den_inst Σ wfΣ Hcc Hmk HPT Ξ K ρ _ vt _ σ ι
     ((eval_ok_eval (ccode Σ)).1 _ _ _ He) Hot Hρ Hoρ Hcl Hict (wt_in_of _ _ _ (iswelltyped_x Hs)).
@@ -188,9 +189,10 @@ have Hdv : Forall2 (den Σ (S K)) [fresh_var K] [tRel 0].
   by have := den_fresh Σ K 1; rw Nat.add_1_r.
 have Hff : fixok (Vfix ρ defs i args) := swok_fixok _ _ Hsf.
 split.
-- apply: (not_wrong_apply_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => S K - S l) Ξ' _ _ _ [tRel 0] _ Hdf'
-    ((Forall2_den_reindex Σ _ _ _).1 Hdv) (iswelltyped_x Happ)) => //.
-  exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ' (S K) HΞ' Hsl').
+- apply: (not_wrong_apply_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => S K - S l) Ξ' _ _ _ [tRel 0] _ _
+    Hdf' ((Forall2_den_reindex Σ _ _ _).1 Hdv) (iswelltyped_x Happ)) => //.
+  + exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ' (S K) HΞ' Hsl').
+  + exact: (slots_Hslp_K Σ wfΣ HPT (MB := MB) sl Ξ' (S K) HΞ' Hsl').
 - move=> w Hw.
   have Hovs : forallb (ok (S K)) [fresh_var K] by have := ok_fresh (S K) K 1 ltac:(lia).
   have [t' [Hr' [Hd' Hok']]] := apply_den Σ wfΣ Hcc Hmk HPT Ξ' (S K) _ _ w _ [tRel 0]

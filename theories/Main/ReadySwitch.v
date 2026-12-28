@@ -153,6 +153,11 @@ Lemma slots_Hsl_K Ξ K : #|Ξ| = K -> slots_ok Σ sl Ξ ->
   forall n ind u iargs, sl n -> Σ ;;; Ξ |-x tRel (K - S n) : mkApps (tInd ind u) iargs -> False.
 Proof. by move=> <- H; exact: (slots_Hsl (MB := MB) Σ _ _ wfΣ HPT H). Qed.
 
+Lemma slots_Hslp_K Ξ K : #|Ξ| = K -> slots_ok Σ sl Ξ ->
+  forall n k cb tag ui args A, sl n -> declared_constant Σ k cb -> primitive_invariants tag cb ->
+  Σ ;;; Ξ |-x tRel (K - S n) : A -> ws_cumul_pb_x Conv Σ Ξ (mkApps (tConst k ui) args) A -> False.
+Proof. by move=> <- H; exact: (slots_Hslp (MB := MB) Σ _ _ wfΣ HPT H). Qed.
+
 (** What the typing of a match gives: its inductive type, the typing of
     its return type by a sort and of each branch body. *)
 Lemma sw_inv Ξ ci p c brs :
@@ -238,9 +243,10 @@ case: (Nat.eq_dec #|pcontext p| 0) => Hj.
   subst ns pt; rw /= in Hpt *.
   move: Hret Hicp; rw Hj /= => Hret Hicp.
   split.
-  + apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) (Ξ ,,, Δ) ρ lt ι (preturn p) σ _ _ Hlt _ _ Hret Hpt Hkpt
-      Hco Hfρ).
+  + apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) (Ξ ,,, Δ) ρ lt ι (preturn p) σ _ _ _ Hlt _ _ Hret Hpt
+      Hkpt Hco Hfρ).
     * by apply: slots_Hsl_K HslΔ; rw app_context_length HΔ Hj HΞ.
+    * by apply: slots_Hslp_K HslΔ; rw app_context_length HΔ Hj HΞ.
     * exact: ienv_inst_env Hie.
     * exact: iclosed_closedn Hicp.
   + move=> vt He; left.
@@ -336,8 +342,10 @@ split; last split; last first.
     have Hcl : closedL #|ρ| lb := All_nth_error _ _ _ _ _ (forallb_All _ _ Hclc) Hcs.
     have Hk : consts_ok (ccode Σ) lb := nth_error_forallb Hcs Hkc.
     move: HT Hicbr; rw Ha => HT Hicbr.
-    apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) Ξ' ρ lb ι (bbody br) σ T _ Elb _ _ HT Hcl Hk Hco Hfρ).
+    apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) Ξ' ρ lb ι (bbody br) σ T _ _ Elb _ _ HT Hcl Hk Hco
+      Hfρ).
     * by apply: slots_Hsl_K HslΞ'; rw HΞ' Ha Nat.add_0_r.
+    * by apply: slots_Hslp_K HslΞ'; rw HΞ' Ha Nat.add_0_r.
     * exact: ienv_inst_env Hie.
     * exact: iclosed_closedn Hicbr.
   + have [br0 [lb0 [Hbr0 [Hlb0 [Hbs [_ Hlen0]]]]]] := branches_block _ _ _ _ _ _ _ Hlob Ec Ha.
@@ -357,7 +365,8 @@ split; last split; last first.
       by have := subst_peel σ (cstr_arity cdecl) 0 (inst_term ι (bbody br)); rw /= -inst_term_lift => ->.
     have Hk : consts_ok (ccode Σ) lb := nth_error_forallb Hbs Hkb.
     apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => (K + (cstr_arity cdecl)) - S l) Ξ' _ lb ι
-      _ _ T _ _ _ _ HT'); first exact: slots_Hsl_K HslΞ'.
+      _ _ T _ _ _ _ _ HT'); first exact: slots_Hsl_K HslΞ'.
+    * exact: slots_Hslp_K HslΞ'.
     * exact: otr_lift_ienv Hie Hcl Elb Hicbr.
     * exact: ienv_inst_env (ienv_fresh _ _ _ _ _ _ Hie Hoρ).
     * apply: iclosed_closedn; rw length_app List.length_rev length_rels length_map.

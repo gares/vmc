@@ -1439,18 +1439,57 @@ case: Hu => [Eu|Hnc].
 by move: Hk; rw /prim_const_ok; case E: (ccode Σ kn) => [[m b|kn'||nu m b]|] //= _; exact: Hnc E.
 Qed.
 
-(* lot E: as stated, this needs a hypothesis like [Hsl] of [not_wrong_gen_all]
-   (no slot has the type [int] nor [array A]), to add there *)
-Lemma not_wrong_camlprim_slot sl ρ kn u op p args vs :
+(** A tested argument is not a slot: [Hslp], no slot has the type of an
+    axiom, here [int] or [array A]. *)
+Lemma not_wrong_camlprim_slot sl
+  (Hslp : forall n k cb tag ui args A, sl n -> declared_constant Σ k cb ->
+     primitive_invariants tag cb -> Σ ;;; Γ |-x tRel (g n) : A ->
+     ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False)
+  ρ kn u op p args vs :
   eval_args_ok ρ args vs -> Exists (slot sl) (firstn (L.arr_ntested op) vs) ->
   forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
-Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: to prove *)
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR CB.
+move=> Hvs Hex ι t σ Ht Hρ Hc0 Hwt0 /= /andP [_ /andP [_ Hca]] Hc Hf.
+have [p' [args' [tp [targs [ui [[<- <-] _ Eargs [Hop Hlen] [_ Hcargs] [_ Hwargs] [_ [_ Hwt]]]]]]]] :=
+  camlprim_inst_inv _ _ _ _ _ _ _ Ht Hc0 Hwt0.
+have [[ts' [D [Hargs [Hvs' HD]]]] _] :=
+  ok_margs_facts_gen _ _ _ _ _ _ [] Hvs (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs Hc Hca Hf.
+have Hds : Forall2 denote (map Rv vs) ts'.
+  by apply: dargs_nodead Hvs' _ => i _; case ED: (D i) => //; move: (HD i ED); rw mask_keep_nil.
+move: Hex => /Exists_exists [v [Hin Hsv]].
+have [j Hj] := In_nth_error _ _ Hin.
+have Hjt : j < L.arr_ntested op.
+  have := nth_error_Some (firstn (L.arr_ntested op) vs) j; rw Hj length_firstn => -[H _].
+  have := H ltac:(discriminate); lia.
+have {}Hj := nth_error_firstn _ _ _ _ _ Hj.
+have Hjm : nth_error (map Rv vs) j = Some (Rv v) by rw nth_error_map Hj.
+have [t' [Ht' Hdv]] := Forall2_nth_error_Some _ _ Hds Hjm.
+have [a [Ha [Hra]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ht' Hargs.
+have [n [Hn Et']] := slot_denote _ _ _ Hsv Hdv; subst t'.
+have Hty : forall A, Σ ;;; Γ |-x a : A -> Σ ;;; Γ |-x tRel (g n) : A.
+  by move=> A HaA; exact: (redp_typing_x (SR := SR) Σ (wfΣ := wfΣ) HPT Γ _ _ _ Hra HaA).
+have Ha' : nth_error (subst0 σ (inst_term ι tp) :: map (fun x => subst0 σ (inst_term ι x)) targs)
+  (S j) = Some a by [].
+case: (eqb_spec (Denote.arr_int_pos op) (Some j)) => Ei.
+- have [kint [cb [A [[HaA] [HIA] Hdi Hinvi _]]]] :=
+    SimTyped.camlprim_int_type Σ wfΣ HPT Γ _ _ _ _ _ _ Hop Ei Hwt Ha'.
+  exact: Hslp n _ _ _ _ _ _ Hn Hdi Hinvi (Hty _ HaA) HIA.
+- have [Ej Hmk'] : j = 0 /\ op <> ArrOps.Arraymake.
+    clear -Hjt Ei; case: op Hjt Ei => /= Hj Ei; case: j Hj Ei => [|[|j]] /= Hj Ei;
+      solve [lia | by exfalso; apply: Ei | by split; [|discriminate]].
+  subst j.
+  have [cba [A [uk [X [[HaA] [HIA] Hda Hinva _]]]]] :=
+    SimTyped.camlprim_arr_type Σ wfΣ HPT Γ _ _ _ _ _ Hop Hmk' Hwt Ha'.
+  exact: Hslp n _ _ _ _ _ _ Hn Hda Hinva (Hty _ HaA) HIA.
+Qed.
 
 Lemma not_wrong_gen_all (sl : nat -> Prop)
-  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) :
+  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False)
+  (Hslp : forall n k cb tag ui args A, sl n -> declared_constant Σ k cb ->
+     primitive_invariants tag cb -> Σ ;;; Γ |-x tRel (g n) : A ->
+     ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False) :
   (forall ρ l, wrong sl ρ l ->
      forall ι t σ, otr t l -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
      wt (subst σ 0 (inst_term ι t)) ->
@@ -1721,7 +1760,7 @@ apply: wrong_all_mut.
 - exact: not_wrong_camlprim_stuck.
 - exact: not_wrong_camlprim_param.
 - exact: not_wrong_camlprim_const.
-- exact: not_wrong_camlprim_slot.
+- exact: not_wrong_camlprim_slot Hslp.
 - (* the head of a list of arguments *)
   move=> ρ l ls Hw IH ι ts σ m [Hlen Hm] Hρ Hcl Hwts /= /andP [Hl _] Hc Hf.
   case: ts Hlen Hm Hcl Hwts => [//|t0 ts0] [Hlen] Hm Hcl Hwts.
@@ -1997,7 +2036,10 @@ apply: wrong_all_mut.
 Qed.
 
 Lemma not_wrong_gen (sl : nat -> Prop)
-  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) :
+  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False)
+  (Hslp : forall n k cb tag ui args A, sl n -> declared_constant Σ k cb ->
+     primitive_invariants tag cb -> Σ ;;; Γ |-x tRel (g n) : A ->
+     ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False) :
   (forall ρ l, wrong sl ρ l ->
      forall ι t σ, otr t l -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
      wt (subst σ 0 (inst_term ι t)) ->
@@ -2014,14 +2056,17 @@ Lemma not_wrong_gen (sl : nat -> Prop)
      forall t, denote (Rv v) t -> codeok v -> fixok v ->
      (forall ci p brs, wt (tCase ci p t brs) -> False) /\ (forall p, wt (tProj p t) -> False)).
 Proof.
-have [H1 [H2 [H3 H4]]] := not_wrong_gen_all sl Hsl.
+have [H1 [H2 [H3 H4]]] := not_wrong_gen_all sl Hsl Hslp.
 by split => //; split => //; split => // f vs /H3 [].
 Qed.
 
 (** [not_wrong_gen] on the application and the forcing of values built
     in an instance ([has_inst]). *)
 Lemma not_wrong_inst_sl4 (sl : nat -> Prop)
-  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) :
+  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False)
+  (Hslp : forall n k cb tag ui args A, sl n -> declared_constant Σ k cb ->
+     primitive_invariants tag cb -> Σ ;;; Γ |-x tRel (g n) : A ->
+     ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False) :
   (forall f vs, wrong_apply sl f vs -> has_inst f ->
      forall t ts D d, denote (Rv f) t -> dargs Σ D (map Rv vs) ts -> (forall i, D i -> vdead f i) ->
      (forall i, D i -> denote (Vint (tag_int 0)) d) -> wt (mkApps t ts) ->
@@ -2030,12 +2075,15 @@ Lemma not_wrong_inst_sl4 (sl : nat -> Prop)
      forall t, denote (Rv v) t -> codeok v -> fixok v ->
      (forall ci p brs, wt (tCase ci p t brs) -> False) /\ (forall p, wt (tProj p t) -> False)).
 Proof.
-have [_ [_ [H3 H4]]] := not_wrong_gen sl Hsl.
+have [_ [_ [H3 H4]]] := not_wrong_gen sl Hsl Hslp.
 by split => [f vs Hw _|v Hw _]; [exact: H3 | exact: H4].
 Qed.
 
 Lemma not_wrong_all_sl4 (sl : nat -> Prop)
-  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) :
+  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False)
+  (Hslp : forall n k cb tag ui args A, sl n -> declared_constant Σ k cb ->
+     primitive_invariants tag cb -> Σ ;;; Γ |-x tRel (g n) : A ->
+     ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False) :
   (forall ρ l, wrong sl ρ l ->
      forall t σ, otr t l -> Forall2 denote (map Rv ρ) σ -> wt (subst σ 0 t) ->
      closedK #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> False) /\
@@ -2051,14 +2099,17 @@ Lemma not_wrong_all_sl4 (sl : nat -> Prop)
      forall t, denote (Rv v) t -> codeok v -> fixok v ->
      (forall ci p brs, wt (tCase ci p t brs) -> False) /\ (forall p, wt (tProj p t) -> False)).
 Proof.
-have [H1 [H2 H34]] := not_wrong_gen sl Hsl.
+have [H1 [H2 H34]] := not_wrong_gen sl Hsl Hslp.
 split; first by move=> ρ l Hw t σ Ht Hρ; exact: H1 _ _ Hw None t σ Ht Hρ (or_introl erefl).
 split => //.
 by move=> ρ ls Hw ts σ m Hm Hρ; exact: H2 _ _ Hw None ts σ m Hm Hρ (or_introl erefl).
 Qed.
 
 Lemma not_wrong_all_sl (sl : nat -> Prop)
-  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) :
+  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False)
+  (Hslp : forall n k cb tag ui args A, sl n -> declared_constant Σ k cb ->
+     primitive_invariants tag cb -> Σ ;;; Γ |-x tRel (g n) : A ->
+     ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False) :
   (forall ρ l, wrong sl ρ l ->
      forall t σ, otr t l -> Forall2 denote (map Rv ρ) σ -> wt (subst σ 0 t) ->
      closedK #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> False) /\
@@ -2070,7 +2121,7 @@ Lemma not_wrong_all_sl (sl : nat -> Prop)
      forall t ts D d, denote (Rv f) t -> dargs Σ D (map Rv vs) ts -> (forall i, D i -> vdead f i) ->
      (forall i, D i -> denote (Vint (tag_int 0)) d) -> wt (mkApps t ts) ->
      vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
-Proof. by have [? [? [? _]]] := not_wrong_all_sl4 sl Hsl. Qed.
+Proof. by have [? [? [? _]]] := not_wrong_all_sl4 sl Hsl Hslp. Qed.
 
 (** Without slots. *)
 Lemma not_wrong_all :
@@ -2085,7 +2136,8 @@ Lemma not_wrong_all :
      forall t ts, denote (Rv f) t -> Forall2 denote (map Rv vs) ts -> wt (mkApps t ts) ->
      vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
 Proof.
-have [H1 [H2 H3]] := not_wrong_all_sl noslot (fun n _ _ _ (H : noslot n) _ => H).
+have [H1 [H2 H3]] := not_wrong_all_sl noslot (fun n _ _ _ (H : noslot n) _ => H)
+  (fun n _ _ _ _ _ _ (H : noslot n) _ _ _ _ => H).
 split; first exact: H1.
 split; first by move=> ρ ls Hw ts σ Hts; exact: (H2 _ _ Hw ts σ [] (margs_of_Forall2 _ _ _ _ Hts)).
 move=> f vs Hw t ts Hf Hvs.
@@ -2182,6 +2234,24 @@ Proof.
 by move=> wfΣ HPT H n ind u iargs /H [_ Hp]; apply: (prod_decl_not_ind Σ _ _ _ _ _ wfΣ HPT Hp).
 Qed.
 
+(** The same for the types of the arrays' tested arguments: no slot has
+    the type of an axiom. *)
+Lemma slots_Hslp (Σ : global_env_ext) Ξ (sl : nat -> Prop) :
+  wf Σ -> prim_table_wf Σ -> (forall m, sl m -> m < #|Ξ| /\ prod_decl Σ Ξ (#|Ξ| - S m)) ->
+  forall n k cb tag ui args A, sl n -> declared_constant Σ k cb -> primitive_invariants tag cb ->
+  Σ ;;; Ξ |-x tRel (#|Ξ| - S n) : A -> ws_cumul_pb_x Conv Σ Ξ (mkApps (tConst k ui) args) A -> False.
+Proof.
+move=> wfΣ HPT H n k cb tag ui args A /H [_ [decl [na [P [B [Hd [Hc]]]]]]] Hdk Hinv Hx HA.
+have [decl' [Hwf Hd' Hc']] := rmb_inversion_Rel MB Σ (wfΣ := wfΣ) _ _ _ HPT Hx.
+move: Hd'; rw Hd => -[E]; subst decl'.
+have Ht : Σ ;;; Ξ |-x tRel (#|Ξ| - S n) : lift0 (S (#|Ξ| - S n)) (decl_type decl) :=
+  @typeg_Rel _ cumulx Σ Ξ _ decl Hwf Hd.
+have Hc2 := rmb_ws_trans_typed MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT Ht Hc Hc'.
+have [na' [P' [B' [Hr _ _ _]]]] := rmb_Prod_l_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT Hc2.
+exact: (SimTyped.axiom_conv_other Σ wfΣ HPT Ξ _ _ _ _ _ _ _ _ Hdk Hinv Hx HA Hr
+  (SimTyped.oh_prod _ _ _ _ _)).
+Qed.
+
 End ProdDecl.
 
 (** ** Main theorems *)
@@ -2248,40 +2318,47 @@ Local Abbreviation fixok := (fixok (ccode Σ)).
 
 (** L1 progress, for an environment whose values, renamed by [g], denote
     the substitution [σ], with slots [sl] whose variables do not have an
-    applied inductive type (e.g. [slots_Hsl]). *)
+    applied inductive type nor the type of an axiom (e.g. [slots_Hsl],
+    [slots_Hslp]). *)
 Theorem not_wrong_ren_sl sl g Γ ρ l t σ T :
   (forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) ->
+  (forall n k cb tag ui args A, sl n -> declared_constant Σ k cb -> primitive_invariants tag cb ->
+     Σ ;;; Γ |-x tRel (g n) : A -> ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False) ->
   otr Σ t l -> Forall2 (denote Σ) (map (ren_val g) ρ) σ -> Σ ;;; Γ |-x subst σ 0 t : T ->
   closedL #|ρ| l -> consts_ok (ccode Σ) l -> forallb codeok ρ -> forallb fixok ρ ->
   ~ wrong sl ρ l.
 Proof.
-move=> Hsl Ht Hρ HT Hc Hk Hco Hf Hw.
-exact: (not_wrong_all_sl Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl).1 _ _ Hw _ _ Ht Hρ (iswelltyped_x HT)
+move=> Hsl Hslp Ht Hρ HT Hc Hk Hco Hf Hw.
+exact: (not_wrong_all_sl Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl Hslp).1 _ _ Hw _ _ Ht Hρ (iswelltyped_x HT)
   (closedK_intro _ _ _ Hc Hk) Hco Hf.
 Qed.
 
 (** The same for code run in the instance [ι]. *)
 Theorem not_wrong_inst_ren_sl sl g Γ ρ l ι t σ T :
   (forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) ->
+  (forall n k cb tag ui args A, sl n -> declared_constant Σ k cb -> primitive_invariants tag cb ->
+     Σ ;;; Γ |-x tRel (g n) : A -> ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False) ->
   otr Σ t l -> inst_env Σ (map (ren_val g) ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
   Σ ;;; Γ |-x subst σ 0 (inst_term ι t) : T ->
   closedL #|ρ| l -> consts_ok (ccode Σ) l -> forallb codeok ρ -> forallb fixok ρ ->
   ~ wrong sl ρ l.
 Proof.
-move=> Hsl Ht Hρ Hic HT Hc Hk Hco Hf Hw.
-exact: (not_wrong_gen Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl).1 _ _ Hw _ _ _ Ht Hρ Hic (iswelltyped_x HT)
+move=> Hsl Hslp Ht Hρ Hic HT Hc Hk Hco Hf Hw.
+exact: (not_wrong_gen Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl Hslp).1 _ _ Hw _ _ _ Ht Hρ Hic (iswelltyped_x HT)
   (closedK_intro _ _ _ Hc Hk) Hco Hf.
 Qed.
 
 (** The same for the application of values. *)
 Theorem not_wrong_apply_ren_sl sl g Γ f vs t ts :
   (forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) ->
+  (forall n k cb tag ui args A, sl n -> declared_constant Σ k cb -> primitive_invariants tag cb ->
+     Σ ;;; Γ |-x tRel (g n) : A -> ws_cumul_pb_x Conv Σ Γ (mkApps (tConst k ui) args) A -> False) ->
   denote Σ (ren_val g f) t -> Forall2 (denote Σ) (map (ren_val g) vs) ts ->
   welltyped_x Σ Γ (mkApps t ts) -> vs <> [] -> codeok f -> forallb codeok vs -> fixok f ->
   forallb fixok vs -> ~ wrong_apply sl f vs.
 Proof.
-move=> Hsl Hf Hvs Hwt Hne Hcf Hcvs Hff Hfvs Hw.
-exact: (not_wrong_all_sl Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl).2.2 _ _ Hw _ _ (fun _ => false) (tRel 0) Hf
+move=> Hsl Hslp Hf Hvs Hwt Hne Hcf Hcvs Hff Hfvs Hw.
+exact: (not_wrong_all_sl Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl Hslp).2.2 _ _ Hw _ _ (fun _ => false) (tRel 0) Hf
   (dargs_Forall2 _ _ _ Hvs) (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
   Hwt Hne Hcf Hcvs Hff Hfvs.
 Qed.
@@ -2291,7 +2368,10 @@ Theorem not_wrong_ren g Γ ρ l t σ T :
   otr Σ t l -> Forall2 (denote Σ) (map (ren_val g) ρ) σ -> Σ ;;; Γ |-x subst σ 0 t : T ->
   closedL #|ρ| l -> consts_ok (ccode Σ) l -> forallb codeok ρ -> forallb fixok ρ ->
   ~ wrong noslot ρ l.
-Proof. exact: not_wrong_ren_sl (fun n _ _ _ (H : noslot n) _ => H). Qed.
+Proof.
+exact: not_wrong_ren_sl (fun n _ _ _ (H : noslot n) _ => H)
+  (fun n _ _ _ _ _ _ (H : noslot n) _ _ _ _ => H).
+Qed.
 
 (** L1 progress: code for a well-typed term does not go wrong. *)
 Theorem not_wrong_typed Γ ρ l t σ T :

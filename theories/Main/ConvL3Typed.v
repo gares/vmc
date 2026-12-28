@@ -193,7 +193,7 @@ have Hfρ : forallb fixok ρ := forallb_swok_fixok _ _ Hsρ.
 have Hkty : consts_ok (ccode Σ) ty.
   by move: (nth_error_forallb Hj (cofix_typed_consts _ _ _ _ _ Hct)) => /andP [].
 split; first exact: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) Ξ ρ ty ι (dtype dd) σ _
-  (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl) Hot (ienv_inst_env _ _ _ _ _ Hρ) (iclosed_closedn _ _ _ Hict)
+  (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl) (slots_Hslp_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl) Hot (ienv_inst_env _ _ _ _ _ Hρ) (iclosed_closedn _ _ _ Hict)
   Hs Hcl Hkty Hco Hfρ).
 move=> vt He.
 have [t' [Hr [Hd Hok]]] := eval_den_inst Σ wfΣ Hcc Hmk HPT Ξ K ρ _ vt _ σ ι
@@ -256,7 +256,8 @@ split.
       (lift0 n (subst σ 0 (inst_term ι (dtype dd)))).
     by rw inst_term_lift /σ' subst_peel.
   apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => (K + n) - S l) Ξ' ρ' b ι _ σ' _
-    (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ' (K + n) HΞ' Hsl') Es (ienv_inst_env _ _ _ _ _ Hρ') _ Hty').
+    (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ' (K + n) HΞ' Hsl')
+    (slots_Hslp_K Σ wfΣ HPT (MB := MB) sl Ξ' (K + n) HΞ' Hsl') Es (ienv_inst_env _ _ _ _ _ Hρ') _ Hty').
   + by apply: iclosed_closedn; rw Hlσ'; apply: iclosed_lift.
   + by rw /ρ' length_app List.length_rev length_fresh; move: Hcb; rw Nat.add_comm.
   + exact: consts_decompose Hkbd Hdec.
