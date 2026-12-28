@@ -478,14 +478,57 @@ Lemma compile_lam_kok_parray {md} :
   Forall (fun t => forall r sz cont n, KO (pos_rec r) -> wf_lamM md n t -> wf_branches t -> KO cont -> hk (compile_lam env r t sz cont) (fun c => KO c)) args ->
   (forall r sz cont n, KO (pos_rec r) -> wf_lamM md n def -> wf_branches def -> KO cont -> hk (compile_lam env r def sz cont) (fun c => KO c)) ->
   forall r sz cont n, KO (pos_rec r) -> wf_lamM md n (Lparray args def) -> wf_branches (Lparray args def) -> KO cont -> hk (compile_lam env r (Lparray args def) sz cont) (fun c => KO c).
-Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> args def /Forall_forall IHargs IHdef r sz cont n Hr /=.
+move=> /andP [/forallb_forall Hargs Hdef] /andP [/forallb_forall Bargs Bdef] Hc.
+eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+case: as_value => [vs|].
+- eapply hk_bind; first exact: hk_kf kf_new_label. move=> lbl _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first by apply: hk_structured_constant; repeat constructor.
+  move=> c Hc'.
+  by apply: (IHdef r sz _ n Hr Hdef Bdef); constructor.
+- eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  apply: (hk_bind _ _ (fun c => KO c)).
+    case: Nat.eqb; first by apply: hk_ret; repeat constructor.
+    apply: hk_comp_args; last by repeat constructor.
+    move=> a d c Ha Hc'.
+    exact: (IHargs a Ha r d c n Hr (Hargs _ Ha) (Bargs _ Ha) Hc').
+  move=> c Hc'.
+  by apply: (IHdef r sz _ n Hr Hdef Bdef); constructor.
+Qed.
 
 (* lot D *)
 Lemma compile_lam_kok_camlprim {md} :
   forall kn u op args,
   Forall (fun t => forall r sz cont n, KO (pos_rec r) -> wf_lamM md n t -> wf_branches t -> KO cont -> hk (compile_lam env r t sz cont) (fun c => KO c)) args ->
   forall r sz cont n, KO (pos_rec r) -> wf_lamM md n (Lcamlprim kn u op args) -> wf_branches (Lcamlprim kn u op args) -> KO cont -> hk (compile_lam env r (Lcamlprim kn u op args) sz cont) (fun c => KO c).
-Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> kn u op args /Forall_forall IHargs r sz cont n Hr /=.
+move=> /andP [/andP [_ /forallb_forall Hargs] _] /forallb_forall Bargs Hc.
+eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+eapply hk_bind; first exact: hk_make_branch. move=> [jump c1] /= Hc1.
+eapply hk_bind; first exact: hk_kf kf_new_label. move=> lbl _.
+have Hj : KO [Kshort_apply (S (ArrOps.arr_nargs op)); branch_instr jump].
+  by case: op {IHargs}; case: jump; repeat constructor.
+apply: (hk_bind _ _ (fun c => KO c)).
+  rw /compile_get_global; case: u => [|l u]; last exact: hk_compile_constant.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: hk_ret; constructor.
+move=> cg Hcg.
+case: args IHargs Hargs Bargs => [|p args] IHargs Hargs Bargs; first exact: hk_ret.
+eapply hk_bind.
+  apply: (IHargs p (or_introl erefl) _ _ _ n Hr (Hargs _ (or_introl erefl)) (Bargs _ (or_introl erefl))).
+  by constructor.
+move=> cp Hcp.
+eapply hk_bind; first by apply: hk_push_fun; apply: seg_ok_KO; repeat constructor.
+move=> _ _.
+apply: hk_comp_args; last by constructor.
+move=> a d c Ha Hc'.
+exact: (IHargs a (or_intror Ha) r d c n Hr (Hargs _ (or_intror Ha)) (Bargs _ (or_intror Ha)) Hc').
+Qed.
 
 Lemma compile_lam_kok {md} r t sz cont n :
   KO (pos_rec r) -> wf_lamM md n t -> wf_branches t -> KO cont ->
