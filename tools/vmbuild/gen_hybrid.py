@@ -22,14 +22,15 @@ BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
                   trusted functions of c/src/vm_state.h are implemented
                   with upstream's macros (Rocq_alloc_small, CHECK_STACK,
                   the check_stack block, Setup_for_caml_call around
-                  rocq_subst_instance).
+                  rocq_subst_instance and the OCaml callbacks of
+                  CHECKCAMLCALL*).
   rocq_fix_code.c upstream's, with THREADED_CODE off (the opcodes in the
                   bytecode stay opcode numbers, as the switch expects).
   dune            (hybrid) upstream's, plus a foreign_stubs stanza compiling
                   the verified files.
   vm_slice.c vm_slice.h vm_ext.c vm_ext.h vm_fix.c vm_fix.h vm_cofix.c
-  vm_cofix.h vm_force.c vm_force.h vm_int63.c vm_int63.h vm_loop.c
-  vm_state.h vm_runtime.h
+  vm_cofix.h vm_force.c vm_force.h vm_int63.c vm_int63.h vm_parray.c
+  vm_parray.h vm_loop.c vm_state.h vm_runtime.h
                   copied unchanged.
   refinedc.h      (hybrid) copied unchanged (rocq_instruct.h and
                   rocq_arity.h are not copied: dune generates them, and the
@@ -47,10 +48,11 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  -flto (an env stanza in Rocq's root dune file, written
                  from ROOT_DUNE_IN to ROOT_DUNE_OUT), so that GCC can inline
                  the step functions of vm_slice.c / vm_ext.c / vm_fix.c /
-                 vm_cofix.c / vm_force.c / vm_int63.c into rocq_interprete at
+                 vm_cofix.c / vm_force.c / vm_int63.c / vm_parray.c into
+                 rocq_interprete at
                  link time.
   hybrid-inline  one translation unit: rocq_interp.c #includes vm_slice.c,
-                 vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c, vm_int63.c and vm_loop.c (the macros
+                 vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c, vm_int63.c, vm_parray.c and vm_loop.c (the macros
                  they define are saved and
                  restored around the #include with push_macro/pop_macro,
                  so upstream's code keeps OCaml's). Every function they
@@ -71,7 +73,8 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  handlers that read them only before their first call
                  that may collect (GETGLOBAL, PUSHGETGLOBAL, and
                  MAKESWITCHBLOCK before rocq_makeswitchblock_save,
-                 SUBSTINSTANCE before rocq_subst_instance_vm;
+                 SUBSTINSTANCE before rocq_subst_instance_vm, the four
+                 CHECKCAMLCALL* of arrays before rocq_caml_call{1,2,3}_vm;
                  GD_BEFORE_ALLOC, checked by hand). Every other handler
                  that reads one of them (root_readers, through its
                  helpers: today MAKEACCU, which reads atom_tbl after its
@@ -94,10 +97,11 @@ same verified sources (compiled unchanged) and the same glue semantics:
 
 Mode audit is hybrid-regs, plus a check that no code outside the verified
 handlers runs: every opcode whose case still runs upstream's handler (the
-opcodes the verified dispatch loop does not handle: floats, and the
-CHECKCAMLCALL* of arrays and strings; the thirty CHECK<OP>INT63 of
-vm_int63.c, CLOSURECOFIX, SETFIELD, SUBSTINSTANCE and the cofixpoint cases
-of MAKESWITCHBLOCK and PROJ are verified) first call
+opcodes the verified dispatch loop does not handle: floats, and
+CHECKCAMLCALL3 of strings; the thirty CHECK<OP>INT63 of vm_int63.c, the
+four CHECKCAMLCALL* of arrays of vm_parray.c, CLOSURECOFIX, SETFIELD,
+SUBSTINSTANCE and the cofixpoint cases of MAKESWITCHBLOCK and PROJ are
+verified) first call
 vmc_audit_unverified, which prints "VMC AUDIT: unverified code executed: NAME"
 on stderr and aborts. A proof that compiles on this build ran only verified
 handlers. The inserted lines end in the comment VMC_AUDIT_MARK, so that
@@ -113,8 +117,10 @@ import sys
 
 # The verified files (c/src) the builds compile; VERIFIED_C are the .c files,
 # in the order of their #include (hybrid-inline and after).
-VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c", "vm_cofix.c", "vm_force.c", "vm_int63.c", "vm_loop.c"]
-VERIFIED_FILES = VERIFIED_C + ["vm_slice.h", "vm_ext.h", "vm_fix.h", "vm_cofix.h", "vm_force.h", "vm_int63.h", "vm_state.h",
+VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c", "vm_cofix.c", "vm_force.c", "vm_int63.c", "vm_parray.c",
+              "vm_loop.c"]
+VERIFIED_FILES = VERIFIED_C + ["vm_slice.h", "vm_ext.h", "vm_fix.h", "vm_cofix.h", "vm_force.h", "vm_int63.h",
+                               "vm_parray.h", "vm_state.h",
                                "vm_runtime.h"]
 
 
@@ -305,11 +311,13 @@ VMC_INLINE = "static inline __attribute__((always_inline))"
 # Field modes: the opcodes whose handler reads the struct's global_data
 # (rocq_global_data) and that were checked by hand to read it only before
 # their first call that may run a collection (rocq_alloc_small,
-# caml_alloc_shr, rocq_check_stack, rocq_subst_instance_vm): they run on the
+# caml_alloc_shr, rocq_check_stack, rocq_subst_instance_vm,
+# rocq_caml_call{1,2,3}_vm): they run on the
 # unrooted struct.
 # Every other handler reading global_data or atom_tbl (found by
 # root_readers) runs on a second struct whose two fields are GC roots.
-GD_BEFORE_ALLOC = ["GETGLOBAL", "PUSHGETGLOBAL", "MAKESWITCHBLOCK", "SUBSTINSTANCE"]
+GD_BEFORE_ALLOC = ["GETGLOBAL", "PUSHGETGLOBAL", "MAKESWITCHBLOCK", "SUBSTINSTANCE",
+                   "CHECKCAMLCALL1", "CHECKCAMLCALL2", "CHECKCAMLCALL2_1", "CHECKCAMLCALL3_1"]
 # Experiments (environment variable VMC_GLUE, comma-separated): rootall
 # (field modes: no second struct, the struct's atom_tbl registered as a
 # root);
@@ -385,6 +393,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "   The machine state of the verified handlers (c/src/vm_state.h, RefinedC",
             "   annotations removed; same declaration otherwise), the verified step",
             "   functions (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c, vm_int63.c,",
+            "   vm_parray.c,",
             "   compiled unchanged in their own translation units), and the trusted",
             "   functions they call, implemented here with upstream's own macros",
             "   (caml_alloc_shr, caml_initialize and caml_modify are OCaml's). */",
@@ -401,7 +410,8 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "",
             "/* ==== VMC %s (tools/vmbuild/gen_hybrid.py) ====" % mode,
             "   The verified handlers and loop (c/src/vm_slice.c, vm_ext.c, vm_fix.c,",
-            "   vm_cofix.c, vm_force.c, vm_int63.c, vm_loop.c; sha256 of the verified files: %s)" % digest,
+            "   vm_cofix.c, vm_force.c, vm_int63.c, vm_parray.c, vm_loop.c; sha256 of the verified",
+            "   files: %s)" % digest,
             "   are #included below, in this translation unit, unchanged. Their",
             "   functions and the trusted functions are first declared static inline",
             "   always_inline, so that they are inlined into rocq_interprete as",
@@ -415,6 +425,9 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "%s void rocq_check_stack(struct vm_state *s);" % VMC_INLINE,
             "%s void rocq_ensure_stack(struct vm_state *s, int size);" % VMC_INLINE,
             "%s value rocq_subst_instance_vm(struct vm_state *s, value tosubst);" % VMC_INLINE,
+            "%s value rocq_caml_call1_vm(struct vm_state *s, value f);" % VMC_INLINE,
+            "%s value rocq_caml_call2_vm(struct vm_state *s, value f, value arg);" % VMC_INLINE,
+            "%s value rocq_caml_call3_vm(struct vm_state *s, value f, value arg1, value arg2);" % VMC_INLINE,
         ]
         for ret, name, params in defs:
             st = "static" if name.startswith("dispatch") or name == "rocq_interprete_slice" else VMC_INLINE
@@ -497,6 +510,36 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         "  value vmc_result;",
         "  Setup_for_caml_call;",
         "  vmc_result = rocq_subst_instance(accu, tosubst);",
+        "  Restore_after_caml_call;",
+        "  Handle_potential_exception(vmc_result);",
+        "  return vmc_result;",
+        "}",
+        "",
+        "/* The bodies of CHECKCAMLCALL1, CHECKCAMLCALL2(_1) and CHECKCAMLCALL3(_1)",
+        "   around their callback (rocq_interp.c:1998-2001, 2013-2017, 2031-2035,",
+        "   2071-2075); f is Field(rocq_global_data, *pc). */",
+        tstatic + "value rocq_caml_call1_vm(struct vm_state *s, value f) {",
+        "  value vmc_result;",
+        "  Setup_for_caml_call;",
+        "  vmc_result = caml_callback_exn(f, accu);",
+        "  Restore_after_caml_call;",
+        "  Handle_potential_exception(vmc_result);",
+        "  return vmc_result;",
+        "}",
+        "",
+        tstatic + "value rocq_caml_call2_vm(struct vm_state *s, value f, value arg) {",
+        "  value vmc_result;",
+        "  Setup_for_caml_call;",
+        "  vmc_result = caml_callback2_exn(f, accu, arg);",
+        "  Restore_after_caml_call;",
+        "  Handle_potential_exception(vmc_result);",
+        "  return vmc_result;",
+        "}",
+        "",
+        tstatic + "value rocq_caml_call3_vm(struct vm_state *s, value f, value arg1, value arg2) {",
+        "  value vmc_result;",
+        "  Setup_for_caml_call;",
+        "  vmc_result = caml_callback3_exn(f, accu, arg1, arg2);",
         "  Restore_after_caml_call;",
         "  Handle_potential_exception(vmc_result);",
         "  return vmc_result;",

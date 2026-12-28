@@ -1,11 +1,12 @@
 /* The dispatch loop of rocq/kernel/byterun/rocq_interp.c (Rocq 9.3.1):
    rocq_interprete_slice, and the tree of functions dispatch_* that selects
    the handler of an opcode (c/DISCREPANCIES.md row 29). It calls the
-   handlers of vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c and
-   vm_int63.c through the specifications of their headers; it is the only
-   verified file that depends on every instruction family. It is verified
-   against the machine with primitive integers (ModelInt63.vm_safe_pi,
-   theories/Repr/LoopInt63.v). */
+   handlers of vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c,
+   vm_int63.c and vm_parray.c through the specifications of their headers;
+   it is the only verified file that depends on every instruction family. It
+   is verified against the machine with primitive integers
+   (ModelInt63.vm_safe_pi, theories/Repr/LoopInt63.v), under which the
+   handlers of primitive arrays (dispatch_parray) are not reached. */
 #include "vm_state.h"
 #include "vm_slice.h"
 #include "vm_ext.h"
@@ -13,10 +14,12 @@
 #include "vm_cofix.h"
 #include "vm_force.h"
 #include "vm_int63.h"
+#include "vm_parray.h"
 #include "rocq_instruct.h"
 
 //@rc::import LoopCofix from VMC.Repr
 //@rc::import LoopInt63 from VMC.Repr
+//@rc::import RulesParrayLoop from VMC.Repr (for proofs only)
 
 /* The default case of the dispatch loop: caml_failwith with a string
    literal, which RefinedC's front end does not support; the C compiler sees
@@ -606,14 +609,14 @@ void dispatch_int63_5(struct vm_state *s, opcode_t op) {
     }
 }
 
-/* CHECKHEAD0INT63 and CHECKTAIL0INT63 (numbers above 111). */
+/* CHECKHEAD0INT63 and CHECKTAIL0INT63 (numbers up to 113). */
 [[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run_pi prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
                "{vm_safe_pi prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
                "{reach_pi prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
-               "{operand prog0 pc1 = Some n}", "{111 < n ∧ n ≠ Z.of_nat (opcode_number STOP)}")]]
+               "{operand prog0 pc1 = Some n}", "{111 < n ∧ n ≤ 113}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
@@ -625,6 +628,36 @@ void dispatch_int63_6(struct vm_state *s, opcode_t op) {
     switch (op) {
       case CHECKHEAD0INT63: step_CHECKHEAD0INT63(s); break;
       case CHECKTAIL0INT63: step_CHECKTAIL0INT63(s); break;
+      default:
+        /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
+        rocq_bad_opcode();
+    }
+}
+
+/* The operations on primitive arrays CHECKCAMLCALL2_1, CHECKCAMLCALL1,
+   CHECKCAMLCALL2 and CHECKCAMLCALL3_1 (numbers above 113; CHECKCAMLCALL3
+   goes to the default case). Not reached under vm_safe_pi
+   (RulesParrayLoop.vm_parray_unreachable). */
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+                 "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
+[[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
+[[rc::requires("[vm_run_pi prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
+               "{vm_safe_pi prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach_pi prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
+               "{operand prog0 pc1 = Some n}", "{113 < n ∧ n ≠ Z.of_nat (opcode_number STOP)}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
+              "[vm_run_pi prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
+              "{vl_atoms L2 = vl_atoms L}",
+              "{reach_pi prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
+[[rc::tactics("all: try by vm_parray_unreachable.")]]
+void dispatch_parray(struct vm_state *s, opcode_t op) {
+    switch (op) {
+      case CHECKCAMLCALL2_1: step_CHECKCAMLCALL2_1(s); break;
+      case CHECKCAMLCALL1: step_CHECKCAMLCALL1(s); break;
+      case CHECKCAMLCALL2: step_CHECKCAMLCALL2(s); break;
+      case CHECKCAMLCALL3_1: step_CHECKCAMLCALL3_1(s); break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
         rocq_bad_opcode();
@@ -677,7 +710,8 @@ void dispatch_int63_b(struct vm_state *s, opcode_t op) {
     }
 }
 
-/* Dispatch to dispatch_int63_5 and dispatch_int63_6 (numbers above 104). */
+/* Dispatch to dispatch_int63_5, dispatch_int63_6 and dispatch_parray (numbers
+   above 104). */
 [[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
@@ -695,8 +729,10 @@ void dispatch_int63_b(struct vm_state *s, opcode_t op) {
 void dispatch_int63_c(struct vm_state *s, opcode_t op) {
     if (op <= 111) {
       dispatch_int63_5(s, op);
-    } else {
+    } else if (op <= 113) {
       dispatch_int63_6(s, op);
+    } else {
+      dispatch_parray(s, op);
     }
 }
 
@@ -792,7 +828,9 @@ void dispatch(struct vm_state *s, opcode_t op) {
 /* The dispatch loop of rocq_interprete (rocq_interp.c:329-345, 2088-2096,
    switch dispatch): fetch the opcode at pc, run its handler. The handlers
    outside loop_ops_pi (theories/Repr/ModelInt63.v) are not dispatched: their
-   opcodes go to the default case, unreachable by vm_safe_pi.
+   opcodes go to the default case, unreachable by vm_safe_pi; those of
+   primitive arrays are dispatched (dispatch_parray), and unreachable by
+   vm_safe_pi too.
 
    Specification: if the loop returns, the state reached from the initial
    one by the L3 steps and collections of the machine with cofixpoints and
