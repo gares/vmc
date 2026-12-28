@@ -252,7 +252,7 @@ split.
     split; first exact: makeaccu_decode (Hps _ _ Ep).
     split; first by right; lia.
     (* the operand of MAKEACCU is a 32-bit word of the code *)
-    have [_ Hop] := Hps _ _ Ep.
+    have [_ [_ Hop]] := Hps _ _ Ep.
     have := VMC.Refine.Sim.operand_int32 _ (so_int32 _ _ _ _ Hok) _ _ Hop. lia. }
   have [_ Hv] := fix_body_vrel ge (rs_lam R) (rs_ak R) sl' (sn_W X) md ρ defs i lbls FVT fvs _ j d ids b0 l k _
     Hfc Hmo Hwf HFV' Huf Hd Hdec Hl Hpos Hslots.
@@ -268,7 +268,7 @@ split.
   { apply: (rsnap_not_cell_field0 ge D G R sl X h0 b' _ _ p0 MAKEACCU Hok Hs0 Hb' _ _) => //.
     - rw (Model.rec_funs_code ps ws 0); last lia.
       by rw (list_lookup_total_correct _ _ _ Ep0).
-    - by have [/is_op_fetch H _] := Hps _ _ Ep0. }
+    - by have [_ [/is_op_fetch H _]] := Hps _ _ Ep0. }
   eexists; split; last split; [|exact: Hv|].
   2: { move=> key Hk; apply: inert_weaken Hsub (Hff _ _); move: Hk => /=.
        rw !flat_map_app !in_app_iff /=; tauto. }
@@ -552,7 +552,8 @@ have [_ [_ [_ [md [lbls [FVT [fvs [ws [Hfc [_ [Hwfl [_ [_ [Ecs _]]]]]]]]]]]]]] :
 have [Hfs [Hcfs [Hcs _]]] := read_fix_wok B (sn_m X) h f b i' fs cs tcs inf (proj1 Hg) Hwf Hrf.
 have HM : forall p n, makeaccu_at (rs_side ge R) p n -> B p.
   move=> p n Hp.
-  by rw /rs_B /CodeBound.with_makeaccu /CodeBound.is_makeaccu (makeaccu_decode _ _ _ Hp) orbT.
+  case: Hp => Hp _; rw /rs_B /CodeBound.with_frags; apply/orP; right; apply/existsb_exists.
+  by exists p; split; [exact: makeaccu_pos_bounds Hp|exact: Z.eqb_refl].
 have Hc2 : forall c, base.elem_of c cs -> B (c + 2).
 { move=> c Hc; have HBc := Hcs _ Hc.
   move: Hc; rw Ecs => /base.list_elem_of_In /in_map_iff [l [El Hl]]; subst c.

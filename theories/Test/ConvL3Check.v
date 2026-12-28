@@ -1096,9 +1096,9 @@ Definition lookup_heap (h : heap) (b : blk) : option block := h !! b.
     relate: the code is [sd_prog]; fresh variables extend the heap with
     [rel_accu] blocks; [so_alloc] allocates a fresh block; [so_apply],
     [so_type], [so_branch], [so_fixtype] are [run3] from [apply_st],
-    [type_st], [apply_switch3]'s states and [fixtype_st]. [so_makeaccu]
-    has no condition: the checker reads the code at the position it
-    gives. *)
+    [type_st], [apply_switch3]'s states and [fixtype_st]; [so_makeaccu]
+    gives fragments of the side ([sd_makeaccu]), and the checker reads the
+    code at the position it gives. *)
 Record oracles_ok (S : side) (O : sideops heap) : Prop := {
   ok_code : so_code O = operand (sd_prog S);
   ok_accumulate : so_accumulate O = sd_acc S;
@@ -1110,7 +1110,8 @@ Record oracles_ok (S : side) (O : sideops heap) : Prop := {
     so_apply O h c vf args = Some (h', r) → run3 S (apply_st S c vf args h) h' r;
   ok_type : ∀ h sw h' r, so_type O h sw = Some (h', r) → type_of_switch3 S h sw h' r;
   ok_branch : ∀ h sw tc a h' r, so_branch O h sw tc a = Some (h', r) → apply_switch3 S h sw tc a h' r;
-  ok_fixtype : ∀ h tc et h' r, so_fixtype O h tc et = Some (h', r) → run3 S (fixtype_st tc et h) h' r
+  ok_fixtype : ∀ h tc et h' r, so_fixtype O h tc et = Some (h', r) → run3 S (fixtype_st tc et h) h' r;
+  ok_makeaccu : ∀ n p, so_makeaccu O n = Some p → sd_makeaccu S n = Some p
 }.
 
 Context (O1 O2 : sideops heap).
@@ -1349,7 +1350,7 @@ Proof.
   case R: (makeaccus_c Op (S k) n) => [ps'|] // [<-].
   have [Hl Hi] := IH _ _ R. split; first by rw /= Hl.
   case=> [|j] q /=.
-  - move=> [<-]. rw Nat.add_0_r. by split.
+  - move=> [<-]. rw Nat.add_0_r. split; [exact: ok_makeaccu E|by split].
   - move=> /Hi. by rw Nat.add_succ_r -Nat.add_succ_l.
 Qed.
 

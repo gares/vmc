@@ -20,7 +20,7 @@ Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
-From VMC.Compile Require Import Emit FastEmit Static.
+From VMC.Compile Require Import Emit FastEmit Bytegen Static.
 From VMC.Refine Require Import ProgCheck ConvL3.
 From VMC.Main Require Import ConvL3Read ConvL3Pre VmSafeConv.
 From VMC.Main Require Import Top VmCheck.
@@ -62,16 +62,16 @@ End Fix.
 Module Types.
 Import TypesApplicable.
 
-Lemma na1 : ReentryCheck.atoms (pg_code P1) ge1 = 40.
-Proof. vm_cast_no_check (@eq_refl _ 40). Qed.
+Lemma na1 : ge_makeaccu ge1 = 40.
+Proof. by []. Qed.
 
-Lemma reentry1 : reentry_check (pg_code P1) (image_bounds ge1 lam1) 40 = true.
+Lemma reentry1 : reentry_check (pg_code P1) (image_bounds ge1 lam1) (makeaccu_bounds P1) 40 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Lemma na2 : ReentryCheck.atoms (pg_code P2) ge2 = 40.
-Proof. vm_cast_no_check (@eq_refl _ 40). Qed.
+Lemma na2 : ge_makeaccu ge2 = 40.
+Proof. by []. Qed.
 
-Lemma reentry2 : reentry_check (pg_code P2) (image_bounds ge2 lam2) 40 = true.
+Lemma reentry2 : reentry_check (pg_code P2) (image_bounds ge2 lam2) (makeaccu_bounds P2) 40 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
 Theorem reentries_safe : wf Σ -> rew_guard prim_rules ->
@@ -102,11 +102,13 @@ End Types.
 Module PolyInd.
 Import PolyIndApplicable.PolyInd.
 
-Lemma reentry_fI : reentry_check (pg_code (P_of lam_fI vals_fI)) (image_bounds (ge_of vals_fI) lam_fI) 40 = true.
+Lemma reentry_fI : reentry_check (pg_code (P_of lam_fI vals_fI)) (image_bounds (ge_of vals_fI) lam_fI)
+  (makeaccu_bounds (P_of lam_fI vals_fI)) 40 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
 Lemma reentry_fPL :
-  reentry_check (pg_code (P_of lam_fPL vals_fPL)) (image_bounds (ge_of vals_fPL) lam_fPL) 40 = true.
+  reentry_check (pg_code (P_of lam_fPL vals_fPL)) (image_bounds (ge_of vals_fPL) lam_fPL)
+    (makeaccu_bounds (P_of lam_fPL vals_fPL)) 40 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
 Theorem partial_reentries_safe : wf Σ -> rew_guard prim_rules ->

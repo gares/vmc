@@ -430,9 +430,11 @@ the number of variables already in scope.
 The VM and the model differ in two ways here:
 
 - **One code memory.** The VM allocates both kinds of code on demand, outside
-  any program. The model has a single code memory, so `conv3` looks for them
-  in the code image of each side (`popstop_at`, `makeaccu_at`), and
-  `compile_program` puts them there
+  any program (`rocq_makeaccu` builds a code block for the level asked).
+  The model has a single code memory, so `conv3` takes them at positions
+  that each side gives in its code image (`sd_popstop`, `sd_makeaccu`;
+  `popstop_at`, `makeaccu_at`), and `compile_program` puts them there, at
+  `Emit.popstop_pos` and `Emit.makeaccu_pos`
   ([Main/Popstop.v](theories/Main/Popstop.v): `popstop_pos_at`,
   `makeaccu_pos_at`). A comparison is finite, so some `ge_makeaccu` is large
   enough for it; a number too small leaves the hypothesis `Hconv` of the
@@ -649,19 +651,18 @@ re-entries of the conversion test of `Fix`, `types_sound` and
   the machine from a state satisfying `vm_safe_pi`, for every stack capacity
   that leaves 256 free words (`ConvL3Pre.run3_pre`). It needs, on each side,
   one more computed check, `ProgCheck.reentry_check` on the instruction
-  boundaries of the image (`Static.image_bounds`) for an atom table of `na`
+  boundaries of the image (`Static.image_bounds`) and the positions of its
+  `MAKEACCU n` fragments (`Emit.makeaccu_bounds`) for an atom table of `na`
   entries, with `na ≤ N`, the number of entries that the loader lays out
   (`Load.load_mem`). [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v)
   applies it to `Fix`, `Types` and `PolyInd.partial_sound`, with the
   hypotheses `wf Σ` and `rew_guard prim_rules` only. Known limits:
-  - `reentry_check` asks every position of the code that decodes as
-    `MAKEACCU n` to have `n < na`, including operand words that happen to
-    equal the opcode of `MAKEACCU`: the loaded atom table must be at least
-    that long from the start. On the test programs `na ≤ 40`, the initial
-    size of Rocq's atom table. Rocq grows the table when it builds the code
-    of a larger level (vmvalues.ml:545-556); the model lays out a table of
-    fixed length `N`, so an image with such an operand word for a larger
-    `n` needs a larger `N` than Rocq's initial table.
+  - The fragments `MAKEACCU n` read the entry `n` of the atom table, so
+    `na` must be at least `ge_makeaccu` (40 on `Fix`, 0 on `Ring` and
+    `FourColor`, whose images have no fragment). Rocq grows the table when it
+    builds the code of a larger level (vmvalues.ml:545-556); the model lays
+    out a table of fixed length `N`, so a `ge_makeaccu` above Rocq's
+    initial size (40) needs a larger `N` than Rocq's initial table.
   - The model of a cofixpoint unfolding (`Sim.cofix_unfold`) lets a cell
     applied to more arguments than its body abstracts keep the memo of its
     saturated prefix, as the VM's `ACCUMULATE` does when the test

@@ -70,7 +70,7 @@ Lemma pre_lcheck (R : rside) na : pre_ok ge R na ->
   forall q, rs_B ge R q -> CodeBound.lcheck (rs_B ge R) na (pg_globals (rs_P ge R)) (rs_prog ge R) q.
 Proof.
 move=> Hp; have [[n Hwf] Hbr Hlk _ _ _ Hre _ _ _] := Hp.
-apply: CodeBound.lcheck_with_makeaccu; first exact: (ProgCheck.reentry_check_ok _ _ _ Hre).1.
+apply: CodeBound.lcheck_with_frags; first exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).1.
 exact: Static.compiled_lcheck Hwf Hbr Hlk.
 Qed.
 
@@ -79,7 +79,7 @@ Lemma pre_gd_vb (R : rside) na : pre_ok ge R na ->
 Proof.
 move=> Hp; apply: Static.globals_vb => kn.
 apply: (vb_monoB (Static.bset ge (rs_lam R))); last by case: Hp.
-by move=> q Hq; rw /rs_B /CodeBound.with_makeaccu Hq.
+by move=> q Hq; rw /rs_B /CodeBound.with_frags Hq.
 Qed.
 
 (** A start state with its code pointers at boundaries, from which the
@@ -98,8 +98,8 @@ apply: (vm_safe_pi_reentry (rs_acc R) (rs_fw R) (rs_B ge R) (na := na)) Hgd Hs H
 - exact: so_acc Hok.
 - exact: (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)).
 - exact: (pre_lcheck R na Hp).
-- apply: CodeBound.with_makeaccu_range; exact: Static.bset_range.
-- exact: (ProgCheck.reentry_check_ok _ _ _ Hre).2.
+- apply: CodeBound.with_frags_range; [exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).1|exact: Static.bset_range].
+- exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).2.
 - exact: (pre_gd_vb R na Hp).
 - by rw (Forall2_length (Repr.rs_stack _ _ _ _ Hr)).
 Qed.

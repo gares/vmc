@@ -1,10 +1,10 @@
 (** * The checks of the code for the re-entries, on real programs
 
     [ProgCheck.reentry_check] computed on the programs of TopApplicable.v,
-    with the instruction boundaries of their images. Operand words may
-    decode as MAKEACCU: the atom table is taken one entry longer than the
-    largest operand of these positions ([makeaccu_max]), and at least
-    [ge_makeaccu] long. *)
+    with the instruction boundaries of their images and the positions of
+    their MAKEACCU fragments ([Emit.makeaccu_bounds]). The atom table is
+    taken as long as the number [ge_makeaccu] of fragments: one more than
+    the largest level they read. *)
 (* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
 Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Utils Require Import utils.
@@ -14,37 +14,36 @@ From VMC.Test Require TopApplicable.
 From Stdlib Require Import ssreflect.
 Set Warnings "already-declared-rewrite-hint-db".
 
-Definition atoms (c : Machine.code) (ge : glob_env) : nat := Nat.max (S (makeaccu_max c)) (ge_makeaccu ge).
 
 Module Ring.
 Import TopApplicable.Ring.
 
-Lemma na1 : atoms (pg_code P1) ge1 = 38.
-Proof. vm_cast_no_check (@eq_refl _ 38). Qed.
+Lemma na1 : ge_makeaccu ge1 = 0.
+Proof. by []. Qed.
 
-Lemma reentry1 : reentry_check (pg_code P1) (image_bounds ge1 lam1) 38 = true.
+Lemma reentry1 : reentry_check (pg_code P1) (image_bounds ge1 lam1) (makeaccu_bounds P1) 0 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Lemma na2 : atoms (pg_code P2) ge2 = 6.
-Proof. vm_cast_no_check (@eq_refl _ 6). Qed.
+Lemma na2 : ge_makeaccu ge2 = 0.
+Proof. by []. Qed.
 
-Lemma reentry2 : reentry_check (pg_code P2) (image_bounds ge2 lam2) 6 = true.
+Lemma reentry2 : reentry_check (pg_code P2) (image_bounds ge2 lam2) (makeaccu_bounds P2) 0 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 End Ring.
 
 Module Fix.
 Import TopApplicable.Fix.
 
-Lemma na1 : atoms (pg_code P1) ge1 = 40.
-Proof. vm_cast_no_check (@eq_refl _ 40). Qed.
+Lemma na1 : ge_makeaccu ge1 = 40.
+Proof. by []. Qed.
 
-Lemma reentry1 : reentry_check (pg_code P1) (image_bounds ge1 lam1) 40 = true.
+Lemma reentry1 : reentry_check (pg_code P1) (image_bounds ge1 lam1) (makeaccu_bounds P1) 40 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Lemma na2 : atoms (pg_code P2) ge2 = 40.
-Proof. vm_cast_no_check (@eq_refl _ 40). Qed.
+Lemma na2 : ge_makeaccu ge2 = 40.
+Proof. by []. Qed.
 
-Lemma reentry2 : reentry_check (pg_code P2) (image_bounds ge2 lam2) 40 = true.
+Lemma reentry2 : reentry_check (pg_code P2) (image_bounds ge2 lam2) (makeaccu_bounds P2) 40 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 End Fix.
 
@@ -53,8 +52,8 @@ Import TopApplicable.FourColor.
 
 (** The code, the boundaries and the two halves of the check are computed
     apart: together they take more than 2 s. *)
-Lemma na1 : atoms (pg_code P1) ge1 = 34.
-Proof. vm_cast_no_check (@eq_refl _ 34). Qed.
+Lemma na1 : ge_makeaccu ge1 = 0.
+Proof. by []. Qed.
 
 Definition code1 := Eval vm_compute in pg_code P1.
 
@@ -75,17 +74,22 @@ have -> : static_starts (isize (prog_items ge1 lam1)) (prog_saved ge1 lam1) (ge_
 by [].
 Qed.
 
-Lemma bounds1 : reentry_bounds code1 (image_bounds ge1 lam1) = true.
+Definition frags1 := Eval vm_compute in makeaccu_bounds P1.
+
+Lemma frags1_eq : makeaccu_bounds P1 = frags1.
+Proof. vm_cast_no_check (@eq_refl _ frags1). Qed.
+
+Lemma bounds1 : reentry_bounds code1 (image_bounds ge1 lam1 ++ frags1) = true.
 Proof. rw image1_eq. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Lemma makeaccu1 : reentry_makeaccu code1 34 = true.
+Lemma makeaccu1 : reentry_makeaccu code1 frags1 0 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Lemma reentry1 : reentry_check (pg_code P1) (image_bounds ge1 lam1) 34 = true.
-Proof. by rw code1_eq /reentry_check bounds1 makeaccu1. Qed.
+Lemma reentry1 : reentry_check (pg_code P1) (image_bounds ge1 lam1) (makeaccu_bounds P1) 0 = true.
+Proof. by rw code1_eq frags1_eq /reentry_check bounds1 makeaccu1. Qed.
 
-Lemma na2 : atoms (pg_code P2) ge2 = 40.
-Proof. vm_cast_no_check (@eq_refl _ 40). Qed.
+Lemma na2 : ge_makeaccu ge2 = 0.
+Proof. by []. Qed.
 
 Definition code2 := Eval vm_compute in pg_code P2.
 
@@ -106,12 +110,17 @@ have -> : static_starts (isize (prog_items ge2 lam2)) (prog_saved ge2 lam2) (ge_
 by [].
 Qed.
 
-Lemma bounds2 : reentry_bounds code2 (image_bounds ge2 lam2) = true.
+Definition frags2 := Eval vm_compute in makeaccu_bounds P2.
+
+Lemma frags2_eq : makeaccu_bounds P2 = frags2.
+Proof. vm_cast_no_check (@eq_refl _ frags2). Qed.
+
+Lemma bounds2 : reentry_bounds code2 (image_bounds ge2 lam2 ++ frags2) = true.
 Proof. rw image2_eq. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Lemma makeaccu2 : reentry_makeaccu code2 40 = true.
+Lemma makeaccu2 : reentry_makeaccu code2 frags2 0 = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Lemma reentry2 : reentry_check (pg_code P2) (image_bounds ge2 lam2) 40 = true.
-Proof. by rw code2_eq /reentry_check bounds2 makeaccu2. Qed.
+Lemma reentry2 : reentry_check (pg_code P2) (image_bounds ge2 lam2) (makeaccu_bounds P2) 0 = true.
+Proof. by rw code2_eq frags2_eq /reentry_check bounds2 makeaccu2. Qed.
 End FourColor.

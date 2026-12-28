@@ -106,7 +106,7 @@ Qed.
 Lemma makeaccu_decode Sd p n :
   makeaccu_at Sd p n -> Machine.decode (sd_prog Sd) (Values.Cpos p) = Some (Machine.Imakeaccu n, p + 1)%Z.
 Proof.
-move=> [/is_op_fetch Hf /operand_fetch_count Hc].
+move=> [_ [/is_op_fetch Hf /operand_fetch_count Hc]].
 by rw /Machine.decode Hf /= Hc.
 Qed.
 
@@ -673,7 +673,7 @@ split.
     split; first exact: makeaccu_decode (Hps _ _ Ep).
     split; first by right; lia.
     (* the operand of MAKEACCU is a 32-bit word of the code *)
-    have [_ Hop] := Hps _ _ Ep.
+    have [_ [_ Hop]] := Hps _ _ Ep.
     have := VMC.Refine.Sim.operand_int32 _ (so_int32 _ _ _ _ Hok) _ _ Hop. lia. }
   have [_ Hv] := fix_body_vrel ge (rs_lam R) (rs_ak R) sl' (sn_W X) md ρ defs i lbls FVT fvs _ j d ids b0 l k _
     Hfc Hmo Hwf HFV' Huf Hd Hdec Hl Hpos Hslots.
@@ -689,7 +689,7 @@ split.
   { apply: (rsnap_not_cell_field0 R sl X h0 b' _ _ p0 MAKEACCU Hok Hs0 Hb' _ _) => //.
     - rw (Model.rec_funs_code ps ws 0); last lia.
       by rw (list_lookup_total_correct _ _ _ Ep0).
-    - by have [/is_op_fetch H _] := Hps _ _ Ep0. }
+    - by have [_ [/is_op_fetch H _]] := Hps _ _ Ep0. }
   eexists; split; last exact: Hv.
   apply: Repr.RClos; [exact: Hbj|by []| |exact: Hncj].
   constructor; last by constructor.

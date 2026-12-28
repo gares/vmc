@@ -252,7 +252,7 @@ Definition rs_P (R : rside) : program := compile_program ge (rs_lam R).
 Definition rs_prog (R : rside) : list Z := pg_code (rs_P R).
 
 Definition rs_side (R : rside) : side :=
-  mk_side (rs_prog R) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R).
+  mk_side (rs_prog R) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R) (makeaccu_pos (rs_P R)).
 
 (** The L1–L2 relation of the side in the world [W], with the function
     slots [sl] of the copies of blocks of fixpoints that the comparison

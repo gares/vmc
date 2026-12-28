@@ -9,7 +9,8 @@
     start from a state satisfying [run3_pre] ([conv3_with run3_safe]).
 
     The boundaries of a side are those of its compiled image and the
-    MAKEACCU positions ([rs_B]), which the closures of [mk_fix_body3] run;
+    positions of its MAKEACCU fragments ([rs_B]), which the closures of
+    [mk_fix_body3] run;
     the words compared are [ReprGood.wok] for them, in a heap whose cells
     are [cells_ok] and whose atom table has at least [na] entries
     ([rgood]); the foreign words of their readings are inert
@@ -56,9 +57,9 @@ Hypotheses (HR1 : side_ok ge1 D (ccode Σ) R1) (HR2 : side_ok ge2 D (ccode Σ) R
 (** The payloads of the fresh variables are inert words. *)
 Hypothesis (Hpay : pay_inert D).
 
-(** The boundaries of a side: its image and its MAKEACCU positions. *)
+(** The boundaries of a side: its image and its MAKEACCU fragments. *)
 Definition rs_B (ge : glob_env) (R : rside) : Z -> bool :=
-  CodeBound.with_makeaccu (Static.bset ge (rs_lam R)) (rs_prog ge R).
+  CodeBound.with_frags (Static.bset ge (rs_lam R)) (makeaccu_bounds (rs_P ge R)).
 
 (** The checks of the code of a side, for an atom table of [na] entries. *)
 Record pre_ok (ge : glob_env) (R : rside) (na : nat) : Prop := {
@@ -68,7 +69,8 @@ Record pre_ok (ge : glob_env) (R : rside) (na : nat) : Prop := {
   po_vb : forall kn, CodeBound.vb (Static.bset ge (rs_lam R)) (ge_const_val ge kn);
   po_small : Boundary.prog_small (rs_prog ge R);
   po_stack : StackCheck.stack_ok (rs_prog ge R) (pg_globals (rs_P ge R)) = true;
-  po_reentry : ProgCheck.reentry_check (rs_prog ge R) (Static.image_bounds ge (rs_lam R)) na = true;
+  po_reentry : ProgCheck.reentry_check (rs_prog ge R) (Static.image_bounds ge (rs_lam R))
+    (makeaccu_bounds (rs_P ge R)) na = true;
   po_acc : rs_B ge R (rs_acc R) = true;
   po_stop : rs_B ge R (rs_stop R) = true;
   po_popstop : forall n p, rs_popstop R n = Some p -> rs_B ge R p = true }.
