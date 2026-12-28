@@ -380,6 +380,83 @@ have [A [HaA HIA]] := typing_spine_x_prod_arg Σ wfΣ Γ HPT _ _ _ _ _ _ Hsp2.
 by eexists cba, A, _, _; split; [constructor; exact: HaA|constructor; exact: HIA| | |].
 Qed.
 
+(** [int] and [array] are different constants. *)
+Lemma int_not_array k cb cb' :
+  declared_constant Σ k cb -> primitive_invariants primInt cb ->
+  declared_constant Σ k cb' -> primitive_invariants primArray cb' -> False.
+Proof.
+move=> Hd [Ht _ _] Hd' [Ht' _ _].
+by move: Ht; rw (VmInv.declared_constant_uniq _ _ _ _ _ Hd Hd') Ht'.
+Qed.
+
+(** A tested argument of a well-typed operation on arrays: not the bare
+    function of a block of fixpoints, and, if not closure-like, an integer
+    at the integer position and an array at the position of the array. *)
+Lemma camlprim_tested_pos kn op ui A targs ts vs j v :
+  pt_arr_op kn = Some op -> welltyped_x Σ Γ (mkApps (tConst kn ui) (A :: targs)) ->
+  Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝p* t' ∥) targs ts -> Forall2 (denote Σ) vs ts ->
+  j < arr_ntested op -> nth_error vs j = Some v ->
+  (forall ρ defs i, v <> Vfix ρ defs i []) /\
+  (~~ is_closure_val v ->
+     if arr_int_pos op == Some j then exists i, v = Vint i else exists es d, v = Varr es d).
+Proof.
+move=> Hop Hwt Hr Hd Hj Hv.
+have [t' [Ht' Hdv]] := Forall2_nth_error_Some _ _ Hd Hv.
+have [a [Ha Hra]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ht' Hr.
+have Hhas : pt_has_arr_op by exists kn, op.
+case: (eqb_spec (arr_int_pos op) (Some j)) => Ei.
+- have [kint [cb [A' [[HaA] [HIA] Hdi Hinvi Hk]]]] := camlprim_int_type _ _ _ _ _ _ Hop Ei Hwt Ha.
+  have [H1 H2] := axiom_typed_val _ _ _ _ _ _ _ _ _ Hdi Hinvi HaA HIA Hra Hdv.
+  split => // Hnc; case: (H2 Hnc) => [[i [-> _]]|[es [d [_ Hka]]]]; first by exists i.
+  have [Hka' [cba [Hda Hinva]]] := ptw_array _ HPT Hhas.
+  move: Hka; rw Hka' => -[Ek]; subst kint.
+  by case: (int_not_array _ _ _ Hdi Hinvi Hda Hinva).
+- have [Ej Hmk] : j = 0 /\ op <> ArrOps.Arraymake.
+    clear -Hj Ei; case: op Hj Ei => /= Hj Ei; case: j Hj Ei => [|[|j]] /= Hj Ei;
+      solve [lia | by exfalso; apply: Ei | by split; [|discriminate]].
+  subst j.
+  have [cba [A' [uk [X [[HaA] [HIA] Hda Hinva Hka]]]]] := camlprim_arr_type _ _ _ _ _ Hop Hmk Hwt Ha.
+  have [H1 H2] := axiom_typed_val _ _ _ _ _ _ _ _ _ Hda Hinva HaA HIA Hra Hdv.
+  split => // Hnc; case: (H2 Hnc) => [[i [_ Hki]]|[es [d [-> _]]]]; last by exists es, d.
+  have [Hki' [cbi [Hdi Hinvi]]] := ptw_arr_int _ HPT _ Hhas Hki.
+  by case: (int_not_array _ _ _ Hdi Hinvi Hda Hinva).
+Qed.
+
+(** The tested arguments of a well-typed operation on arrays: none is the
+    bare function of a block of fixpoints (an [Infix_tag] pointer in the
+    VM, whose [Is_accu] test is false), and if none is closure-like, the
+    operation computes. *)
+Lemma camlprim_tested kn op ui A targs ts vs :
+  pt_arr_op kn = Some op -> #|targs| = ArrOps.arr_nargs op ->
+  welltyped_x Σ Γ (mkApps (tConst kn ui) (A :: targs)) ->
+  Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝p* t' ∥) targs ts -> Forall2 (denote Σ) vs ts ->
+  Forall (fun v => forall ρ defs i, v <> Vfix ρ defs i []) (firstn (arr_ntested op) vs) /\
+  (~~ existsb is_closure_val (firstn (arr_ntested op) vs) ->
+     exists r, ArrOps.arr_eval val_int val_arr op vs = Some r).
+Proof.
+move=> Hop Hlen Hwt Hr Hd.
+have P j v := camlprim_tested_pos _ _ _ _ _ _ _ j v Hop Hwt Hr Hd.
+split.
+  apply Forall_forall => v Hin; have [j Hj] := In_nth_error _ _ Hin.
+  have Hlt : j < arr_ntested op.
+    by move/nth_error_Some_length: (Hj); rw length_firstn; lia.
+  exact: (P j v Hlt (nth_error_firstn _ _ _ _ _ Hj)).1.
+have Hl : #|vs| = ArrOps.arr_nargs op by rw (Forall2_length Hd) -(Forall2_length Hr).
+case: op Hop Hlen Hwt P Hl => Hop Hlen Hwt P Hl;
+  case: vs Hd Hl P => [|v1 [|v2 [|v3 [|? ?]]]] //= Hd Hl P; rw ?andbT => Hnc.
+all: rw ?orbF in Hnc.
+- by have [_ /(_ Hnc) /= [i ->]] := P 0 v1 ltac:(lia) erefl; eexists.
+- move: Hnc; rw negb_or => /andP [Hnc1 Hnc2].
+  have [_ /(_ Hnc1) /= [es [d ->]]] := P 0 v1 ltac:(lia) erefl.
+  by have [_ /(_ Hnc2) /= [i ->]] := P 1 v2 ltac:(lia) erefl; eexists.
+- by have [_ /(_ Hnc) /= [es [d ->]]] := P 0 v1 ltac:(lia) erefl; eexists.
+- move: Hnc; rw negb_or => /andP [Hnc1 Hnc2].
+  have [_ /(_ Hnc1) /= [es [d ->]]] := P 0 v1 ltac:(lia) erefl.
+  by have [_ /(_ Hnc2) /= [i ->]] := P 1 v2 ltac:(lia) erefl; eexists.
+- by have [_ /(_ Hnc) /= [es [d ->]]] := P 0 v1 ltac:(lia) erefl; eexists.
+- by have [_ /(_ Hnc) /= [es [d ->]]] := P 0 v1 ltac:(lia) erefl; eexists.
+Qed.
+
 End ArrArgs.
 
 Section Typed.
