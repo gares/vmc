@@ -98,7 +98,7 @@ Lemma case_int_branch ι σ ci p tbrs mib oib lbs cs bs tc n b :
   exists tb, [/\ otr tb b, ι = None \/ closedn #|σ| tb & wt (subst σ 0 (inst_term ι tb))].
 Proof.
 move=> Ei Hnpar Elbs Ebr Hcb Hwc Hdc Hnth.
-inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
+inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | | |]; subst; last first.
   by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
 pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
 rw (ctor_info_int_tag _ _ _ _ _ _ _ Hi) in Hnth.
@@ -132,7 +132,7 @@ Lemma case_block_branch ι σ ci p tbrs mib oib lbs cs bs tc tag vs ids b :
     ι = None \/ closedn #|List.rev ts ++ σ| tb & wt (subst (List.rev ts ++ σ) 0 (inst_term ι tb))].
 Proof.
 move=> Ei Hnpar Elbs Ebr Hcb Hwc Hdc Htag0 Hnth.
-inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
+inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | |]; subst;
   try by lia.
 pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
 have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
@@ -192,7 +192,7 @@ Lemma proj_tag_small p tc tag vs :
   wt (tProj p tc) -> denote (Vblock tag vs) tc -> tag < last_non_constant_constructor_tag.
 Proof.
 move=> Hwt Hd.
-inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
+inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | |]; subst;
   try by rw /last_non_constant_constructor_tag; lia.
 have [_ [Ec _]] := welltyped_proj_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ _ Hwt Hi.1.
 rw Hi.2 Ec /ctor_tag /last_non_constant_constructor_tag /=.

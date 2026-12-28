@@ -53,28 +53,28 @@ inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hr.
 case: a Ha Hargs => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hargs /=.
 - exact: Hpush Hargs Hs.
 - move: Hargs => /= Hargs.
-  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?|? ?] Ha //=.
   all: inversion Ha; subst.
   by apply: IH => //; constructor => //; exact: Hpush.
 - case: args Hargs => [|v args] Hargs /=.
   + case: stk Hs => [|[[|[] vs]|? ? ? ?|? ? ? ?|?] stk] Hs //=.
     move=> H0; inversion H0 as [|? ? Hz Hs0]; subst; apply: Hpush => // w Hw; apply: Hz; by right.
-  + case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+  + case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?] Hargs /=;
       try exact: (Hpush (_ :: _) stk Hargs Hs).
     exact: Hpush.
 - case: args Hargs => [|v args] Hargs /=; first exact: (Hst (Aind ind) stk Hs).
-  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?] Hargs /=;
     try exact: (Hpush (_ :: _) stk Hargs Hs).
   by constructor => //=; exact: Hargs.
 - move: Hargs => /= Hargs.
-  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?|? ?] Ha //=.
   all: by inversion Ha.
 - move: Hargs => /= Hargs.
-  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?|? ?] Ha //=.
   all: inversion Ha; subst.
   by apply: IH => //; constructor => //; exact: Hpush.
 - case: args Hargs => [|v args] Hargs /=; first exact: (Hst (Aconst kn) stk Hs).
-  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?] Hargs /=;
     try exact: (Hpush (_ :: _) stk Hargs Hs).
   by constructor => //=; exact: Hargs.
 Qed.

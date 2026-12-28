@@ -135,7 +135,7 @@ have Hsto : store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge (rs_lam R)) (
 have [v He] : exists v, Eval.eval (ccode Σ) (rel_env #|Γ|) (rs_lam R) v.
   have Hnw := vm_not_wrong_x Σ wfΣ HPT (ccode_soundness Σ wfΣ) (ccode_consts Σ wfΣ HPT)
     (ccode_alias_ok Σ wfΣ) Hmk Γ t T _ Htr (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Hty)
-    (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htr).
+    (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htr).
   have {}Hnw := Hnw MB SR CB.
   apply: (side_eval ge (rs_ak R) _ (rs_fw R) (ccode Σ) Hgdc _ _ _ [] (Vint 0) envv 0 [] [] _ σ0 σ1 r
     _ Hnw (cur_inst_rel_env _) Hfv Hcs Hsto (so_acc _ _ _ _ Hside) (so_int32 _ _ _ _ Hside) Hload Hgd Hrun Hfin).

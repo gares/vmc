@@ -30,7 +30,7 @@ From VMC.Util Require Import Pcuic.
 Import ListNotations.
 Local Open Scope sigma_scope.
 From VMC.Spec Require Import ConvEta.
-From VMC.Spec Require Import PrimOps PrimRed RewRules RewTyping RewTypingInd RewPrim RewMeta RewMetaProved.
+From VMC.Spec Require Import PrimOps ArrOps PrimRed RewRules RewTyping RewTypingInd RewPrim RewMeta RewMetaProved.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -110,6 +110,10 @@ elim/lambda_ind_all: l.
 - by [].
 - move=> kn op args IHa k n s H /=; f_equal.
   by apply: map_ext_Forall; apply: (Forall_impl IHa) => a Ha; apply: Ha.
+- move=> args def IHa IHd k n s H /=; rw (IHd k n s H); f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => a Ha; apply: Ha.
+- move=> kn u op args IHa k n s H /=; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => a Ha; apply: Ha.
 Qed.
 
 Lemma csubst_otr_gen l : forall s σ t, csg s σ -> otr Σ t l -> otr Σ (inst σ t) (csubst s l).
@@ -161,6 +165,10 @@ elim/lambda_ind_otr: l.
 - by move=> kn u s σ t _; apply: otr_Lconst_inst.
 - by move=> i s σ t _; apply: otr_Luint_inst.
 - move=> kn op args IHa s σ t Hs H; apply: otr_Lprim_inst H _.
+  by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
+- move=> args def IHa IHd s σ t Hs H; apply: otr_Lparray_inst H _ _; last by move=> T HT; apply: IHd.
+  by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
+- move=> kn u op args IHa s σ t Hs H; apply: otr_Lcamlprim_inst H _.
   by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
 Qed.
 
@@ -340,7 +348,7 @@ Lemma simplify_S_otr s σ t l :
   compat s σ -> otr Σ t l -> otr Σ (inst σ t) (simplify (S F) s l).
 Proof.
 case: IH => [IH1 [IH2 _]]; case: IHp => [IHp1 _].
-move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op args] H /=.
+move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op args|args def|kn uC op args] H /=.
 - exact: otr_Lrel_inst H (Hs n).
 - apply: otr_mkLlam; apply: otr_Llam_inst H _ => T HT.
   by apply: IH1 HT; apply: compat_sliftn.
@@ -387,6 +395,10 @@ move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind uI|d c
 - exact: otr_Luint_inst H.
 - apply: otr_Lprim_inst H _.
   by apply/Forall_forall => a _ T HT; apply: IH1 Hs HT.
+- apply: otr_Lparray_inst H _ _; last by move=> T HT; apply: IH1 Hs HT.
+  by apply/Forall_forall => a _ T HT; apply: IH1 Hs HT.
+- apply: otr_Lcamlprim_inst H _.
+  by apply/Forall_forall => a _ T HT; apply: IH1 Hs HT.
 Qed.
 
 Lemma simplify_app_S_otr sf σ t f args As :
@@ -399,10 +411,10 @@ have Hargs : Forall2 (otr Σ) As (map (fun '(s, a) => simplify F s a) args).
 have Hdef : forall f, otr Σ t f ->
     otr Σ (mkApps (inst σ t) As) (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
   by move=> f' Hf; apply: otr_mkLapp Hargs; apply: IH1 Hs Hf.
-case: f H => [n|ns b|f0 args0|tag|tag a0|ci pt sc brs|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op a0] H /=;
+case: f H => [n|ns b|f0 args0|tag|tag a0|ci pt sc brs|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op a0|a0 d0|kn uC op a0] H /=;
   try exact: Hdef H.
 - have Hn : otr Σ (inst σ t) (sf n) := otr_Lrel_inst _ _ _ _ H (Hs n).
-  case E: (sf n) => [m|ns b|f' a'|tg|tg a'|ci pt sc brs|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op a'];
+  case E: (sf n) => [m|ns b|f' a'|tg|tg a'|ci pt sc brs|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op a'|a' d'|kn uC op a'];
     rw E in Hn;
     try exact: otr_mkLapp Hn Hargs.
   have := IH3 sid ids (inst σ t) ns b args As compat_id (lstate_Llam _ _ _ Hn) HA.
@@ -529,6 +541,10 @@ elim/lambda_ind_otr: l.
 - by move=> i s σ t _; apply: otr_Luint_inst.
 - move=> kn op args IHa s σ t Hs H; apply: otr_Lprim_inst H _.
   by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
+- move=> args def IHa IHd s σ t Hs H; apply: otr_Lparray_inst H _ _; last by move=> T HT; apply: IHd.
+  by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
+- move=> kn u op args IHa s σ t Hs H; apply: otr_Lcamlprim_inst H _.
+  by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
 Qed.
 
 (** ** [lval_pass] *)
@@ -550,6 +566,19 @@ have [A1 [HrA HsA]] : exists A1, sred Σ A A1 /\ sval_term Σ A1 v.
   - by move/otr_Luint_inv => Hr'; eexists; split; [exact: Hr' | apply: sv_uint]. }
 by exists (A1 :: targs1); split; constructor.
 Qed.
+
+(** The new cases of [lval_pass_otr]. *)
+(* lot B *)
+Lemma lval_pass_otr_parray args def :
+  Forall (fun a => (forall t, otr Σ t a -> otr Σ t (lval_pass a))) args -> (forall t, otr Σ t def -> otr Σ t (lval_pass def)) ->
+  (forall t, otr Σ t (Lparray args def) -> otr Σ t (lval_pass (Lparray args def))).
+Proof. Admitted. (* INTERFACE: to prove *)
+
+(* lot B *)
+Lemma lval_pass_otr_camlprim kn u op args :
+  Forall (fun a => (forall t, otr Σ t a -> otr Σ t (lval_pass a))) args ->
+  (forall t, otr Σ t (Lcamlprim kn u op args) -> otr Σ t (lval_pass (Lcamlprim kn u op args))).
+Proof. Admitted. (* INTERFACE: to prove *)
 
 Theorem lval_pass_otr l : forall t, otr Σ t l -> otr Σ t (lval_pass l).
 Proof.
@@ -618,6 +647,8 @@ elim/lambda_ind_otr: l.
   apply: o_red Hr _; apply: o_prim Hop _ _; first exact: Hl.
   rw -(map_id targs); apply: Forall2_map_Forall Ha _.
   by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
+- exact: lval_pass_otr_parray.
+- exact: lval_pass_otr_camlprim.
 Qed.
 
 (** ** The translation
@@ -716,6 +747,30 @@ split; first exact: Ht.
 split => //; exists ns, x; split => //; split => //.
 by rw Hn; apply: o_red Hr _; apply: Hb Hs (Hiu Hi) Eu.
 Qed.
+
+(** The new cases of [lot_otr_size], given the induction hypothesis on
+    smaller terms. *)
+(* lot B *)
+Lemma lot_otr_parray a ls ld :
+  #|array_value a| <= max_length_nat ->
+  map_option_out (map (lambda_of_term Σ) (array_value a)) = Some ls ->
+  lambda_of_term Σ (array_default a) = Some ld ->
+  insts_ok Σ (tPrim (primArray; primArrayModel a)) ->
+  (forall u, size u < size (tPrim (primArray; primArrayModel a)) -> insts_ok Σ u ->
+     forall l, lambda_of_term Σ u = Some l -> otr Σ u l) ->
+  otr Σ (tPrim (primArray; primArrayModel a)) (Lparray ls ld).
+Proof. Admitted. (* INTERFACE: to prove *)
+
+(* lot B *)
+Lemma lot_otr_camlprim kn op lu args las :
+  pt_op kn = None -> pt_arr_op kn = Some op ->
+  Forall2 (fun a l => lambda_of_term Σ a = Some l) args las ->
+  insts_ok Σ (mkApps (tConst kn (Instance.of_level_instance lu)) args) ->
+  (forall args0 las0, list_size size args0 < size (mkApps (tConst kn (Instance.of_level_instance lu)) args) ->
+     forallb (insts_ok Σ) args0 ->
+     Forall2 (fun a l => lambda_of_term Σ a = Some l) args0 las0 -> Forall2 (otr Σ) args0 las0) ->
+  otr Σ (mkApps (tConst kn (Instance.of_level_instance lu)) args) (lambda_of_camlprim kn lu op las).
+Proof. Admitted. (* INTERFACE: to prove *)
 
 (** By induction on the size of the term. *)
 
@@ -833,7 +888,9 @@ move=> Hi /lot_specP Hsp; case: t l / Hsp Hi IHs IHargs {Hs IH}.
     * apply: o_prim Hop _ (Forall2_firstn _ _ _ _ Hargs).
       by rw length_firstn; lia.
     * exact: Forall2_skipn Hargs.
-- move=> kn lu args kn' mask las _ Ea Eargs; rw insts_ok_mkApps => /andP [/= En Hia] IHs IHargs.
+- by move=> a' ls ld Hl Ea Ed Hi IHs _; apply: lot_otr_parray.
+- by move=> kn op lu args las Hn Ho Ha Hi _ IHargs; apply: lot_otr_camlprim Hn Ho Ha Hi IHargs.
+- move=> kn lu args kn' mask las _ _ Ea Eargs; rw insts_ok_mkApps => /andP [/= En Hia] IHs IHargs.
   have En' : const_inst_size Σ kn = Some #|Instance.of_level_instance lu|.
     by move: En; case: const_inst_size => // sz /Nat.eqb_spec ->.
   have [Hs Hm] := get_alias_sred _ _ _ _ (Instance.of_level_instance lu) Ea En'.

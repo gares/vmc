@@ -102,7 +102,7 @@ Proof. by case: F. Qed.
 Lemma lval_pass_nonlam l :
   (forall ns b, l <> Llam ns b) -> forall ns b, lval_pass l <> Llam ns b.
 Proof.
-case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op args] H ns' b' //=.
+case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op args|args def|kn uC op args] H ns' b' //=.
 - by case: (H ns b).
 - by case: (as_value tag (map lval_pass args)).
 Qed.
@@ -147,9 +147,12 @@ Lemma lambda_ind_otr (P : lambda -> Prop) :
   (forall kn u, P (Lconst kn u)) ->
   (forall i, P (Luint i)) ->
   (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
+  (forall args def, Forall P args -> P def -> P (Lparray args def)) ->
+  (forall kn u op args, Forall P args -> P (Lcamlprim kn u op args)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim
+  Hparr Hcaml.
 suff H : forall l, P l /\ forall ns b, l = Llam ns b -> P b by move=> l; case: (H l).
 have Hf : forall l, Forall (fun l => P l /\ forall ns b, l = Llam ns b -> P b) l -> Forall P l.
   by move=> l H; apply: (Forall_impl H (fun _ => proj1)).
@@ -177,6 +180,8 @@ elim/lambda_ind_all.
 - by move=> kn u; split => // ? ? E.
 - by move=> i; split => // ? ? E.
 - by move=> kn op args /Hf IH; split => [|? ? E] //; apply: Hprim.
+- by move=> args def /Hf IH [IHd _]; split => [|? ? E] //; apply: Hparr.
+- by move=> kn u op args /Hf IH; split => [|? ? E] //; apply: Hcaml.
 Qed.
 
 (** The branches of a match, rebuilt after a pass on the branch bodies. *)
@@ -375,6 +380,21 @@ apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps /=.
 apply: o_prim Hop _ _; first by rw length_map.
 exact: Forall2_map_Forall Hargs Hg.
 Qed.
+
+(* lot B *)
+Lemma otr_Lparray_inst σ t args def g gd :
+  otr Σ t (Lparray args def) ->
+  Forall (fun a => forall T, otr Σ T a -> otr Σ (inst σ T) (g a)) args ->
+  (forall T, otr Σ T def -> otr Σ (inst σ T) gd) ->
+  otr Σ (inst σ t) (Lparray (map g args) gd).
+Admitted. (* INTERFACE: to prove *)
+
+(* lot B *)
+Lemma otr_Lcamlprim_inst σ t kn u op args g :
+  otr Σ t (Lcamlprim kn u op args) ->
+  Forall (fun a => forall T, otr Σ T a -> otr Σ (inst σ T) (g a)) args ->
+  otr Σ (inst σ t) (Lcamlprim kn u op (map g args)).
+Admitted. (* INTERFACE: to prove *)
 
 Lemma otr_Lmakeblock_inst σ t tag args g :
   otr Σ t (Lmakeblock tag args) ->
@@ -643,6 +663,22 @@ Qed.
 
 (** Code in which only variables of [P] occur is code for the instance of
     its term by any substitution that is the identity on [P]. *)
+(** The new cases of [otr_inst_occ]. *)
+(* lot B *)
+Lemma otr_inst_occ_parray args def :
+  Forall (fun a => forall P σ t, idp P σ -> occ P a -> otr Σ t a -> otr Σ (inst σ t) a) args ->
+  (forall P σ t, idp P σ -> occ P def -> otr Σ t def -> otr Σ (inst σ t) def) ->
+  forall P σ t, idp P σ -> occ P (Lparray args def) -> otr Σ t (Lparray args def) ->
+  otr Σ (inst σ t) (Lparray args def).
+Admitted. (* INTERFACE: to prove *)
+
+(* lot B *)
+Lemma otr_inst_occ_camlprim kn u op args :
+  Forall (fun a => forall P σ t, idp P σ -> occ P a -> otr Σ t a -> otr Σ (inst σ t) a) args ->
+  forall P σ t, idp P σ -> occ P (Lcamlprim kn u op args) -> otr Σ t (Lcamlprim kn u op args) ->
+  otr Σ (inst σ t) (Lcamlprim kn u op args).
+Admitted. (* INTERFACE: to prove *)
+
 Lemma otr_inst_occ l : forall P σ t, idp P σ -> occ P l -> otr Σ t l -> otr Σ (inst σ t) l.
 Proof.
 elim/lambda_ind_otr: l.
@@ -752,6 +788,8 @@ elim/lambda_ind_otr: l.
   rw -(map_id args); apply: otr_Lprim_inst H _.
   have Hoa : Forall (occ P) args by apply: occ_list => i Hi; apply: Ho.
   by apply: (Forall_and_impl _ _ _ _ IHa Hoa) => a Ha' Hc T HT; exact: Ha' P σ T Hσ Hc HT.
+- by move=> args def IHa IHd; exact: otr_inst_occ_parray.
+- by move=> kn u op args IHa; exact: otr_inst_occ_camlprim.
 Qed.
 
 End Passes.

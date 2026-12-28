@@ -157,7 +157,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Set Default Goal Selector "!".
-From VMC.Spec Require Import PrimOps PrimRed.
+From VMC.Spec Require Import PrimOps ArrOps PrimRed.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
 
@@ -321,6 +321,13 @@ Qed.
 (** A partial application of a primitive operation has a type that
     reduces to a product: its type is [prim_op_type] ([ptw_op]),
     [int -> .. -> int -> R] with [prim_arity op] arguments. *)
+(* lot C *)
+Lemma arr_partial_type_prod Γ kn op ui args T :
+  pt_arr_op kn = Some op -> #|args| < S (arr_nargs op) ->
+  Σ ;;; Γ |-x mkApps (tConst kn ui) args : T ->
+  exists na A B, ∥ Σ ;;; Γ |- T ⇝x* tProd na A B ∥.
+Proof. Admitted. (* INTERFACE: to prove *)
+
 Lemma prim_partial_type_prod Γ kn op args T :
   pt_op kn = Some op -> #|args| < prim_arity op ->
   Σ ;;; Γ |-x mkApps (tConst kn []) args : T ->
@@ -442,7 +449,7 @@ Lemma lam_like_type_prod Γ n t T :
   lam_like Σ (S n) t -> Σ ;;; Γ |-x t : T -> exists na A B, ∥ Σ ;;; Γ |- T ⇝p* tProd na A B ∥.
 Proof.
   move=> /lam_like_shape [[na [A [b Hs]]]|[[ind [c [u [args [mib [oib [cdecl [tag [Hs [Hi Hlt]]]]]]]]]]|
-    [kn [op [args [Hs [Hop Hlt]]]]]]] HT.
+    [[kn [op [args [Hs [Hop Hlt]]]]]|[kn [op [ui [args [Hs [Hop Hlt]]]]]]]]] HT.
   - have [Hr] := sred_red Σ Γ [] _ _ Hs; rw !subst_empty in Hr.
     have [na' [A' [B' [Hr']]]] := lambda_type_prod Σ wfΣ (prim_env HPT) _ _ _ _ _
       (redp_typing_x (SR := SR) (wfΣ := wfΣ) Σ HPT _ _ _ _ (red_redp _ _ _ _ Hr) HT).
@@ -455,6 +462,10 @@ Proof.
     have [na' [A' [B' [Hr']]]] := prim_partial_type_prod _ _ _ _ _ Hop Hlt
       (redp_typing_x (SR := SR) (wfΣ := wfΣ) Σ HPT _ _ _ _ (red_redp _ _ _ _ Hr) HT).
     by exists na', A', B'; constructor; exact: redx_redp.
+  - have [Hr] := sred_red Σ Γ [] _ _ Hs; rw !subst_empty in Hr.
+    have [na' [A' [B' [Hr']]]] := arr_partial_type_prod _ _ _ _ _ _ Hop Hlt
+      (redp_typing_x (SR := SR) (wfΣ := wfΣ) Σ HPT _ _ _ _ (red_redp _ _ _ _ Hr) HT).
+    by exists na', A', B'; constructor; exact: redx_redp.
 Qed.
 
 (** A well-typed term denoted by a closure has a type that reduces to a
@@ -463,7 +474,7 @@ Lemma clos_term_type_prod Γ t T :
   clos_term Σ t -> Σ ;;; Γ |-x t : T -> exists na A B, ∥ Σ ;;; Γ |- T ⇝p* tProd na A B ∥.
 Proof.
   move=> [ρ [n [b Hd]]] HT.
-  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | | | | |? u σ1 σ t0 ? ? _ _ Hn HL _| | | | | |]; subst.
+  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | | | | |? u σ1 σ t0 ? ? _ _ Hn HL _| | | | | | |]; subst.
   all: case: n Hn HL Hd => [|n] Hn HL Hd; first lia.
   - exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ HL) HT.
   - exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ (lam_like_subst_instance _ _ _ _ HL)) HT.
@@ -1021,6 +1032,16 @@ Proof.
     by split; [constructor; exact: eta_prod_typing | left].
 Qed.
 
+(** [inv_array]: two compared literals have the same type [array A];
+    [array] is not cumulative, so the universes are equal in the
+    constraints and the type parameters convertible. *)
+(* lot C *)
+Lemma R_vm_array Γ u1 ty1 d1 l1 u2 ty2 d2 l2 :
+  R_vm Γ (arr_lit u1 ty1 d1 l1) (arr_lit u2 ty2 d2 l2) ->
+  compare_universe Σ Conv u1 u2 /\ conv_sq Σ Γ ty1 ty2 /\ R_vm Γ d1 d2 /\
+  (#|l1| = #|l2| -> Forall2 (R_vm Γ) l1 l2).
+Proof. Admitted. (* INTERFACE: to prove *)
+
 (** [R_vm] satisfies [vm_inv]. *)
 Theorem R_vm_vm_inv : vm_inv Σ R_vm.
 Proof.
@@ -1034,6 +1055,7 @@ Proof.
   - exact: (R_vm_cod_not_clos wfΣ HPT).
   - exact: R_vm_ctor.
   - exact: R_vm_int_ctor.
+  - exact: R_vm_array.
   - exact: R_vm_frame.
   - exact: R_vm_fix.
   - exact: R_vm_cofix.

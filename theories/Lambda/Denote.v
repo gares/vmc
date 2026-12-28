@@ -94,7 +94,7 @@ Import ListNotations.
 From MetaRocq.PCUIC Require Import PCUICPosition PCUICUnivSubst PCUICClosed PCUICOnFreeVars.
 From MetaRocq.PCUIC Require PCUICClosedTyp.
 From VMC.Spec Require Import ConvEta.
-From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+From VMC.Spec Require Import ArrOps PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Spec Require RewTypingInv.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
@@ -194,6 +194,11 @@ Inductive denote : value -> term -> Prop :=
 | den_const_inst kn u args ts :
     Forall2 denote args ts ->
     denote (Vaccu (Aconst kn) (Vuinst u :: args)) (mkApps (tConst kn (Instance.of_level_instance u)) ts)
+(** an array denotes a literal of the terms its elements and default
+    denote, at any universe and type (the VM keeps neither) *)
+| den_arr es d ts td u ty :
+    Forall2 denote es ts -> denote d td ->
+    denote (Varr es d) (arr_lit u ty td ts)
 
 (** [denote_atom a h]: the atom [a] denotes the neutral term [h]. The
     switch atom stores the code of the return predicate and of the
@@ -1611,7 +1616,7 @@ Lemma fix_unfold_red ρ defs i args vs d ids b vr t ts :
     otr (mkApps (lift0 #|ids| t0) (rels #|ids|)) b /\ Forall2 denote (args ++ vs) ts'.
 Proof.
 move=> Hni Hden Hvs Hwt Hd Hbody Hnth Hctor.
-inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | | | | | | |]; subst;
+inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | | | | | | | |]; subst;
   last by rw cur_inst_snoc in Hni.
 have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
 have Hb := otr_decompose_inv _ _ _ _ _ Hbd Hbody.
@@ -1649,7 +1654,7 @@ Lemma cofix_unfold ρ defs i args ty bd ids b t :
     otr (mkApps (lift0 #|ids| t0) (rels #|ids|)) b /\ Forall2 denote args ts'.
 Proof.
 move=> Hni Hden Hd Hbody.
-inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | | | | | |]; subst;
+inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | | | | | | |]; subst;
   last by rw cur_inst_snoc in Hni.
 have [dd [Hdd [_ [Hbd _]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
 have [_ Hb] := cofix_body_code_decompose _ _ _ _ Hbd Hbody.
@@ -2025,6 +2030,44 @@ all: case: k Hhas Hrk => // Hhas _.
   + by constructor; [exact: den_uint | constructor; [exact: den_uint | constructor]].
 Qed.
 
+(** The statements of [eval_sound_gen] on an evaluation and on the
+    evaluation of a list of arguments, for its new cases. *)
+Definition sound_eval ρ l v : Prop :=
+  forall ι t σ, otr t l -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+    wt (subst σ 0 (inst_term ι t)) ->
+    exists t', ∥ Σ ;;; Γ |- subst σ 0 (inst_term ι t) ⇝p* t' ∥ /\ denote v t'.
+
+Definition sound_args ρ ls vs : Prop :=
+  forall ι ts σ m, margs Σ m ts ls -> inst_env Σ ρ σ ι ->
+    (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+    exists ts' D, Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝p* t' ∥) (map (subst σ 0 ∘ inst_term ι) ts) ts' /\
+      dargs Σ D vs ts' /\ (forall i, D i -> mask_keep m i = false).
+
+(* lot B *)
+Lemma eval_sound_parray ρ args def vs vd :
+  eval_args ρ args vs -> sound_args ρ args vs ->
+  eval ρ def vd -> sound_eval ρ def vd ->
+  sound_eval ρ (Lparray args def) (Varr vs vd).
+Admitted. (* INTERFACE: to prove *)
+
+(* lot B *)
+Lemma eval_sound_camlprim ρ kn u op p args vs r :
+  eval_args ρ args vs -> sound_args ρ args vs ->
+  ~~ existsb is_closure_val (firstn (arr_ntested op) vs) ->
+  arr_eval val_int val_arr op vs = Some r ->
+  sound_eval ρ (Lcamlprim kn u op (p :: args)) (value_of_arr_res r).
+Admitted. (* INTERFACE: to prove *)
+
+(* lot B *)
+Lemma eval_sound_camlprim_accu ρ kn u u' op p args vp vs :
+  eval ρ p vp -> sound_eval ρ p vp ->
+  eval_args ρ args vs -> sound_args ρ args vs ->
+  existsb is_closure_val (firstn (arr_ntested op) vs) ->
+  u <> [] -> ccode Σ kn = Some BCconstant ->
+  inst_eval (cur_inst ρ) u = Some u' ->
+  sound_eval ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs)).
+Admitted. (* INTERFACE: to prove *)
+
 (** The key lemma, in every instance: code run with the current instance
     [ι] (none, the instance of the body of a universe-polymorphic
     constant, or that of a closure created there) evaluates soundly with
@@ -2146,7 +2189,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
                     (map_branches_k (subst σ) id 0 (inst_brs ι tbrs)) ∥.
       exact: redp_case_c_sq Hc'.
     have Hwc := wt_redp_sq Hwt Hred.
-    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
+    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | | |]; subst; last first.
       by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
     pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
     rw (ctor_info_int_tag _ _ _ _ _ _ Hi) in Hnth.
@@ -2183,7 +2226,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
                     (map_branches_k (subst σ) id 0 (inst_brs ι tbrs)) ∥.
       exact: redp_case_c_sq Hc'.
     have Hwc := wt_redp_sq Hwt Hred.
-    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
+    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | |]; subst;
       try by lia.
     pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
     have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ Hi.
@@ -2295,7 +2338,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have Hred : ∥ Σ ;;; Γ |- subst σ 0 (tProj p (inst_term ι tc0)) ⇝p* tProj p tc ∥ by apply: redp_proj_c_sq.
     have Hwc := wt_redp_sq Hwt Hred.
     inversion Hdc as [| | ind c' u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
-                     | vd A ρ' σ' n b na B0 |  |  |  |  |  | vd A ρ' u σ' n b na B0 |  |  |  |  |  ]; subst.
+                     | vd A ρ' σ' n b na B0 |  |  |  |  |  | vd A ρ' u σ' n b na B0 |  |  |  |  |  |]; subst.
     + have [Hind [Hc1 [Hnp _]]] := welltyped_proj_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ _ Hwc Hi.1; subst.
       have [targ [Htarg Hd]] := Forall2_nth_error_Some _ _ Hvs Hnth.
       exists targ; split => //.
@@ -2335,7 +2378,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [tc [Hfc Hdc]] := (IHf _ Hdc0).1 _ _ _ (wt_redp_sq Hwt Hred0).
     have Hred := redp_sq_trans Hred0 Hfc.
     have Hwc := wt_redp_sq Hwt Hred.
-    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | | ]; subst; last first.
+    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | | |]; subst; last first.
       by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
     pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
     rw (ctor_info_int_tag _ _ _ _ _ _ Hi) in Hnth.
@@ -2374,7 +2417,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [tc [Hfc Hdc]] := (IHf _ Hdc0).1 _ _ _ (wt_redp_sq Hwt Hred0).
     have Hred := redp_sq_trans Hred0 Hfc.
     have Hwc := wt_redp_sq Hwt Hred.
-    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | ]; subst;
+    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | |]; subst;
       try by lia.
     pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
     have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ Hi.
@@ -2433,7 +2476,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have Hred := redp_sq_trans Hred1 Hfc.
     have Hwc := wt_redp_sq Hwt Hred.
     inversion Hdc as [| | ind c' u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
-                     | vd A ρ' σ' n b na B0 |  |  |  |  |  | vd A ρ' u σ' n b na B0 |  |  |  |  |  ]; subst.
+                     | vd A ρ' σ' n b na B0 |  |  |  |  |  | vd A ρ' u σ' n b na B0 |  |  |  |  |  |]; subst.
     + have [Hind [Hc2 [Hnp _]]] := welltyped_proj_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ _ Hwc Hi.1; subst.
       have [targ [Htarg Hd]] := Forall2_nth_error_Some _ _ Hvs Hnth.
       exists targ; split => //.
@@ -2542,6 +2585,12 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
       apply: redp_sq_trans Hr0 _.
       exact: redp_mkApps_sq (sq_redp_refl _) Hargs.
     by apply: den_accu => //; apply: da_const.
+  - (* Lparray *)
+    exact: eval_sound_parray.
+  - (* Lcamlprim *)
+    exact: eval_sound_camlprim.
+  - (* Lcamlprim, fallback *)
+    exact: eval_sound_camlprim_accu.
   - (* no arguments *)
     move=> {}ρ ι ts σ m [Hlen _] _ _ _; case: ts Hlen => // _.
     exists [], (fun _ => false); split; first by constructor.
@@ -2623,7 +2672,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => i _; case ED: (D i) => //; move: (HD _ ED).
     inversion Hden as [| | | | ? ? h ts0 Ha Hts | | | | | | | | ? ? ? ts0 Hts | ? ? ? ts0 Hts
-                       | ? ? ? ts0 Hts]; subst;
+                       | ? ? ? ts0 Hts|]; subst;
       (eexists; split; [exact: sq_redp_refl|]);
       rw -mkApps_app; [apply: den_accu => // | apply: den_sort_inst | apply: den_ind_inst
                        | apply: den_const_inst]; exact: Forall2_app.
@@ -2633,7 +2682,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
     inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | ? u σ1 σ0 mfix ? ? ? ts0 Hρ Hs Hdefs Hargs
-                       | | | | ]; subst;
+                       | | | | |]; subst;
       (eexists; split; [exact: sq_redp_refl|]);
       rw -mkApps_app; [apply: den_fix => // | apply: (den_fix_inst _ _ _ σ1) => //]; exact: Forall2_app.
   - (* a fixpoint stuck on an accumulator *)
@@ -2722,7 +2771,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
     inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | ? u σ1 σ0 mfix ? ? ? ts0 Hρ Hs Hdefs Hargs
-                       | | | ]; subst;
+                       | | | |]; subst;
       (eexists; split; [exact: sq_redp_refl|]);
       rw -mkApps_app; [apply: den_cofix => // | apply: (den_cofix_inst _ _ _ σ1) => //]; exact: Forall2_app.
   - (* forcing a value that is not a cofixpoint *)

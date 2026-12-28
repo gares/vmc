@@ -97,6 +97,8 @@ Fixpoint lval_pass (l : lambda) : lambda :=
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) => (lval_pass ty, lval_pass bd)) defs)
   | Lprim kn op args => Lprim kn op (map lval_pass args)
+  | Lparray args def => Lparray (map lval_pass args) (lval_pass def)
+  | Lcamlprim kn u op args => Lcamlprim kn u op (map lval_pass args)
   | Lrel _ | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end.
 
@@ -139,6 +141,8 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) => (csubst s ty, csubst (sliftn #|defs| s) bd)) defs)
   | Lprim kn op args => Lprim kn op (map (csubst s) args)
+  | Lparray args def => Lparray (map (csubst s) args) (csubst s def)
+  | Lcamlprim kn u op args => Lcamlprim kn u op (map (csubst s) args)
   | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end.
 
@@ -189,6 +193,8 @@ Fixpoint simplify (F : nat) (s : sub) (l : lambda) {struct F} : lambda :=
       Lcofix init (map (fun '(ty, bd) =>
                           (simplify F s ty, simplify F (sliftn #|defs| s) bd)) defs)
   | Lprim kn op args => Lprim kn op (map (simplify F s) args)
+  | Lparray args def => Lparray (map (simplify F s) args) (simplify F s def)
+  | Lcamlprim kn u op args => Lcamlprim kn u op (map (simplify F s) args)
   | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end
   end
@@ -251,6 +257,8 @@ Fixpoint lsize (l : lambda) : nat :=
   | Lcofix _ defs =>
       S (list_sum (map (fun '(ty, bd) => S (lsize ty) + S (lsize bd)) defs))
   | Lprim _ _ args => S (list_sum (map (fun a => S (lsize a)) args))
+  | Lparray args def => S (lsize def + list_sum (map (fun a => S (lsize a)) args))
+  | Lcamlprim _ _ _ args => S (list_sum (map (fun a => S (lsize a)) args))
   end.
 
 Definition vm_fuel (l : lambda) : nat := 4 * lsize l + 4.
@@ -279,7 +287,10 @@ Fixpoint occurrence (k : nat) (kind : bool) (l : lambda) : option bool :=
             args (Some kind)
       | None => None
       end
-  | Lmakeblock _ args | Lprim _ _ args =>
+  | Lparray args def =>
+      fold_left (fun r a => match r with Some kind => occurrence k kind a | None => None end)
+        args (occurrence k kind def)
+  | Lmakeblock _ args | Lprim _ _ args | Lcamlprim _ _ _ args =>
       fold_left (fun r a => match r with Some kind => occurrence k kind a | None => None end)
         args (Some kind)
   | Lcase _ t a (mk_lam_branches cs bs) =>
@@ -347,7 +358,7 @@ Definition is_value (l : lambda) : bool :=
   | Lrel _ | Lval _ | Lsort _ | Lind _ _ | Lint _ | Llam _ _ | Lfix _ _ | Lcofix _ _ | Lconst _ _
   | Luint _ => true
   | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ | Lproj _ _
-  | Lprim _ _ _ => false
+  | Lprim _ _ _ | Lparray _ _ | Lcamlprim _ _ _ _ => false
   end.
 
 (** [Genlambda.remove_let]: removes a [let] whose variable occurs at most
@@ -376,6 +387,8 @@ Fixpoint remove_let (s : sub) (l : lambda) : lambda :=
       Lcofix init (map (fun '(ty, bd) =>
                           (remove_let s ty, remove_let (sliftn #|defs| s) bd)) defs)
   | Lprim kn op args => Lprim kn op (map (remove_let s) args)
+  | Lparray args def => Lparray (map (remove_let s) args) (remove_let s def)
+  | Lcamlprim kn u op args => Lcamlprim kn u op (map (remove_let s) args)
   | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end.
 

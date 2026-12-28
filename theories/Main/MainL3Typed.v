@@ -88,7 +88,7 @@ pose proof (eval_ok_rel_env Σ wfΣ Hmk HPT (MB := MB) (SR := SR) Γ t l v El He
 have Hs : swok (ccode Σ) v.
   apply: ((eval_ok_swok _ (ccode_consts Σ wfΣ HPT)).1 _ _ _ Hok').
     by rw /rel_env forallb_rev swok_fresh.
-  exact: vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans.
+  exact: vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans.
 apply: (typed_vready Σ wfΣ HPT (MB := MB) (SR := SR)) => //; last exact: swok_fixok.
 exists Γ, t'; split => //; split => //; split; last by move=> m [].
 by exists T; exact: (redp_typing_x (SR := SR) (wfΣ := wfΣ) Σ HPT _ _ _ _ Hr HT).

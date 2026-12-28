@@ -1286,7 +1286,7 @@ have Hokf := force_sl_ok G sl _ _ Hv1.
 have Hnc := force_sl_not_cofix _ _ _ _ Hv1.
 have Hnf : ~ no_field (proj_arg p) v1.
   by move=> H; apply: Hnw; exact: wrong_proj_nofield Hokv Hokf H.
-case: v1 Hv1 Hokf Hnc Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args|ρ' defs i args|?] Hv1 Hokf Hnc
+case: v1 Hv1 Hokf Hnc Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args|ρ' defs i args|?|? ?] Hv1 Hokf Hnc
   Hnf //; try by case: Hnf.
 - case E: (nth_error vs (proj_arg p)) => [v'|]; last by case: Hnf; right.
   have Ht : tag < last_non_constant_constructor_tag.
@@ -1362,7 +1362,7 @@ have Hshb : forall L ct Rb', r_sp Rb' = L ++ r_sp Rb -> r_extra Rb' = r_extra Rb
     by split => //; split => //; lia.
   - exists [], (Cpos (lpos l)), (r_env R), (r_extra R), (r_sp R), L.
     by rw E1 Esp E2 Ex /=; split => //; split => //; lia. }
-case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc defs i args|?] Hv1 Hokf
+case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc defs i args|?|? ?] Hv1 Hokf
   Hnc1 Hvw //.
 - (* a closure: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
@@ -1772,7 +1772,7 @@ have [vr Hnth] : exists vr, nth_error (args ++ vs) (lf_rarg d) = Some vr.
   case E: (nth_error (args ++ vs) (lf_rarg d)) => [vr|]; first by exists vr.
   by move/nth_error_None: E; lia.
 case Ector: (L.is_ctor_value vr); last first.
-  case: vr Hnth Ector => [ρ1 m1 b1|t1|t1 vs1|a1 aargs|ρ1 defs1 i1 args1|ρ1 defs1 i1 args1|?] Hnth
+  case: vr Hnth Ector => [ρ1 m1 b1|t1|t1 vs1|a1 aargs|ρ1 defs1 i1 args1|ρ1 defs1 i1 args1|?|? ?] Hnth
     Ector;
     try (by exfalso; apply: Hnw; exact: (wap_fix_rarg _ _ _ _ _ _ _ Hd Hnth Ector)).
   (* not a bare slot: GRABREC would unfold on it *)
@@ -1851,7 +1851,7 @@ move: {2}#|vs| (le_n #|vs|) => k Hk.
 elim: k f vs Hk => [|k IHk] f vs Hk.
   move=> _ Hne; exfalso.
   by case: vs Hk Hne => [|v0 vs0] /= Hk Hne; [case: Hne|lia].
-case: f => [ρ m b|tag|tag vs0|a0 args0|ρf defs i args0|ρf defs i args0|?].
+case: f => [ρ m b|tag|tag vs0|a0 args0|ρf defs i args0|ρf defs i args0|?|? ?].
 5: exact: back_apply_fix IHm IHe.
 5: { (* a cofixpoint: within its arity, more arguments in a new cell *)
   move=> Hnw Hne *.

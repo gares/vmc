@@ -250,7 +250,7 @@ move=> Hc H1 H2.
 have Hp : forall ls, (forall u vs ls', ls <> Zapp (Vuinst u :: vs) :: ls') ->
     stack_ready Σ k a ls -> Forall (zip_ready Σ k) ls.
   move=> ls N H; case: ls N H => [|[[|v vs]|? ? ? ?|? ? ? ?|?] ls] N H; try by case: a H.
-  case: v N H => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] N H; try by case: a H.
+  case: v N H => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?] N H; try by case: a H.
   by case: (N u vs ls).
 move=> Hy1 Hy2; split; [apply: Hp Hy1|apply: Hp Hy2]; move=> u vs ls' E; subst.
 - inversion H1 as [|z ? s1' ? Hz H1']; subst; clear H1.

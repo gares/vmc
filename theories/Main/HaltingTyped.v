@@ -87,7 +87,7 @@ Theorem slice_theorem_co_halting_typed gdp t σ T lam ρ sp a envv x W sto m σ0
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 pose proof (not_wrong_typed Σ wfΣ HPT Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans)
-  Hsubst (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans) Hcode Hfix) as Hsafe1.
+  Hsubst (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans) Hcode Hfix) as Hsafe1.
 exact: (slice_theorem_co_halting Σ wfΣ Γ Hmk HPT ge ak acc_pc fw Hgdc gdp t σ T lam ρ sp a envv x W sto m σ0
   σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal).
 Qed.
@@ -124,7 +124,7 @@ Theorem slice_theorem_full_halting_typed gdp t σ T lam ρ sp a envv x W sto m �
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 pose proof (not_wrong_typed Σ wfΣ HPT Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans)
-  Hsubst (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans) Hcode Hfix) as Hsafe1.
+  Hsubst (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans) Hcode Hfix) as Hsafe1.
 exact: (slice_theorem_full_halting Σ wfΣ Γ Hmk HPT ge ak acc_pc fw Hgdc gdp t σ T lam ρ sp a envv x W sto m σ0
   σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal).
 Qed.
@@ -156,7 +156,7 @@ Corollary slice_closed_co_halting_typed gdp t T lam sp a envv x W sto m σ0 σ1 
     ∥ Σ ;;; Γ |- t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 pose proof (vm_not_wrong_nil Σ wfΣ HPT Hcc Hccons Halias Hmk Γ t T lam Htrans Htyped
-  (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans)) as Hsafe1.
+  (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans)) as Hsafe1.
 exact: (slice_closed_co_halting Σ wfΣ Γ Hmk HPT ge ak acc_pc fw Hgdc gdp t T lam sp a envv x W sto m σ0
   σ1 r Htrans Htyped Hwf_lam Hsafe1 Hprog_acc Hprog_int32 Hcs Hsto Hload Hgd Hrun Hfinal).
 Qed.
@@ -187,9 +187,9 @@ move=> HR12 Ht1 Ht2.
 have [[Γ1 [Hlb1 [T1 HT1]]] [Γ2 [Hlb2 [T2 HT2]]]] := inv_wt _ _ HR _ _ _ HR12.
 split.
 - rw -(ctx_lb_length _ _ Hlb1).
-  exact: (vm_not_wrong_x Σ wfΣ HPT Hcc Hccons Halias Hmk Γ1 _ _ _ Ht1 HT1 (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Ht1)).
+  exact: (vm_not_wrong_x Σ wfΣ HPT Hcc Hccons Halias Hmk Γ1 _ _ _ Ht1 HT1 (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Ht1)).
 - rw -(ctx_lb_length _ _ Hlb2).
-  exact: (vm_not_wrong_x Σ wfΣ HPT Hcc Hccons Halias Hmk Γ2 _ _ _ Ht2 HT2 (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Ht2)).
+  exact: (vm_not_wrong_x Σ wfΣ HPT Hcc Hccons Halias Hmk Γ2 _ _ _ Ht2 HT2 (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Ht2)).
 Qed.
 
 (** [vm_conv_sound_halting] without [Hsafe1] and [Hsafe2]. *)

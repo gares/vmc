@@ -257,16 +257,18 @@ Fixpoint fixok (v : value) : bool :=
       (if nth_error defs i is Some d then #|args| <=? cofix_ar d.2 else true) &&
       forallb (fun '(ty, bd) => consts_ok ty && consts_ok bd) defs
   | Vuinst _ => true
+  | Varr es d => forallb fixok es && fixok d
   end.
 
 Lemma fixok_ren g v : fixok (ren_val g v) = fixok v.
 Proof.
 move: v; apply: (proj1 (value_atom_ind (fun v => fixok (ren_val g v) = fixok v)
-  (fun _ => True) _ _ _ _ _ _ _ _ _ _ _ _ _ _)) => //=.
+  (fun _ => True) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)) => //=.
 - by move=> ρ n b H; rw forallb_map_eq.
 - by move=> tag vs H; rw forallb_map_eq.
 - by move=> ρ defs i args H1 H2; rw !forallb_map_eq // length_map.
 - by move=> ρ defs i args H1 H2; rw !forallb_map_eq // length_map.
+- by move=> es d H ->; rw forallb_map_eq.
 Qed.
 
 Lemma forallb_fixok_ren g vs : forallb fixok (map (ren_val g) vs) = forallb fixok vs.
@@ -767,12 +769,12 @@ Lemma not_ind_value_gen v a ind u iargs :
   denote v a -> fixok v -> no_unfold v -> is_cofix v = false ->
   Σ ;;; Γ |-x a : mkApps (tInd ind u) iargs -> False.
 Proof.
-case: v => [ρ n b|tag|tag vs|at0 vs|ρ defs i args|ρ defs i args|?] Hd Hf Hn Hco Ha //.
+case: v => [ρ n b|tag|tag vs|at0 vs|ρ defs i args|ρ defs i args|?|? ?] Hd Hf Hn Hco Ha //.
 - have Hc : clos_term Σ a by exists ρ, n, b.
   have [na [A [B Hr]]] := clos_prod_of_wf Σ wfΣ HPT Γ a _ Hc Ha.
   exact: (ind_red_prod _ _ _ _ _ _ _ Ha Hr).
 - move: Hn; rw /no_unfold /= => /Nat.ltb_ge Htag.
-  inversion Hd as [| | ind' c u' pars vs' ts mib oib cdecl tag' Hi Hp Ha' Hpos Hvs | | | | | | | | | | | |];
+  inversion Hd as [| | ind' c u' pars vs' ts mib oib cdecl tag' Hi Hp Ha' Hpos Hvs | | | | | | | | | | | | |];
     subst; try by have := ctor_tag_pos Σ _ _ _ _ _ _ Hi ltac:(lia); lia.
   all: have [s1 [s2 [_ _ Hs]]] := rmb_inversion_Prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT Ha.
   all: exact: (rmb_sort_ind MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT Hs).
@@ -868,9 +870,9 @@ have Hscrut w : w = v -> no_unfold w -> is_cofix w = false -> False.
   - by rw fixok_ren.
   - by case: (v) Hu.
   - by rw is_cofix_ren. }
-case: v Hdc Hf Hnb Hscrut => [ρ n b|tag|tag vs|a vs|ρ defs i args|ρ defs i args|?] /= Hdc Hf Hnb Hscrut //;
+case: v Hdc Hf Hnb Hscrut => [ρ n b|tag|tag vs|a vs|ρ defs i args|ρ defs i args|?|? ?] /= Hdc Hf Hnb Hscrut //;
   try by apply: (Hscrut _ erefl).
-- inversion Hdc as [| ind c u' pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
+- inversion Hdc as [| ind c u' pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | | |]; subst; last first.
     by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
   pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
   have Eit := ctor_info_int_tag Σ _ _ _ _ _ _ Hi.
@@ -879,7 +881,7 @@ case: v Hdc Hf Hnb Hscrut => [ρ n b|tag|tag vs|a vs|ρ defs i args|ρ defs i ar
   have [br [lb [_ [_ [Hcs _]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
   by move: Hnb; rw /= Eit Htag Hcs.
 - case: (Nat.eqb_spec tag 0) => [E|Htag0]; first by apply: (Hscrut _ erefl) => //; rw /no_unfold /= E.
-  inversion Hdc as [| | ind c u' pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
+  inversion Hdc as [| | ind c u' pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | |]; subst;
     try by lia.
   pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
@@ -990,15 +992,15 @@ have [u [iargs [Hsc]]] : exists u iargs, ∥ Σ ;;; Γ |-x tc : mkApps (tInd (pr
 have Hni : no_unfold v -> is_cofix v = false -> False.
   by move=> Hu Hco; refine (not_ind_value (Rv v) tc _ _ _ Hd _ _ _ Hsc);
     [rw fixok_ren|case: (v) Hu|rw is_cofix_ren].
-case: v Hd Hf Hnf Hni => [ρ n b|tag|tag vs|a vs|ρ defs i args|ρ defs i args|?] Hd Hf Hnf Hni //;
+case: v Hd Hf Hnf Hni => [ρ n b|tag|tag vs|a vs|ρ defs i args|ρ defs i args|?|? ?] Hd Hf Hnf Hni //;
   try by apply: Hni.
 - move: Hd => /= Hd.
-  inversion Hd as [| ind c u' pars mib oib cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
+  inversion Hd as [| ind c u' pars mib oib cdecl ? Hi Hp Ha | | | | | | | | | | | | | |]; subst; last first.
     by case: (welltyped_proj_not_int _ wfΣ _ HPT _ _ Hwt).
   have [_ [_ [_ Hlt]]] := welltyped_proj_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ _ Hwt Hi.1; lia.
 - case: (Nat.eqb_spec tag 0) => [E|Htag0]; first by subst; apply: Hni.
   move: Hd => /= Hd.
-  inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
+  inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | |]; subst;
     try by lia.
   have [_ [Ec [_ Hlt]]] := welltyped_proj_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ _ Hwt Hi.1.
   have Ht : tag <= 1 by rw Hi.2 Ec /ctor_tag /=; case: Nat.eqb => /=; lia.
@@ -1495,16 +1497,16 @@ apply: wrong_all_mut.
   clear HD Hvs'.
   have Hts : 0 < #|ts|.
     rw -(Forall2_length Hvs) length_map; case: (vs) Hne => //= *; lia.
-  case: f Hnf Hden => [ρ n b|tag|tag vs'|a vs'|ρ defs i args|ρ defs i args|?] Hnf /= Hden;
+  case: f Hnf Hden => [ρ n b|tag|tag vs'|a vs'|ρ defs i args|ρ defs i args|?|? ?] Hnf /= Hden;
     try by case: Hnf.
-  + inversion Hden as [| ind c u pars mib oib cdecl ? Hi Hp Ha | | | | | |  | | | | | | |]; subst.
+  + inversion Hden as [| ind c u pars mib oib cdecl ? Hi Hp Ha | | | | | |  | | | | | | | |]; subst.
     * move: HT; rw -mkApps_app => HT.
       refine (ctor_over_typed_false Σ wfΣ (prim_env HPT) Γ _ _ _ _ _ _ _ _ _ Hi _ HT).
       by rw length_app Hp Ha; lia.
     * case: ts Hts {Hvs} HT => [|a ts] /= Hts HT; first lia.
       exact: (int_app_typed_false Σ wfΣ HPT _ _ _ _ _ HT).
   + inversion Hden as [| | ind c u pars ? ts0 mib oib cdecl ? Hi Hp Ha Hpos Hvs'
-                       | vd A ρ σ n b na B0 HdA Hρ Hn Hl Hb | | | |  | | | | | | |]; subst.
+                       | vd A ρ σ n b na B0 HdA Hρ Hn Hl Hb | | | |  | | | | | | | |]; subst.
     * move: HT; rw -mkApps_app => HT.
       refine (ctor_over_typed_false Σ wfΣ (prim_env HPT) Γ _ _ _ _ _ _ _ _ _ Hi _ HT).
       by rw !length_app Hp Ha -(Forall2_length Hvs') length_map; lia.
