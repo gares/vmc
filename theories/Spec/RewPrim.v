@@ -24,7 +24,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
      PCUICOnFreeVars PCUICUnivSubst PCUICGlobalEnv PCUICParallelReduction PCUICEquality.
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
-From VMC.Spec Require Import PrimOps ConvEta CumulEta PrimRed RewRules RewEvar RewMetaCumulWsErase.
+From VMC.Spec Require Import PrimOps ArrOps ConvEta CumulEta PrimRed RewRules RewEvar RewPar
+     RewMetaCumulWsErase.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
 Import ListNotations.
@@ -317,11 +318,60 @@ Proof.
   - by exfalso; subst t'; case/arr_step_head_inv: h => op; rw ha.
 Qed.
 
+(** ** The views of [arr_eval] on terms *)
+
+Lemma term_int_inv t i : term_int t = Some i -> t = tInt i.
+Proof. by case: t => // -[tag m]; case: m => //= i0 [<-]. Qed.
+
+Lemma term_arr_inv t l d : term_arr t = Some (l, d) ->
+  ∑ w ty, (t = arr_lit w ty d l) × (#|l| <= max_length_nat).
+Proof.
+  case: t => // -[tag m]; case: m => //= a; case: ifP => // /Nat.leb_le h [<- <-].
+  by exists (array_universe a), (array_type a); split => //; case: a {h}.
+Qed.
+
+Lemma term_arr_lit w ty d l : #|l| <= max_length_nat -> term_arr (arr_lit w ty d l) = Some (l, d).
+Proof. by move/Nat.leb_le => /= ->. Qed.
+
+Lemma mkApps_const_tPrim kn ui args p : mkApps (tConst kn ui) args = tPrim p -> False.
+Proof. by case: (nil_or_snoc args) => [->|[l [a ->]]] //; rw mkApps_app. Qed.
+
+(** A rule on arrays commutes with a map on terms that keeps the integer
+    literals and maps the constants, applications and array literals
+    componentwise. *)
+Lemma arr_step_map (f : term -> term) (g : Universe.t -> Universe.t) t u :
+  (forall kn v args, f (mkApps (tConst kn [v]) args) = mkApps (tConst kn [g v]) (map f args)) ->
+  (forall i, f (tInt i) = tInt i) ->
+  (forall v A d l, f (arr_lit v A d l) = arr_lit (g v) (f A) (f d) (map f l)) ->
+  arr_step t u -> arr_step (f t) (f u).
+Proof.
+  move=> hc hi ha [kn op v A args r hop hev].
+  pose Rel x y := (y = f x).
+  have hall : All2 Rel args (map f args) by elim: (args) => //= x xs ih; constructor.
+  have hri : forall t t' i, Rel t t' -> term_int t = Some i -> term_int t' = Some i.
+  { by move=> t0 t' i -> /term_int_inv ->; rw hi. }
+  have hra : forall t t' l d, Rel t t' -> term_arr t = Some (l, d) ->
+    ∑ l' d', term_arr t' = Some (l', d') × All2 Rel l l' × Rel d d'.
+  { move=> t0 t' l d -> /term_arr_inv [w [ty [-> hl]]]; rw ha; exists (map f l), (f d).
+    split; first by rw term_arr_lit // length_map.
+    split => //; by elim: (l) => //= x xs ih; constructor. }
+  have [r' [hev' hr]] := arr_eval_rel Rel op args (map f args) r hri hra hall hev.
+  rw hc /=.
+  suff -> : f (arr_res_term v A r) = arr_res_term (g v) (f A) r' by exact: arr_step_intro hop hev'.
+  case: r r' hr {hev hev'} => [x|i|l d] [x'|i'|l' d'] //= hr.
+  all: try by rw hr.
+  all: try by rw -hr hi.
+  case: hr => hl hd; rw ha hd; congr arr_lit.
+  by elim: hl => //= x y l0 l0' -> _ ->.
+Qed.
+
 (** Determinism of the rules on arrays. *)
-(* lot A *)
 Lemma arr_step_det t u u' : arr_step t u -> arr_step t u' -> u = u'.
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  case=> kn op v A args r hop hev h; move E: (mkApps _ _) h => t0 h.
+  case: h E => kn' op' v' A' args' r' hop' hev' /mkApps_eq_inj /(_ erefl erefl) [[? ?] [? ?]].
+  subst; move: hop'; rw hop => -[?]; subst op'; by move: hev'; rw hev => -[->].
+Qed.
 
 Lemma prim_step_det t u u' : prim_step t u -> prim_step t u' -> u = u'.
 Proof.
@@ -403,57 +453,186 @@ Qed.
     [make] and [set] are any terms), so each condition of [rew_rules_ok]
     is a statement of its own. *)
 
-(* lot A *)
 Lemma arr_step_arity kn ui ui' args args' u u' :
   arr_step (mkApps (tConst kn ui) args) u ->
   arr_step (mkApps (tConst kn ui') args') u' -> #|args| = #|args'|.
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  move E1: (mkApps _ args) => t1 h1; move E2: (mkApps _ args') => t2 h2.
+  case: h1 E1 => kn1 op1 v1 A1 args1 r1 hop1 hev1 /mkApps_eq_inj /(_ erefl erefl) [[? _] ->].
+  case: h2 E2 => kn2 op2 v2 A2 args2 r2 hop2 hev2 /mkApps_eq_inj /(_ erefl erefl) [[? _] ->].
+  subst; move: hop2; rw hop1 => -[?]; subst op2.
+  by rw /= (arr_eval_nargs _ _ _ _ _ hev1) (arr_eval_nargs _ _ _ _ _ hev2).
+Qed.
 
-(* lot A *)
 Lemma arr_step_inst σ t u : arr_step t u -> arr_step (inst σ t) (inst σ u).
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  apply: (arr_step_map (inst σ) id) => //.
+  by move=> kn v args; rw inst_mkApps.
+Qed.
 
-(* lot A *)
 Lemma arr_step_subst_instance ui t u :
   arr_step t u -> arr_step (subst_instance ui t) (subst_instance ui u).
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  apply: (arr_step_map (subst_instance ui) (subst_instance_universe ui)) => //.
+  by move=> kn v args; rw subst_instance_mkApps.
+Qed.
 
-(* lot A *)
+Lemma red_tInt_inv (Σ : global_env) Γ i t : red Σ Γ (tInt i) t -> t = tInt i.
+Proof.
+  move E: (tInt i) => s h; elim: h E => [x y r|x|x y z _ ih1 _ ih2] E; subst x => //.
+  - by case: (red1_tInt _ _ _ _ r).
+  - by rw (ih1 erefl) in ih2; exact: ih2.
+Qed.
+
+Lemma red1_arr_lit_inv (Σ : global_env) Γ w ty d l t : red1 Σ Γ (arr_lit w ty d l) t ->
+  ∑ ty' d' l', (t = arr_lit w ty' d' l') × red Σ Γ ty ty' × red Σ Γ d d' × All2 (red Σ Γ) l l'.
+Proof.
+  move E: (arr_lit w ty d l) => s h; case: h E => //.
+  - move=> mfix idx args narg fn _ _ E; exfalso; move: E.
+    by case: (nil_or_snoc args) => [->|[l0 [a0 ->]]] //; rw mkApps_app.
+  - move=> arr value hr e.
+    have ea : arr = {| array_universe := w; array_type := ty; array_default := d;
+      array_value := l |} by case: e.
+    subst arr; exists ty, d, value; split; first by [].
+    split; first reflexivity. split; first reflexivity.
+    have := @OnOne2_All2 _ _ _ _ (red Σ Γ) hr.
+    by apply => [x y|x]; [exact: red1_red|reflexivity].
+  - move=> arr def hr e.
+    have ea : arr = {| array_universe := w; array_type := ty; array_default := d;
+      array_value := l |} by case: e.
+    subst arr; exists ty, def, l; split; first by [].
+    split; first reflexivity. split; first exact: red1_red.
+    by apply: All2_refl => x; reflexivity.
+  - move=> arr ty0 hr e.
+    have ea : arr = {| array_universe := w; array_type := ty; array_default := d;
+      array_value := l |} by case: e.
+    subst arr; exists ty0, d, l; split; first by [].
+    split; first exact: red1_red. split; first reflexivity.
+    by apply: All2_refl => x; reflexivity.
+Qed.
+
+Lemma red_arr_lit_inv (Σ : global_env) Γ w ty d l t : red Σ Γ (arr_lit w ty d l) t ->
+  ∑ ty' d' l', (t = arr_lit w ty' d' l') × red Σ Γ ty ty' × red Σ Γ d d' × All2 (red Σ Γ) l l'.
+Proof.
+  move E: (arr_lit w ty d l) => s h.
+  elim: h ty d l E => {s t} [x y r|x|x y z _ ih1 _ ih2] ty d l E; subst x.
+  - exact: red1_arr_lit_inv r.
+  - exists ty, d, l; split => //; split; first reflexivity; split; first reflexivity.
+    by apply: All2_refl => ?; reflexivity.
+  - have [ty1 [d1 [l1 [e1 [h1 [h2 h3]]]]]] := ih1 _ _ _ erefl.
+    have [ty2 [d2 [l2 [e2 [h1' [h2' h3']]]]]] := ih2 _ _ _ (esym e1).
+    exists ty2, d2, l2; split => //; split; first by transitivity ty1.
+    split; first by transitivity d1.
+    elim: h3 l2 h3' {h1 h2 h1' h2' e1 e2 ih1 ih2} => [|a b la lb hab _ ih] l2 h;
+      depelim h; constructor; last exact: ih.
+    by transitivity b.
+Qed.
+
 Lemma arr_step_red1 (Σ : global_env) Γ kn ui args args' u : prim_table_wf Σ ->
   on_ctx_free_vars xpredT Γ -> forallb (on_free_vars xpredT) args ->
   arr_step (mkApps (tConst kn ui) args) u -> OnOne2 (red1 Σ Γ) args args' ->
   ∑ u', arr_step (mkApps (tConst kn ui) args') u' × red Σ Γ u u'.
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  move=> _ _ _ h hr; move E: (mkApps _ args) h => t h.
+  case: h E => kn' op v A args0 r hop hev /mkApps_eq_inj /(_ erefl erefl) [[? ?] ?]; subst.
+  have := @OnOne2_All2 _ _ _ _ (red Σ Γ) hr.
+  move=> /(_ (fun x y h => red1_red _ _ _ _ h) (fun x => rt_refl _ x)) hall.
+  depelim hall.
+  pose Rel := red Σ Γ.
+  have hri : forall t t' i, Rel t t' -> term_int t = Some i -> term_int t' = Some i.
+  { by move=> t0 t1 i ht /term_int_inv e0; subst t0; rw (red_tInt_inv _ _ _ _ ht). }
+  have hra : forall t t' l d, Rel t t' -> term_arr t = Some (l, d) ->
+    ∑ l' d', term_arr t' = Some (l', d') × All2 Rel l l' × Rel d d'.
+  { move=> t0 t1 l d ht /term_arr_inv [w [ty [e0 hl]]]; subst t0.
+    have [ty' [d' [l2 [-> [_ [hd hl']]]]]] := red_arr_lit_inv _ _ _ _ _ _ _ ht.
+    exists l2, d'; split; last by split.
+    by apply: term_arr_lit; rw -(All2_length hl'). }
+  have [r' [hev' hr']] := arr_eval_rel Rel op args0 l' r hri hra hall hev.
+  exists (arr_res_term v y r'); split; first exact: arr_step_intro hop hev'.
+  case: r r' hr' {hev hev'} => [x|i|l d] [x'|i'|l0 d'] //= hr'.
+  all: try by subst; reflexivity.
+  by case: hr' => hl hd; apply: red_primArray_congr.
+Qed.
 
-(* lot A *)
 Lemma arr_step_prew (Σ : global_env) kn ui args args' u : prim_table_wf Σ ->
   arr_step (mkApps (tConst kn ui) args) u -> All2 (@prew prim_rules Σ) args args' ->
   ∑ u', arr_step (mkApps (tConst kn ui) args') u' × @prew prim_rules Σ u u'.
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  move=> _ h hp; move E: (mkApps _ args) h => t h.
+  case: h E => kn' op v A args0 r hop hev /mkApps_eq_inj /(_ erefl erefl) [[? ?] ?]; subst.
+  depelim hp.
+  pose Rel := @prew (@prim_rules PT) Σ.
+  have hri : forall t t' i, Rel t t' -> term_int t = Some i -> term_int t' = Some i.
+  { by move=> t0 t1 i ht /term_int_inv e0; subst t0; rw (prew_tPrim_int_inv _ _ _ ht). }
+  have hra : forall t t' l d, Rel t t' -> term_arr t = Some (l, d) ->
+    ∑ l' d', term_arr t' = Some (l', d') × All2 Rel l l' × Rel d d'.
+  { move=> t0 t1 l d ht /term_arr_inv [w [ty [e0 hl]]]; subst t0.
+    have [p' [-> hp']] := prew_tPrim_inv _ _ _ ht.
+    depelim hp'.
+    exists (array_value a'), (array_default a'); split; last by split.
+    move: a0 => /= /All2_length hl'; clear e p0 p1; case: a' hl' => w' ty' d' l2 /= hl'.
+    by apply: (term_arr_lit w' ty' d' l2); rw -hl'. }
+  have [r' [hev' hr']] := arr_eval_rel Rel op args0 l' r hri hra hp hev.
+  exists (arr_res_term v y r'); split; first exact: arr_step_intro hop hev'.
+  case: r r' hr' {hev hev'} => [x|i|l d] [x'|i'|l0 d'] //= hr'.
+  all: try by subst; exact: prew_refl.
+  by case: hr' => hl hd; constructor; constructor.
+Qed.
 
-(* lot A *)
 Lemma arr_step_noevar t u : arr_step t u -> noevar t -> noevar u.
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  case=> kn op v A args r _ hev; rw noevar_mkApps /= => /andP [hA hargs].
+  pose Rel x y := ((x = y) * noevar x)%type.
+  have hall : All2 Rel args args.
+  { by elim: args hargs {hev} => //= x xs ih /andP [hx hxs]; constructor; [split|exact: ih]. }
+  have hi : forall t t' i, Rel t t' -> term_int t = Some i -> term_int t' = Some i.
+  { by move=> ? ? ? [<- _]. }
+  have ha : forall t t' l d, Rel t t' -> term_arr t = Some (l, d) ->
+    ∑ l' d', term_arr t' = Some (l', d') × All2 Rel l l' × Rel d d'.
+  { move=> t0 t' l d [<- ht] /term_arr_inv [w [ty [e hl]]]; subst t0; exists l, d.
+    split; first exact: term_arr_lit.
+    move: ht => /= /andP [/andP [_ hd] hl']; split; last by split.
+    by elim: l hl' {hl} => //= x xs ih /andP [hx hxs]; constructor; [split|exact: ih]. }
+  have [r' [hev' hr]] := arr_eval_rel Rel op args args r hi ha hall hev.
+  rw hev in hev'; case: hev' hr => <-; case: r {hev} => [x [_ hx]|i _|l d [hl [_ hd]]] //=.
+  rw hA hd /=.
+  by elim: hl => //= x y l0 l0' [e hx] _ ih; subst y; rw hx ih.
+Qed.
 
-(* lot A *)
 Lemma arr_step_eq_term (Σ Σ' : global_env) (cu : conv_pb -> Universe.t -> Universe.t -> Prop)
     (cs : conv_pb -> sort -> sort -> Prop) t t' u :
   RelationClasses.Reflexive (cu Conv) -> RelationClasses.Reflexive (cs Conv) ->
   arr_step t u -> eq_term_upto_univ Σ' cu cs Conv t t' ->
   ∑ u', arr_step t' u' × eq_term_upto_univ Σ' cu cs Conv u u'.
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  move=> rcu rcs [kn op v A args r hop hev] h.
+  have [u0 [l' [[h1 h2] ->]]] := eq_term_upto_univ_mkApps_l_inv _ _ _ _ _ _ _ h.
+  have [ui' [-> hui]] := eq_napp_const_l _ _ _ _ _ _ _ _ h1.
+  case: ui' hui => [|v' [|? ?]] hui; try by exfalso; inversion hui; subst;
+    match goal with H : Forall2 _ _ _ |- _ => inversion H end.
+  have hv : cu Conv v v' by inversion hui.
+  depelim h2.
+  pose Rel := eq_term_upto_univ Σ' cu cs Conv.
+  have hri : forall t t' i, Rel t t' -> term_int t = Some i -> term_int t' = Some i.
+  { by move=> t0 t1 i ht /term_int_inv e0; subst t0; depelim ht; depelim o. }
+  have hra : forall t t' l d, Rel t t' -> term_arr t = Some (l, d) ->
+    ∑ l' d', term_arr t' = Some (l', d') × All2 Rel l l' × Rel d d'.
+  { move=> t0 t1 l d ht /term_arr_inv [w [ty [e0 hl]]]; subst t0; depelim ht; depelim o.
+    exists (array_value a'), (array_default a'); split; last by split.
+    move: a0 => /= /All2_length hl'; clear c e0 e1; case: a' hl' => w' ty' d' l' /= hl'.
+    by apply: (term_arr_lit w' ty' d' l'); rw -hl'. }
+  have [r' [hev' hr]] := arr_eval_rel Rel op args l'0 r hri hra h2 hev.
+  exists (arr_res_term v' y r'); split; first exact: arr_step_intro hop hev'.
+  case: r r' hr {hev hev'} => [x|i|l d] [x'|i'|l' d'] //= hr.
+  all: try by subst; reflexivity.
+  by case: hr => hl hd; constructor; constructor.
+Qed.
 
-(* lot A *)
 Lemma arr_step_erase t u : arr_step t u -> arr_step (erase_evars t) (erase_evars u).
 Proof using PT.
-Admitted. (* INTERFACE: to prove *)
+  apply: (arr_step_map erase_evars id) => //.
+  by move=> kn v args; rw erase_evars_mkApps.
+Qed.
 
 (** ** The conditions on all the rules *)
 
@@ -559,12 +738,18 @@ Qed.
 
 (** No rule on arrays rewrites a primitive type: its symbol is declared
     with the type of an operation ([ptw_arr_op]). *)
-(* lot A *)
 Lemma arr_type_no_rule (Σ : global_env) {wfΣ : wf Σ} (HT : prim_table_wf Σ) cst cdecl tag ui
     args u :
   declared_constant Σ cst cdecl -> primitive_invariants tag cdecl ->
   arr_step (mkApps (tConst cst ui) args) u -> False.
-Admitted. (* INTERFACE: to prove *)
+Proof.
+  move=> hd hinv /arr_step_head_inv [op hop].
+  have [kint [cb [_ [hd' [_ [_ [hty]]]]]]] := ptw_arr_op _ HT _ _ hop.
+  have ecb := declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) hd)
+    (declared_constant_to_gen (wfΣ := wfΣ) hd'); subst cb.
+  move/arr_op_type_upto: hty.
+  by case: tag hinv => [] [-> _ _]; case: op {hop}.
+Qed.
 
 (** No rule rewrites a primitive type, at any instance and arguments: its
     symbol is declared with the type of a primitive type

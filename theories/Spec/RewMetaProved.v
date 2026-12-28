@@ -460,12 +460,133 @@ Qed.
 
 (** Type preservation of the integer rules: [PrimRed.prim_step_typing]'s
     argument with the extended inversion and spine lemmas. *)
-(** Type preservation of the rules on arrays, for the extended typing. *)
-(* lot A *)
+(** Type preservation of the rules on arrays, for the extended typing:
+    [PrimRed.arr_step_typing]'s argument with the extended inversion and
+    spine lemmas. *)
 Lemma arr_rules_typed `{PT : prim_table} {cf : checker_flags} (MB : rew_meta prim_rules)
     (Σ : global_env_ext) Γ t u T : wf Σ.1 -> prim_table_wf Σ.1 ->
   arr_step t u -> Σ ;;; Γ |-x t : T -> Σ ;;; Γ |-x u : T.
-Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> wfΣ HT [kn op v A0 args r hop hev] ht.
+have [T0 [hc hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HT ht.
+have [cb [hwf hd hcons hcum]] := rmb_inversion_Const MB Σ (wfΣ := wfΣ) _ _ _ _ HT hc.
+case ek: (primitive_constant Σ primInt) => [kint|]; last first.
+{ exfalso; have [kint [cb' [hk _]]] := ptw_arr_op _ HT _ _ hop; by rw ek in hk. }
+(* the type of the operation, up to the names of its binders *)
+have [hb eT] : cst_body cb = None /\
+  cst_type cb = arr_op_type_n (prod_name 0 (cst_type cb)) (prod_name 1 (cst_type cb))
+    (prod_name 2 (cst_type cb)) (prod_name 3 (cst_type cb)) kint pt_array arr_univ op.
+{ have [kint' [cb' [hk [hd' [hb [hu [hty]]]]]]] := ptw_arr_op _ HT _ _ hop.
+  rw ek in hk; case: hk => ?; subst kint'.
+  have ecb := PCUICGlobalEnv.declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) hd)
+    (declared_constant_to_gen (wfΣ := wfΣ) hd'); subst cb'.
+  by split => //; exact: arr_op_type_upto. }
+have hhas : pt_has_arr_op by exists kn, op.
+have [hpa hpa'] := ptw_array _ HT hhas.
+have [cba [hda hia]] := declared_constant_sig Σ (wfΣ := wfΣ) pt_array _ hpa'.
+have [_ hci] := ptw_arr_int _ HT kint hhas ek.
+have [cbi [hdi hii]] := declared_constant_sig Σ (wfΣ := wfΣ) kint _ hci.
+have hcT : Σ ;;; Γ |-x tConst kn [v] : (cst_type cb)@[[v]] :=
+  @typeg_Const _ cumulx Σ Γ kn [v] cb hwf hd hcons.
+have hsp' := rmb_typing_spine_strengthen MB Σ (wfΣ := wfΣ) _ _ _ _ _ HT hsp
+  (rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HT hcT) hcum.
+pose spine_prod := @typing_spine_prod_inv_x _ _ (rmb_cumul_ws MB) (rmb_ws_cumul MB) (rm_ok MB)
+  (rm_guard MB) Σ wfΣ HT.
+move: hsp'; rw eT arr_op_type_n_inst.
+set n0 := prod_name 0 _; set n1 := prod_name 1 _; set n2 := prod_name 2 _; set n3 := prod_name 3 _.
+rw /arr_op_type_n => /spine_prod [hA0 hsp0].
+clear hpa' hci hc hsp hcum hcT ht eT hb.
+have hwv := VMC.Spec.RewMetaWfUniv.typing_x_wf_sort Σ (wfΣ := wfΣ) _ _ _ hA0.
+(* [array@{w} ty ≤ array@{v} A0] gives [ty = A0]: no rule rewrites [array] *)
+have hn : forall ui' args' u',
+  @rew_step prim_rules Σ (mkApps (tConst pt_array ui') args') u' -> False.
+{ move=> ui' args' u'.
+  exact: (prim_type_no_rule Σ (wfΣ := wfΣ) HT pt_array cba primArray ui' args' u' hda hia). }
+have hnb := primitive_invariants_no_body Σ (wfΣ := wfΣ) _ _ _ hda hia.
+have hinj : forall w ty, ws_cumul_pb_x Cumul Σ Γ (arr_type_term pt_array w ty)
+  (arr_type_term pt_array v A0) -> ws_cumul_pb_x Conv Σ Γ ty A0.
+{ move=> w ty h.
+  have [hΓ ho1 ho2] := ws_x_open _ _ _ _ h.
+  have [w1 [w2 [r1 r2 hcmp]]] := ws_x_red (R := prim_rules) Σ (wfΣ := wfΣ) Γ Cumul _ _ HT h.
+  have [l1 [? hl1]] := invert_redx_axiom (rm_ok MB) Σ Γ pt_array [w] [ty] w1 HT hnb hn r1.
+  have [l2 [? hl2]] := invert_redx_axiom (rm_ok MB) Σ Γ pt_array [v] [A0] w2 HT hnb hn r2.
+  subst w1 w2.
+  case: l1 hl1 r1 hcmp => [|y [|? ?]] hl1 r1 hcmp; try by exfalso; inversion hl1; subst;
+    match goal with H : All2 _ _ _ |- _ => inversion H end.
+  case: l2 hl2 r2 hcmp => [|y0 [|? ?]] hl2 r2 hcmp; try by exfalso; inversion hl2; subst;
+    match goal with H : All2 _ _ _ |- _ => inversion H end.
+  have rty : Σ ;;; Γ |- ty ⇝x* y by inversion hl1.
+  have rA0 : Σ ;;; Γ |- A0 ⇝x* y0 by inversion hl2.
+  have hc : compare_term Σ (global_ext_constraints Σ) Conv y y0 by inversion hcmp.
+  move: ho1 ho2; rw /arr_type_term /= => ho1 ho2.
+  exact: (red_compare_ws_x (rm_ok MB) Σ (wfΣ := wfΣ) Γ Conv ty A0 _ _ hΓ ho1 ho2 rty rA0 hc). }
+have hretype : forall x X s, Σ ;;; Γ |-x x : X -> Σ ;;; Γ |-x A0 : tSort s ->
+  ws_cumul_pb_x Cumul Σ Γ X A0 -> Σ ;;; Γ |-x x : A0.
+{ move=> x X s hx hs hc.
+  exact: (@typeg_Cumul _ cumulx Σ Γ x X A0 s hx hs (rmb_ws_cumul MB Σ (wfΣ := wfΣ) _ _ _ _ HT hc)). }
+(* an array literal of type [array@{v} A0] has elements of type [A0] *)
+have hlit : forall a l d, term_arr a = Some (l, d) -> Σ ;;; Γ |-x a : arr_type_term pt_array v A0 ->
+  (Σ ;;; Γ |-x d : A0) × All (fun x => Σ ;;; Γ |-x x : A0) l.
+{ move=> a l d; case: a => // -[tag m]; case: m => //= ar; case: ifP => // _ [<- <-] ha.
+  have [pty [cdecl [_ hpt hdp hinv hhyps hcum']]] :=
+    rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HT ha.
+  change (primitive_constant Σ primArray = Some pty) in hpt.
+  rw hpa in hpt; case: hpt => ?; subst pty.
+  inversion hhyps; subst.
+  change (prim_type _ _) with (arr_type_term pt_array (array_universe ar) (array_type ar)) in hcum'.
+  have hconv := ws_x_conv_cumul _ _ _ _ (hinj _ _ hcum').
+  split; first exact: hretype _ _ _ hdef hA0 hconv.
+  exact: All_impl hvalue (fun x hx => hretype _ _ _ hx hA0 hconv). }
+clear hinj hretype hn hnb.
+have hmk : forall l d, Σ ;;; Γ |-x d : A0 -> All (fun x => Σ ;;; Γ |-x x : A0) l ->
+  Σ ;;; Γ |-x arr_lit v A0 d l : arr_type_term pt_array v A0.
+{ move=> l d hd0 hl.
+  have := @typeg_Prim _ cumulx Σ Γ (primArray; primArrayModel {| array_universe := v;
+    array_type := A0; array_default := d; array_value := l |}) pt_array cba hwf hpa hda hia.
+  by apply; constructor. }
+have hint : forall i, Σ ;;; Γ |-x tInt i : tConst kint [].
+{ move=> i; have := @typeg_Prim _ cumulx Σ Γ (primInt; primIntModel i) kint cbi hwf ek hdi hii.
+  by apply; constructor. }
+have hfin : forall x X, Σ ;;; Γ |-x x : X -> typing_spine_x Σ Γ X [] T -> Σ ;;; Γ |-x x : T.
+{ move=> x X hx hs.
+  have [hTT hRT] : isType_x Σ Γ T × ws_cumul_pb_x Cumul Σ Γ X T by inversion hs.
+  have [_ [s [hs' _]]] := hTT.
+  exact: (@typeg_Cumul _ cumulx Σ Γ _ X T s hx hs'
+    (rmb_ws_cumul MB Σ (wfΣ := wfΣ) _ _ _ _ HT hRT)). }
+have hti : forall a i, term_int a = Some i -> a = tInt i.
+{ by case=> // -[tag m]; case: m => //= i0 i [<-]. }
+move: hsp0; case: op hop hev => hop; case: args => [|a [|b [|c [|? ?]]]] //= hev.
+all: rw /subst1 /= ?lift0_id.
+- case E: (term_int a) hev => [n|] // [<-]; rw (hti _ _ E) => /spine_prod [_].
+  rw /subst1 /= simpl_subst_k // (simpl_subst_rec A0 [tInt n] 1 1 0) //=; try lia.
+  move/spine_prod => [hb0]; rw /subst1 /= simpl_subst_k // => hs.
+  apply: (hfin _ _ _ hs); apply: (hmk _ _ hb0); rw /ArrOps.arr_make.
+  elim: (ArrOps.trunc_size n) => [|k ih] /=; first exact: All_nil.
+  by constructor.
+- case Ea: (term_arr a) hev => [[l d]|] //; case Eb: (term_int b) => [i|] // [<-] /=.
+  move/spine_prod => [ha0]; rw /subst1 /= (simpl_subst_rec A0 [a] 1 1 0) //=; try lia.
+  move/spine_prod => [_]; rw /subst1 /= simpl_subst_k // => hs.
+  have [hd0 hl] := hlit _ _ _ Ea ha0.
+  apply: (hfin _ _ _ hs); rw /ArrOps.arr_get.
+  by elim: hl (ArrOps.int_nat i) => [|x l0 hx _ ih] [|k] //=.
+- case Ea: (term_arr a) hev => [[l d]|] // [<-] /=.
+  move/spine_prod => [ha0]; rw /subst1 /= simpl_subst_k // => hs.
+  have [hd0 hl] := hlit _ _ _ Ea ha0; exact (hfin _ _ hd0 hs).
+- case Ea: (term_arr a) hev => [[l d]|] //; case Eb: (term_int b) => [i|] // [<-] /=.
+  move/spine_prod => [ha0]; rw /subst1 /= (simpl_subst_rec A0 [a] 1 1 0) //; try lia.
+  rw (simpl_subst_rec A0 [a] 2 2 0) //; try lia.
+  move/spine_prod => [_]; rw /subst1 /= simpl_subst_k //.
+  rw (simpl_subst_rec A0 [b] 1 1 0) //=; try lia.
+  move/spine_prod => [hc0]; rw /subst1 /= simpl_subst_k // => hs.
+  have [hd0 hl] := hlit _ _ _ Ea ha0.
+  apply: (hfin _ _ _ hs); apply: (hmk _ _ hd0); rw /ArrOps.arr_set.
+  by elim: hl (ArrOps.int_nat i) => [|x l0 hx hl0 ih] [|k] /=; constructor.
+- case Ea: (term_arr a) hev => [[l d]|] // [<-] /=.
+  move/spine_prod => [ha0]; rw /subst1 /= simpl_subst_k // => hs.
+  have [hd0 hl] := hlit _ _ _ Ea ha0; exact (hfin _ _ (hmk _ _ hd0 hl) hs).
+- case Ea: (term_arr a) hev => [[l d]|] // [<-] /=.
+  move/spine_prod => [ha0] hs; exact (hfin _ _ (hint _) hs).
+Qed.
 
 Lemma prim_rules_typed `{PT : prim_table} {cf : checker_flags} :
   rew_meta prim_rules -> rew_rules_typed prim_rules.

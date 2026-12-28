@@ -285,6 +285,62 @@ Definition arr_op_type (kint karr : kername) (op : arr_op) : term :=
     | Arraylength => tProd an (arr (tRel 0)) int
     end.
 
+(** [arr_op_type] with the given binders and universe, and the binder of
+    the [k]-th product of a type: a type equal to [arr_op_type] up to
+    names is [arr_op_type] with its own binders ([arr_op_type_upto]). *)
+Definition arr_op_type_n (n0 n1 n2 n3 : aname) (kint karr : kername) (w : Universe.t)
+    (op : arr_op) : term :=
+  let int := tConst kint [] in
+  let arr := arr_type_term karr w in
+  tProd n0 (tSort (sType w))
+    match op with
+    | Arraymake => tProd n1 int (tProd n2 (tRel 1) (arr (tRel 2)))
+    | Arrayget => tProd n1 (arr (tRel 0)) (tProd n2 int (tRel 2))
+    | Arraydefault => tProd n1 (arr (tRel 0)) (tRel 1)
+    | Arrayset => tProd n1 (arr (tRel 0)) (tProd n2 int (tProd n3 (tRel 2) (arr (tRel 3))))
+    | Arraycopy => tProd n1 (arr (tRel 0)) (arr (tRel 1))
+    | Arraylength => tProd n1 (arr (tRel 0)) int
+    end.
+
+Fixpoint prod_name (k : nat) (T : term) : aname :=
+  match T, k with
+  | tProd na _ _, 0 => na
+  | tProd _ _ B, S k => prod_name k B
+  | _, _ => {| binder_name := nAnon; binder_relevance := Relevant |}
+  end.
+
+Local Ltac upto_inv :=
+  repeat match goal with H : eq_term_upto_univ_napp _ _ _ _ _ _ (_ _) |- _ => depelim H end;
+  repeat match goal with H : cmp_universe_instance _ _ _ |- _ =>
+    rw /cmp_universe_instance in H; depelim H end;
+  repeat match goal with H : Forall2 _ _ _ |- _ => depelim H end;
+  by subst.
+
+Lemma arr_op_type_upto kint karr op T : upto_names' T (arr_op_type kint karr op) ->
+  T = arr_op_type_n (prod_name 0 T) (prod_name 1 T) (prod_name 2 T) (prod_name 3 T)
+        kint karr arr_univ op.
+Proof.
+  case: op; rw /arr_op_type /arr_type_term => h.
+  - upto_inv.
+  - upto_inv.
+  - upto_inv.
+  - upto_inv.
+  - upto_inv.
+  - upto_inv.
+Qed.
+
+Lemma arr_univ_inst (v : Universe.t) : subst_instance_universe [v] arr_univ = v.
+Proof. exact: (PCUICUnivSubstitutionConv.subst_instance_make'_make [v] (Level.lvar 0)). Qed.
+
+Lemma arr_op_type_n_inst n0 n1 n2 n3 kint karr op (v : Universe.t) :
+  subst_instance [v] (arr_op_type_n n0 n1 n2 n3 kint karr arr_univ op) =
+  arr_op_type_n n0 n1 n2 n3 kint karr v op.
+Proof.
+  case: op; rw /arr_op_type_n /arr_type_term /= /subst_instance /= /subst_instance_instance /=.
+  all: rw arr_univ_inst.
+  all: by rw -[arr_univ@[[v]]]/(subst_instance_universe [v] arr_univ) arr_univ_inst.
+Qed.
+
 (** The table has an operation on arrays. *)
 Definition pt_has_arr_op : Prop := exists kn op, pt_arr_op kn = Some op.
 
@@ -392,11 +448,81 @@ Inductive red1p (Σ : global_env) (Γ : context) : term -> term -> Type :=
 Definition redp (Σ : global_env) (Γ : context) : term -> term -> Type :=
   clos_refl_trans (red1p Σ Γ).
 
+(** [arr_eval] on related arguments: a relation that keeps the integer
+    literals and relates array literals to array literals with related
+    elements and defaults gives related results. *)
+Definition arr_res_rel (Rel : term -> term -> Type) (r r' : arr_res term) : Type :=
+  match r, r' with
+  | ARval v, ARval v' => Rel v v'
+  | ARint i, ARint i' => i = i'
+  | ARarr l d, ARarr l' d' => All2 Rel l l' × Rel d d'
+  | _, _ => False
+  end.
+
+Lemma All2_nth_rel {A} (Rel : A -> A -> Type) l l' d d' n :
+  All2 Rel l l' -> Rel d d' -> Rel (nth n l d) (nth n l' d').
+Proof. by move=> h hd; elim: h n => [|x y l0 l0' hxy _ ih] [|n] //=. Qed.
+
+Lemma All2_list_set {A} (Rel : A -> A -> Type) l l' n v v' :
+  All2 Rel l l' -> Rel v v' -> All2 Rel (list_set l n v) (list_set l' n v').
+Proof.
+  move=> h hv; elim: h n => [|x y l0 l0' hxy h0 ih] [|n] /=;
+    [exact: All2_nil|exact: All2_nil|exact: All2_cons hv h0|exact: All2_cons hxy (ih n)].
+Qed.
+
+Lemma All2_repeat {A} (Rel : A -> A -> Type) v v' n :
+  Rel v v' -> All2 Rel (repeat v n) (repeat v' n).
+Proof. by move=> hv; elim: n => [|n ih] /=; constructor. Qed.
+
+Lemma arr_eval_rel (Rel : term -> term -> Type) op args args' r :
+  (forall t t' i, Rel t t' -> term_int t = Some i -> term_int t' = Some i) ->
+  (forall t t' l d, Rel t t' -> term_arr t = Some (l, d) ->
+     ∑ l' d', term_arr t' = Some (l', d') × All2 Rel l l' × Rel d d') ->
+  All2 Rel args args' -> arr_eval term_int term_arr op args = Some r ->
+  ∑ r', arr_eval term_int term_arr op args' = Some r' × arr_res_rel Rel r r'.
+Proof.
+  move=> hi ha h; case: op; case: h => [|a a' ? ? hra [|b b' ? ? hrb [|c c' ? ? hrc [|? ? ? ? _ _]]]] //=.
+  - case E: (term_int a) => [n|] // [<-]; rw (hi _ _ _ hra E).
+    by eexists; split; first reflexivity; split => //; exact: All2_repeat.
+  - case E: (term_arr a) => [[l d]|] //; case Eb: (term_int b) => [i|] // [<-].
+    have [l' [d' [E' [hl hd]]]] := ha _ _ _ _ hra E; rw E' (hi _ _ _ hrb Eb).
+    by eexists; split; first reflexivity; exact: All2_nth_rel.
+  - case E: (term_arr a) => [[l d]|] // [<-].
+    have [l' [d' [E' [hl hd]]]] := ha _ _ _ _ hra E; rw E'.
+    by eexists; split; first reflexivity.
+  - case E: (term_arr a) => [[l d]|] //; case Eb: (term_int b) => [i|] // [<-].
+    have [l' [d' [E' [hl hd]]]] := ha _ _ _ _ hra E; rw E' (hi _ _ _ hrb Eb).
+    by eexists; split; first reflexivity; split => //; exact: All2_list_set.
+  - case E: (term_arr a) => [[l d]|] // [<-].
+    have [l' [d' [E' [hl hd]]]] := ha _ _ _ _ hra E; rw E'.
+    by eexists; split; first reflexivity.
+  - case E: (term_arr a) => [[l d]|] // [<-].
+    have [l' [d' [E' [hl hd]]]] := ha _ _ _ _ hra E; rw E'.
+    by eexists; split; first reflexivity; rw /= /arr_length (All2_length hl).
+Qed.
+
 (** The result of a rule on arrays is a subterm of its left-hand side or
     built from its subterms. *)
-(* lot A *)
 Lemma arr_step_on_free_vars P t u : arr_step t u -> on_free_vars P t -> on_free_vars P u.
-Admitted. (* INTERFACE: to prove *)
+Proof.
+  case=> kn op u0 A args r _ hev; rw on_free_vars_mkApps /= => /andP [hA hargs].
+  pose Rel x y := ((x = y) * on_free_vars P x)%type.
+  have hall : All2 Rel args args.
+  { by elim: args hargs {hev} => //= x xs ih /andP [hx hxs]; constructor; [split|exact: ih]. }
+  have hi : forall t t' i, Rel t t' -> term_int t = Some i -> term_int t' = Some i.
+  { by move=> ? ? ? [<- _]. }
+  have ha : forall t t' l d, Rel t t' -> term_arr t = Some (l, d) ->
+    ∑ l' d', term_arr t' = Some (l', d') × All2 Rel l l' × Rel d d'.
+  { move=> t0 t' l d [<- ht] E; exists l, d; split => //.
+    case: t0 ht E => //= -[tag m]; case: m => //= a; case: ifP => // _.
+    move=> /andP [/andP [hl hd] _] [<- <-]; split; last by split.
+    by elim: (array_value a) hl => //= x xs ih /andP [hx hxs]; constructor; [split|exact: ih]. }
+  have [r' [hev' hr]] := arr_eval_rel Rel op args args r hi ha hall hev.
+  rw hev in hev'; case: hev' hr => <-; case: r {hev} => [v [_ hv]|i _|l d [hl [_ hd]]] //=.
+  change (forallb (on_free_vars P) l && on_free_vars P d && on_free_vars P A).
+  rw hA hd !andbT.
+  by elim: hl => //= x y l0 l0' [e hx] _ ih; subst y; rw hx ih.
+Qed.
 
 End Table.
 
@@ -1215,13 +1341,144 @@ Proof.
   by move=> h; depelim h.
 Qed.
 
+Lemma typing_spine_prod_inv {wfΣ : wf Σ} Γ na A B a args T :
+  typing_spine Σ Γ (tProd na A B) (a :: args) T ->
+  (Σ ;;; Γ |- a : A) × typing_spine Σ Γ (B {0 := a}) args T.
+Proof.
+  move=> sp; depelim sp.
+  have [_ hAA' hBB'] := ws_cumul_pb_Prod_Prod_inv w.
+  have [hA _] := isType_tProd i.
+  have hA0A : Σ ;;; Γ ⊢ A0 = A by symmetry.
+  have ha := @type_ws_cumul_pb _ _ Conv _ _ _ _ t (isTypeRel_isType _ _ _ _ hA) hA0A.
+  split => //.
+  apply: (typing_spine_strengthen sp _ (isType_apply i ha)).
+  exact: substitution_ws_cumul_pb_vass t hBB'.
+Qed.
+
+(** A declared constant given by a proposition. *)
+Lemma declared_constant_sig {wfΣ : wf Σ} k (P : constant_body -> Prop) :
+  (exists cb, declared_constant Σ k cb /\ P cb) -> ∑ cb, declared_constant Σ k cb × P cb.
+Proof.
+  move=> hex; case e: (lookup_env Σ k) => [[cb|?]|].
+  - exists cb; have hd := declared_constant_from_gen e; split => //.
+    case: hex => cb' [hd' hP].
+    by rw (declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) hd)
+      (declared_constant_to_gen (wfΣ := wfΣ) hd')).
+  - exfalso; case: hex => cb' [hd' _].
+    by move: (declared_constant_to_gen (wfΣ := wfΣ) hd'); rw /declared_constant_gen e.
+  - exfalso; case: hex => cb' [hd' _].
+    by move: (declared_constant_to_gen (wfΣ := wfΣ) hd'); rw /declared_constant_gen e.
+Qed.
+
+(** The type [array], a constant without body, is injective in its
+    type parameter. *)
+Lemma arr_type_cumul_inv {wfΣ : wf Σ} Γ karr cb (u1 u2 : Universe.t) X Y :
+  declared_constant Σ karr cb -> cst_body cb = None ->
+  Σ ;;; Γ ⊢ arr_type_term karr u1 X ≤ arr_type_term karr u2 Y -> Σ ;;; Γ ⊢ X = Y.
+Proof.
+  move=> hd hb h.
+  have [u' [args' [hr hall _]]] := ws_cumul_pb_Axiom_l_inv (args := [X]) hd hb h.
+  have [args2 [e hall2]] := invert_red_axiom_app (args := [Y]) hd hb hr.
+  move/mkApps_eq_inj: e => /(_ erefl erefl) [_ ?]; subst args2.
+  depelim hall; depelim hall2.
+  etransitivity; first exact: w.
+  symmetry; exact: red_ws_cumul_pb c.
+Qed.
+
 (** Type preservation by the rules on arrays: the type parameter of the
     operation and the one of a literal argument are convertible
     (injectivity of [array], a polymorphic constant without body). *)
-(* lot A *)
 Lemma arr_step_typing {wfΣ : wf Σ} (HT : prim_table_wf Σ) Γ t u A :
   arr_step t u -> Σ ;;; Γ |- t : A -> Σ ;;; Γ |- u : A.
-Admitted. (* INTERFACE: to prove *)
+Proof.
+  case=> kn op v A0 args r hop hev ht.
+  have [T0 [hc hsp]] := inversion_mkApps ht.
+  case: (inversion_Const Σ wfΣ hc) => cb [hwf [hd [hcons hcum]]].
+  case ek: (primitive_constant Σ primInt) => [kint|]; last first.
+  { exfalso; have [kint [cb' [hk _]]] := ptw_arr_op _ HT _ _ hop; by rw ek in hk. }
+  (* the type of the operation, up to the names of its binders *)
+  have [hb eT] : cst_body cb = None /\
+    cst_type cb = arr_op_type_n (prod_name 0 (cst_type cb)) (prod_name 1 (cst_type cb))
+      (prod_name 2 (cst_type cb)) (prod_name 3 (cst_type cb)) kint pt_array arr_univ op.
+  { have [kint' [cb' [hk [hd' [hb [hu [hty]]]]]]] := ptw_arr_op _ HT _ _ hop.
+    rw ek in hk; case: hk => ?; subst kint'.
+    have ecb := declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) hd)
+      (declared_constant_to_gen (wfΣ := wfΣ) hd'); subst cb'.
+    by split => //; exact: arr_op_type_upto. }
+  have hhas : pt_has_arr_op by exists kn, op.
+  have [hpa hpa'] := ptw_array _ HT hhas.
+  have [cba [hda hia]] := declared_constant_sig pt_array _ hpa'.
+  have [_ hci] := ptw_arr_int _ HT kint hhas ek.
+  have [cbi [hdi hii]] := declared_constant_sig kint _ hci.
+  have hcT := type_Const Σ Γ kn [v] cb hwf hd hcons.
+  have hsp' := typing_spine_strengthen hsp _ (validity hcT) hcum.
+  have hisA := typing_spine_WAT_concl hsp.
+  move: hsp'; rw eT arr_op_type_n_inst.
+  set n0 := prod_name 0 _; set n1 := prod_name 1 _; set n2 := prod_name 2 _; set n3 := prod_name 3 _.
+  move=> hsp'; move: (hsp' wfΣ wfΣ) => {hsp'}.
+  rw /arr_op_type_n => /typing_spine_prod_inv [hA0 +].
+  have hwv : wf_universe Σ v := PCUICWfUniverses.typing_wf_sort wfΣ hA0.
+  have hisA0 : isType Σ Γ A0 by exact: has_sort_isType hA0.
+  (* an array literal of type [array@{v} A0] has elements of type [A0] *)
+  have hlit : forall a l d, term_arr a = Some (l, d) ->
+    Σ ;;; Γ |- a : arr_type_term pt_array v A0 ->
+    (Σ ;;; Γ |- d : A0) × All (fun x => Σ ;;; Γ |- x : A0) l.
+  { move=> a l d; case: a => // -[tag m]; case: m => //= ar; case: ifP => // _ [<- <-] ha.
+    have [pty [cdecl [_ hpt hdp hinv hhyps hcum']]] := inversion_Prim Σ wfΣ ha.
+    change (primitive_constant Σ primArray = Some pty) in hpt.
+    rw hpa in hpt; case: hpt => ?; subst pty.
+    change (primitive_invariants primArray cdecl) in hinv; case: hinv => _ hbp _.
+    depelim hhyps.
+    move: hcum'; simp prim_type => /= hcum'.
+    have hconv := arr_type_cumul_inv Γ pt_array cdecl _ _ _ _ hdp hbp hcum'.
+    have hcv : forall x, Σ ;;; Γ |- x : array_type ar -> Σ ;;; Γ |- x : A0.
+    { by move=> x hx; exact: (@type_ws_cumul_pb _ _ Conv _ _ _ _ hx hisA0 (hconv wfΣ)). }
+    split; first exact: hcv.
+    exact: All_impl hvalue hcv. }
+  have hmk : forall l d, Σ ;;; Γ |- d : A0 -> All (fun x => Σ ;;; Γ |- x : A0) l ->
+    Σ ;;; Γ |- arr_lit v A0 d l : arr_type_term pt_array v A0.
+  { move=> l d hd0 hl.
+    have := type_Prim Σ Γ (primArray; primArrayModel {| array_universe := v; array_type := A0;
+      array_default := d; array_value := l |}) pt_array cba hwf hpa hda hia.
+    simp prim_type => /=; apply; constructor => //. }
+  have hint : forall i, Σ ;;; Γ |- tInt i : tConst kint [].
+  { move=> i; have := type_Prim Σ Γ (primInt; primIntModel i) kint cbi hwf ek hdi hii.
+    simp prim_type => /=; apply; constructor. }
+  have hfin : forall x R, Σ ;;; Γ |- x : R -> typing_spine Σ Γ R [] A -> Σ ;;; Γ |- x : A.
+  { move=> x R hx hs; depelim hs; exact: type_ws_cumul_pb hx hisA w. }
+  have hti : forall a i, term_int a = Some i -> a = tInt i.
+  { by case=> // -[tag m]; case: m => //= i0 i [<-]. }
+  case: op hop hev {eT} => hop; case: args {ht hsp} => [|a [|b [|c [|? ?]]]] //= hev.
+  all: rw /subst1 /= ?lift0_id.
+  - case E: (term_int a) hev => [n|] // [<-]; rw (hti _ _ E) => /typing_spine_prod_inv [_].
+    rw /subst1 /= simpl_subst_k // (simpl_subst_rec A0 [tInt n] 1 1 0) //=; try lia.
+    move/typing_spine_prod_inv => [hb0]; rw /subst1 /= simpl_subst_k // => hs.
+    apply: (hfin _ _ _ hs); apply: (hmk _ _ hb0); rw /arr_make.
+    elim: (trunc_size n) => [|k ih] /=; [exact: All_nil|exact: All_cons hb0 ih].
+  - case Ea: (term_arr a) hev => [[l d]|] //; case Eb: (term_int b) => [i|] // [<-] /=.
+    move/typing_spine_prod_inv => [ha0]; rw /subst1 /= (simpl_subst_rec A0 [a] 1 1 0) //=; try lia.
+    move/typing_spine_prod_inv => [_]; rw /subst1 /= simpl_subst_k // => hs.
+    have [hd0 hl] := hlit _ _ _ Ea ha0.
+    apply: (hfin _ _ _ hs); rw /arr_get; elim: hl (int_nat i) => [|x l0 hx _ ih] [|k] //=.
+  - case Ea: (term_arr a) hev => [[l d]|] // [<-] /=.
+    move/typing_spine_prod_inv => [ha0]; rw /subst1 /= simpl_subst_k // => hs.
+    have [hd0 hl] := hlit _ _ _ Ea ha0; exact (hfin _ _ hd0 hs).
+  - case Ea: (term_arr a) hev => [[l d]|] //; case Eb: (term_int b) => [i|] // [<-] /=.
+    move/typing_spine_prod_inv => [ha0]; rw /subst1 /= (simpl_subst_rec A0 [a] 1 1 0) //; try lia.
+    rw (simpl_subst_rec A0 [a] 2 2 0) //; try lia.
+    move/typing_spine_prod_inv => [_]; rw /subst1 /= simpl_subst_k //.
+    rw (simpl_subst_rec A0 [b] 1 1 0) //=; try lia.
+    move/typing_spine_prod_inv => [hc0]; rw /subst1 /= simpl_subst_k // => hs.
+    have [hd0 hl] := hlit _ _ _ Ea ha0.
+    apply: (hfin _ _ _ hs); apply: (hmk _ _ hd0); rw /arr_set.
+    elim: hl (int_nat i) => [|x l0 hx hl0 ih] [|k] /=;
+      [exact: All_nil|exact: All_nil|exact: All_cons hc0 hl0|exact: All_cons hx (ih k)].
+  - case Ea: (term_arr a) hev => [[l d]|] // [<-] /=.
+    move/typing_spine_prod_inv => [ha0]; rw /subst1 /= simpl_subst_k // => hs.
+    have [hd0 hl] := hlit _ _ _ Ea ha0; exact (hfin _ _ (hmk _ _ hd0 hl) hs).
+  - case Ea: (term_arr a) hev => [[l d]|] // [<-] /=.
+    move/typing_spine_prod_inv => [ha0] hs; exact (hfin _ _ (hint _) hs).
+Qed.
 
 Lemma prim_step_typing {wfΣ : wf Σ} (HT : prim_table_wf Σ) Γ t u A :
   prim_step t u -> Σ ;;; Γ |- t : A -> Σ ;;; Γ |- u : A.
