@@ -355,8 +355,10 @@ Proof.
   elim: h E => {Γ s u} [Γ s u h|Γ s u h|Γ π s u h ih] E.
   - subst s; apply: (red1_const_lits _ _ _ _ [] _ _ hd hb _ h).
     by move=> cb' hd'; exact: declared_constant_uniq _ _ _ hd' hd.
-  - subst s; move: h => /= /(prim_step_inv kn [] [] u) [op [r [_ hev _]]].
-    by move: hev.
+  - subst s; move: h => /=; move E: (tConst kn []) => s h.
+    case: h E => [kn' op xs r _ hev|t' u' h] E.
+    + by case: xs hev E => [|x xs] //= _ E; have := f_equal isApp E; rw isApp_mkApps.
+    + by case: h E => kn' op u0 A args r _ _ E; have := f_equal isApp E; rw /= isApp_mkApps.
   - case: (zipc_lits _ _ _ _ [] (esym E)) => [[eπ|[ys0 [_ hl0]]]|[i es]].
     + by subst π; exact: ih E.
     + by move: hl0; rw /=; lia.
@@ -784,10 +786,14 @@ Proof.
   - exact: em_frame_proj Heta _ _ _ _ _ _ _ HR Ho Hr Hc.
 Qed.
 
-(** A rule step is unchanged by lifting: both sides are closed. *)
+(** A rule step commutes with lifting. *)
 Lemma prim_step_lift n k t u : prim_step t u -> prim_step (lift n k t) (lift n k u).
 Proof.
-  case=> kn op xs r Hop Hr.
+  case=> [kn op xs r Hop Hr|t0 u0 h]; last first.
+  { apply: prim_step_arr.
+    have := arr_step_inst (PCUICSigmaCalculus.ren (PCUICSigmaCalculus.lift_renaming n k)) _ _ h.
+    by rw (PCUICSigmaCalculus.lift_rename n k t0) (PCUICSigmaCalculus.lift_rename n k u0)
+      (PCUICSigmaCalculus.rename_inst _ t0) (PCUICSigmaCalculus.rename_inst _ u0). }
   have -> : lift n k (prim_res_term r) = prim_res_term r by case: r Hr => [i|[]|[]|[]|[]].
   rw lift_mkApps map_map /=.
   have -> : map (fun i => lift n k (tInt i)) xs = map (fun i => tInt i) xs by elim: xs {Hr}.

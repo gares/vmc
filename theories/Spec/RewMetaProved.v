@@ -460,10 +460,17 @@ Qed.
 
 (** Type preservation of the integer rules: [PrimRed.prim_step_typing]'s
     argument with the extended inversion and spine lemmas. *)
+(** Type preservation of the rules on arrays, for the extended typing. *)
+(* lot A *)
+Lemma arr_rules_typed `{PT : prim_table} {cf : checker_flags} (MB : rew_meta prim_rules)
+    (Σ : global_env_ext) Γ t u T : wf Σ.1 -> prim_table_wf Σ.1 ->
+  arr_step t u -> Σ ;;; Γ |-x t : T -> Σ ;;; Γ |-x u : T.
+Admitted. (* INTERFACE: to prove *)
+
 Lemma prim_rules_typed `{PT : prim_table} {cf : checker_flags} :
   rew_meta prim_rules -> rew_rules_typed prim_rules.
 Proof.
-move=> MB Σ Γ t u T wfΣ HT [kn op xs r hop hev] ht.
+move=> MB Σ Γ t u T wfΣ HT [kn op xs r hop hev|t0 u0 h] ht; last exact: arr_rules_typed MB Σ Γ _ _ _ wfΣ HT h ht.
 have hlen := PrimOps.prim_op_eval_arity _ _ _ hev.
 have hkind := PrimOps.prim_op_eval_kind _ _ _ hev.
 have [A0 [hc hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HT ht.

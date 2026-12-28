@@ -127,10 +127,10 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
      PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec
      PCUICWellScopedCumulativity PCUICConversion PCUICPosition PCUICClosedTyp
      PCUICGlobalEnv PCUICWeakeningEnvTyp PCUICInversion PCUICArities PCUICSpine
-     PCUICValidity PCUICFirstorder PCUICClosed.
+     PCUICValidity PCUICFirstorder PCUICClosed PCUICEquality.
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
-From VMC.Spec Require Import PrimOps ConvEta CumulEta ConvEtaWeak.
+From VMC.Spec Require Import PrimOps ArrOps ConvEta CumulEta ConvEtaWeak.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
 Import ListNotations.
@@ -153,7 +153,14 @@ Class prim_table : Type := {
   (** the inductive registered as [kernel.ind_carry] *)
   pt_carry : inductive;
   (** the inductive registered as [kernel.ind_pair] *)
-  pt_pair : inductive }.
+  pt_pair : inductive;
+  (** [Some op] when the constant is declared [Primitive op] for an
+      operation on arrays *)
+  pt_arr_op : kername -> option arr_op;
+  (** the type [array] ([Retroknowledge.retro_array]) *)
+  pt_array : kername;
+  (** a constant is declared as one primitive at most *)
+  pt_op_arr_op kn : pt_op kn <> None -> pt_arr_op kn = None }.
 
 (** The table of an environment without primitive operations, for tests. *)
 Definition no_prims : prim_table :=
@@ -162,7 +169,10 @@ Definition no_prims : prim_table :=
      pt_cmp := {| inductive_mind := (MPfile [], ""); inductive_ind := 0 |};
      pt_int := (MPfile [], "");
      pt_carry := {| inductive_mind := (MPfile [], ""); inductive_ind := 0 |};
-     pt_pair := {| inductive_mind := (MPfile [], ""); inductive_ind := 0 |} |}.
+     pt_pair := {| inductive_mind := (MPfile [], ""); inductive_ind := 0 |};
+     pt_arr_op := fun _ => None;
+     pt_array := (MPfile [], "");
+     pt_op_arr_op _ _ := erefl |}.
 
 Section Table.
 Context `{PT : prim_table}.
@@ -251,6 +261,33 @@ Definition registered_pair (Σ : global_env) (ind : inductive) : Prop :=
                      cstr_indices c = [])
       (ind_ctors oib).
 
+(** The universe variable of the operations on arrays, polymorphic in
+    one universe ([array_uctx]), and the type [array A] at a universe. *)
+Definition arr_univ : Universe.t := Universe.of_level (Level.lvar 0).
+
+Definition arr_type_term (karr : kername) (u : Universe.t) (A : term) : term :=
+  tApp (tConst karr [u]) A.
+
+(** The type of an operation on arrays ([CPrimitives.types],
+    cPrimitives.ml:373-384), [∀ A : Type@{u}, ..], with anonymous
+    binders; a declaration has it up to the names ([ptw_arr_op]). *)
+Definition arr_op_type (kint karr : kername) (op : arr_op) : term :=
+  let an := {| binder_name := nAnon; binder_relevance := Relevant |} in
+  let int := tConst kint [] in
+  let arr := arr_type_term karr arr_univ in
+  tProd an (tSort (sType arr_univ))
+    match op with
+    | Arraymake => tProd an int (tProd an (tRel 1) (arr (tRel 2)))
+    | Arrayget => tProd an (arr (tRel 0)) (tProd an int (tRel 2))
+    | Arraydefault => tProd an (arr (tRel 0)) (tRel 1)
+    | Arrayset => tProd an (arr (tRel 0)) (tProd an int (tProd an (tRel 2) (arr (tRel 3))))
+    | Arraycopy => tProd an (arr (tRel 0)) (arr (tRel 1))
+    | Arraylength => tProd an (arr (tRel 0)) int
+    end.
+
+(** The table has an operation on arrays. *)
+Definition pt_has_arr_op : Prop := exists kn op, pt_arr_op kn = Some op.
+
 (** Some operation of the table returns a result of kind [k]. *)
 Definition pt_has_kind (k : prim_res_kind) : Prop :=
   exists kn op, pt_op kn = Some op /\ prim_res_kind_of op = k.
@@ -279,14 +316,70 @@ Record prim_table_wf (Σ : global_env) : Prop := {
   ptw_bool : pt_has_kind PKbool -> registered_ind Σ pt_bool ["true"; "false"]%bs;
   ptw_cmp : pt_has_kind PKcmp -> registered_ind Σ pt_cmp ["Eq"; "Lt"; "Gt"]%bs;
   ptw_carry : pt_has_kind PKcarry -> registered_carry Σ pt_carry;
-  ptw_pair : pt_has_kind PKpair -> registered_pair Σ pt_pair }.
+  ptw_pair : pt_has_kind PKpair -> registered_pair Σ pt_pair;
+  (** An operation on arrays is declared without body, polymorphic in one
+      universe, with its type up to the names of the binders *)
+  ptw_arr_op kn op : pt_arr_op kn = Some op ->
+    exists kint cb,
+      primitive_constant Σ primInt = Some kint /\
+      declared_constant Σ kn cb /\ cst_body cb = None /\
+      cst_universes cb = Polymorphic_ctx array_uctx /\
+      ∥ upto_names' (cst_type cb) (arr_op_type kint pt_array op) ∥;
+  (** With an operation on arrays, [int] and [array] are registered *)
+  ptw_arr_int kint : pt_has_arr_op -> primitive_constant Σ primInt = Some kint ->
+    kint = pt_int /\ exists cb, declared_constant Σ kint cb /\ primitive_invariants primInt cb;
+  ptw_array : pt_has_arr_op ->
+    primitive_constant Σ primArray = Some pt_array /\
+    exists cb, declared_constant Σ pt_array cb /\ primitive_invariants primArray cb }.
 
-(** ** The head rule *)
+(** ** The head rules *)
+
+(** The views of terms as integers and as arrays of [arr_eval]: a literal.
+    An array literal is seen only up to the length bound of the kernel's
+    typing ([max_length], typeops.ml:794-796). *)
+Definition term_int (t : term) : option int :=
+  match t with
+  | tPrim (primInt; primIntModel i) => Some i
+  | _ => None
+  end.
+
+Definition term_arr (t : term) : option (list term * term) :=
+  match t with
+  | tPrim (primArray; primArrayModel a) =>
+      if Nat.leb (length a.(array_value)) max_length_nat
+      then Some (a.(array_value), a.(array_default)) else None
+  | _ => None
+  end.
+
+(** An array literal. *)
+Definition arr_lit (u : Universe.t) (ty d : term) (l : list term) : term :=
+  tPrim (primArray; primArrayModel
+    {| array_universe := u; array_type := ty; array_default := d; array_value := l |}).
+
+(** The term of a result. A new array is a literal at the universe and
+    the type parameter of the operation, not those of its argument, as
+    the kernel builds it ([mkArray env u t' ty], primred.ml:383-410),
+    also for [set] out of bounds. *)
+Definition arr_res_term (u : Universe.t) (A : term) (r : arr_res term) : term :=
+  match r with
+  | ARval v => v
+  | ARint i => tInt i
+  | ARarr l d => arr_lit u A d l
+  end.
+
+(** The rules of the operations on arrays: the constant at an instance
+    [[u]], applied to its type parameter and its real arguments. *)
+Inductive arr_step : term -> term -> Type :=
+| arr_step_intro kn op u A args r :
+    pt_arr_op kn = Some op -> arr_eval term_int term_arr op args = Some r ->
+    arr_step (mkApps (tConst kn [u]) (A :: args)) (arr_res_term u A r).
 
 Inductive prim_step : term -> term -> Type :=
 | prim_step_intro kn op xs r :
     pt_op kn = Some op -> prim_op_eval op xs = Some r ->
-    prim_step (mkApps (tConst kn []) (map (fun i => tInt i) xs)) (prim_res_term r).
+    prim_step (mkApps (tConst kn []) (map (fun i => tInt i) xs)) (prim_res_term r)
+| prim_step_arr t u :
+    arr_step t u -> prim_step t u.
 
 (** ** Extended one-step and multi-step reduction *)
 
@@ -299,13 +392,21 @@ Inductive red1p (Σ : global_env) (Γ : context) : term -> term -> Type :=
 Definition redp (Σ : global_env) (Γ : context) : term -> term -> Type :=
   clos_refl_trans (red1p Σ Γ).
 
+(** The result of a rule on arrays is a subterm of its left-hand side or
+    built from its subterms. *)
+(* lot A *)
+Lemma arr_step_on_free_vars P t u : arr_step t u -> on_free_vars P t -> on_free_vars P u.
+Admitted. (* INTERFACE: to prove *)
+
 End Table.
 
 (** The table [no_prims] has no operation: it agrees with any environment. *)
 Lemma no_prims_wf (Σ : global_env) : @prim_table_wf no_prims Σ.
 Proof.
 have Hn : ~ @pt_has_op no_prims by move=> [kn [op E]].
-by split=> [kint /Hn|kn op|kint /Hn|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]].
+have Ha : ~ @pt_has_arr_op no_prims by move=> [kn [op E]].
+by split=> [kint /Hn|kn op|kint /Hn|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]
+           |kn op|kint /Ha|/Ha].
 Qed.
 
 Notation " Σ ;;; Γ |- t ⇝p u " := (red1p Σ Γ t u)
@@ -530,7 +631,8 @@ Lemma red1p_open {wfΣ : wf Σ} Γ t u :
 Proof.
   elim=> {Γ t u} [Γ t u h|Γ t u h|Γ π t u _ ih] hΓ ht.
   - by apply: (red1_on_free_vars h ht); rw on_free_vars_ctx_on_ctx_free_vars.
-  - by case: h => kn op xs r _ _; exact: prim_res_term_closed.
+  - move: ht; case: h => [kn op xs r _ _ _|t' u' h ht]; first exact: prim_res_term_closed.
+    exact: (arr_step_on_free_vars _ _ _ h ht).
   - have [h1 h2 _] := on_free_vars_zipc _ _ _ ht.
     have hΓ' : is_closed_context (Γ ,,, stack_context π) by rw on_free_vars_ctx_app hΓ h2.
     have ht' : is_open_term (Γ ,,, stack_context π) t.
@@ -1113,10 +1215,18 @@ Proof.
   by move=> h; depelim h.
 Qed.
 
+(** Type preservation by the rules on arrays: the type parameter of the
+    operation and the one of a literal argument are convertible
+    (injectivity of [array], a polymorphic constant without body). *)
+(* lot A *)
+Lemma arr_step_typing {wfΣ : wf Σ} (HT : prim_table_wf Σ) Γ t u A :
+  arr_step t u -> Σ ;;; Γ |- t : A -> Σ ;;; Γ |- u : A.
+Admitted. (* INTERFACE: to prove *)
+
 Lemma prim_step_typing {wfΣ : wf Σ} (HT : prim_table_wf Σ) Γ t u A :
   prim_step t u -> Σ ;;; Γ |- t : A -> Σ ;;; Γ |- u : A.
 Proof.
-  case=> kn op xs r hop hev ht.
+  case=> [kn op xs r hop hev|t' u' h] ht; last exact: (@arr_step_typing wfΣ HT _ _ _ _ h ht).
   have hkind := prim_op_eval_kind _ _ _ hev.
   have [A0 [hc hsp]] := inversion_mkApps ht.
   case: (inversion_Const Σ wfΣ hc) => cb [hwf [hd [hcons hcum]]].

@@ -295,26 +295,50 @@ Qed.
 Lemma map_tInt_inj xs ys : map (fun i => tInt i) xs = map (fun i => tInt i) ys -> xs = ys.
 Proof. elim: xs ys => [|x xs ih] [|y ys] //= [] -> e; by rw (ih _ e). Qed.
 
-Lemma prim_step_inv kn ui ys u :
+(** The rules on arrays are about other constants. *)
+Lemma arr_step_head_inv kn ui args u :
+  arr_step (mkApps (tConst kn ui) args) u -> exists op, pt_arr_op kn = Some op.
+Proof.
+  move E: (mkApps _ _) => t h; case: h E => kn' op u0 A args' r hop _ E.
+  move/mkApps_eq_inj: E => /(_ erefl erefl) [[e _] _]; subst kn'; by exists op.
+Qed.
+
+Lemma arr_step_not_op kn ui args u :
+  pt_op kn <> None -> arr_step (mkApps (tConst kn ui) args) u -> False.
+Proof. by move=> /pt_op_arr_op ha /arr_step_head_inv [op]; rw ha. Qed.
+
+Lemma prim_step_inv kn ui ys u : pt_arr_op kn = None ->
   prim_step (mkApps (tConst kn ui) (map (fun i => tInt i) ys)) u ->
   ∑ op r, [× pt_op kn = Some op, prim_op_eval op ys = Some r & u = prim_res_term r].
 Proof.
-  move E: (mkApps _ _) => t h; case: h E => kn' op xs r hop hev E.
-  have [e _ hxs] := prim_redex_inv E; subst kn'.
-  by have ? := map_tInt_inj _ _ hxs; subst ys; exists op, r.
+  move=> ha; move E: (mkApps _ _) => t h; case: h E => [kn' op xs r hop hev|t' u' h] E.
+  - have [e _ hxs] := prim_redex_inv E; subst kn'.
+    by have ? := map_tInt_inj _ _ hxs; subst ys; exists op, r.
+  - by exfalso; subst t'; case/arr_step_head_inv: h => op; rw ha.
 Qed.
+
+(** Determinism of the rules on arrays. *)
+(* lot A *)
+Lemma arr_step_det t u u' : arr_step t u -> arr_step t u' -> u = u'.
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
 
 Lemma prim_step_det t u u' : prim_step t u -> prim_step t u' -> u = u'.
 Proof.
-  case=> kn op xs r hop hev /prim_step_inv [op' [r' [hop' hev' ->]]].
-  by move: hop' hev'; rw hop => - [<-]; rw hev => - [->].
+  case=> [kn op xs r hop hev|t0 u0 h].
+  - have ha : pt_arr_op kn = None by apply: pt_op_arr_op; rw hop.
+    move/(prim_step_inv _ _ _ _ ha) => [op' [r' [hop' hev' ->]]].
+    by move: hop' hev'; rw hop => - [<-]; rw hev => - [->].
+  - move=> h'; case: h' h => [kn op xs r hop _|t1 u1 h'] h; last exact: arr_step_det h h'.
+    by case: (arr_step_not_op kn _ _ _ ltac:(by rw hop) h).
 Qed.
 
 Lemma red1x_tInt (Σ : global_env) Γ i t' : @red1x prim_rules Σ Γ (tInt i) t' -> False.
 Proof.
   move E: (tInt i) => s h; elim: h i E => {Γ s t'} [Γ s u h|Γ s u h|Γ π s u _ ih] i E.
   - by subst s; exact: red1_tInt h.
-  - by case: h E => kn op xs r _ _ /mkApps_const_head.
+  - case: h E => [kn op xs r _ _ /mkApps_const_head //|t0 u0 h E].
+    by case: h E => kn op u1 A args r _ _ /mkApps_const_head.
   - by have ? := zipc_tInt _ _ _ (esym E); subst π; exact: ih _ E.
 Qed.
 
@@ -333,7 +357,8 @@ Proof.
   - case: (zipc_lits _ _ _ _ _ (esym E)) => [[eπ|[ys0 [es hl0]]]|[i es]].
     + by subst π; exact: ih _ E hl.
     + subst s.
-      have /prim_step_inv [op' [r [hop' hev _]]] := ih _ erefl ltac:(lia).
+      have ha : pt_arr_op kn = None by apply: pt_op_arr_op; rw hop.
+      have /(prim_step_inv _ _ _ _ ha) [op' [r [hop' hev _]]] := ih _ erefl ltac:(lia).
       move: hop'; rw hop => - [?]; subst op'.
       have := prim_op_eval_arity _ _ _ hev; lia.
     + by subst s; case: (red1x_tInt _ _ _ _ h).
@@ -371,9 +396,72 @@ have [p' [-> hp]] := eq_napp_prim_l _ _ _ _ _ _ _ hy.
 by depelim hp.
 Qed.
 
+(** ** The conditions on the rules on arrays
+
+    The arguments of a redex on arrays are not all literals (the type
+    parameter, the elements, the default and the element argument of
+    [make] and [set] are any terms), so each condition of [rew_rules_ok]
+    is a statement of its own. *)
+
+(* lot A *)
+Lemma arr_step_arity kn ui ui' args args' u u' :
+  arr_step (mkApps (tConst kn ui) args) u ->
+  arr_step (mkApps (tConst kn ui') args') u' -> #|args| = #|args'|.
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot A *)
+Lemma arr_step_inst σ t u : arr_step t u -> arr_step (inst σ t) (inst σ u).
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot A *)
+Lemma arr_step_subst_instance ui t u :
+  arr_step t u -> arr_step (subst_instance ui t) (subst_instance ui u).
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot A *)
+Lemma arr_step_red1 (Σ : global_env) Γ kn ui args args' u : prim_table_wf Σ ->
+  on_ctx_free_vars xpredT Γ -> forallb (on_free_vars xpredT) args ->
+  arr_step (mkApps (tConst kn ui) args) u -> OnOne2 (red1 Σ Γ) args args' ->
+  ∑ u', arr_step (mkApps (tConst kn ui) args') u' × red Σ Γ u u'.
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot A *)
+Lemma arr_step_prew (Σ : global_env) kn ui args args' u : prim_table_wf Σ ->
+  arr_step (mkApps (tConst kn ui) args) u -> All2 (@prew prim_rules Σ) args args' ->
+  ∑ u', arr_step (mkApps (tConst kn ui) args') u' × @prew prim_rules Σ u u'.
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot A *)
+Lemma arr_step_noevar t u : arr_step t u -> noevar t -> noevar u.
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot A *)
+Lemma arr_step_eq_term (Σ Σ' : global_env) (cu : conv_pb -> Universe.t -> Universe.t -> Prop)
+    (cs : conv_pb -> sort -> sort -> Prop) t t' u :
+  RelationClasses.Reflexive (cu Conv) -> RelationClasses.Reflexive (cs Conv) ->
+  arr_step t u -> eq_term_upto_univ Σ' cu cs Conv t t' ->
+  ∑ u', arr_step t' u' × eq_term_upto_univ Σ' cu cs Conv u u'.
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot A *)
+Lemma arr_step_erase t u : arr_step t u -> arr_step (erase_evars t) (erase_evars u).
+Proof using PT.
+Admitted. (* INTERFACE: to prove *)
+
+(** ** The conditions on all the rules *)
+
 Lemma prim_rules_eq_term : @rew_rules_eq_term prim_rules.
 Proof.
-move=> Σ Σ' cu cs t t' u rcu rcs [kn op xs r hop hev] h.
+move=> Σ Σ' cu cs t t' u rcu rcs [kn op xs r hop hev|t0 u0 ha] h; last first.
+{ have [u' [h1 h2]] := arr_step_eq_term Σ Σ' cu cs _ _ _ rcu rcs ha h.
+  by exists u'; split => //; exact: prim_step_arr. }
 have [u0 [l' [[h1 h2] ->]]] := eq_term_upto_univ_mkApps_l_inv _ _ _ _ _ _ _ h.
 have [ui' [-> hui]] := eq_napp_const_l _ _ _ _ _ _ _ _ h1.
 have -> : ui' = [] by case: ui' hui => // a l; rw /cmp_universe_instance /= => h0; inversion h0.
@@ -382,71 +470,104 @@ exists (prim_res_term r); split; first exact: (prim_step_intro kn op xs r hop he
 reflexivity.
 Qed.
 
-
 (** No side of an integer rule has an existential variable. *)
-Lemma prim_step_noevar_l (Σ : global_env) (t u : term) : @rew_step prim_rules Σ t u -> noevar t.
-Proof. move=> /= [kn op xs r _ _]; rw noevar_mkApps /=; by elim: xs => //= x xs ->. Qed.
+Lemma prim_step_noevar_l kn op xs r : pt_op kn = Some op -> prim_op_eval op xs = Some r ->
+  noevar (mkApps (tConst kn []) (map (fun i => tInt i) xs)).
+Proof. move=> _ _; rw noevar_mkApps /=; by elim: xs => //= x xs ->. Qed.
 
-Lemma prim_step_noevar_r (Σ : global_env) (t u : term) : @rew_step prim_rules Σ t u -> noevar u.
-Proof. by move=> /= [kn op xs r _ _]; case: r => [i|[]|[]|[]|[]]. Qed.
+Lemma prim_step_noevar_r kn op xs r : pt_op kn = Some op -> prim_op_eval op xs = Some r ->
+  noevar (prim_res_term r).
+Proof. by move=> _ _; case: r => [i|[]|[]|[]|[]]. Qed.
 
 Lemma prim_rules_ok : rew_rules_ok prim_rules.
 Proof.
   split.
   - (* head: the constant of the table, declared without body *)
-    move=> Σ t u /= HT [] kn op xs r hop _.
-    have [kint [cb [_ [hd [hb _]]]]] := ptw_op _ HT _ _ hop.
-    by exists kn, [], (map (fun i => tInt i) xs), cb; split.
+    move=> Σ t u /= HT [kn op xs r hop _|t0 u0 h].
+    + 
+      have [kint [cb [_ [hd [hb _]]]]] := ptw_op _ HT _ _ hop.
+      by exists kn, [], (map (fun i => tInt i) xs), cb; split.
+    + case: h => kn op u1 A args r hop _.
+      have [kint [cb [_ [hd [hb _]]]]] := ptw_arr_op _ HT _ _ hop.
+      by exists kn, [u1], (A :: args), cb; split.
   - (* arity: the arity of the operation *)
     move=> Σ kn ui ui' args args' u u' /= h1 h2.
-    move E1: (mkApps _ args) h1 => t1 h1; case: h1 E1 => kn1 op1 xs1 r1 hop1 hev1 E1.
-    move E2: (mkApps _ args') h2 => t2 h2; case: h2 E2 => kn2 op2 xs2 r2 hop2 hev2 E2.
-    have [e1 _ ->] := prim_redex_inv E1; have [e2 _ ->] := prim_redex_inv E2.
-    subst kn1 kn2; move: hop1; rw hop2 => - [?]; subst op1.
-    by rw !length_map (prim_op_eval_arity _ _ _ hev1) (prim_op_eval_arity _ _ _ hev2).
+    move E1: (mkApps _ args) h1 => t1 h1; move E2: (mkApps _ args') h2 => t2 h2.
+    case: h1 E1 => [kn1 op1 xs1 r1 hop1 hev1|t1' u1' h1] E1;
+      case: h2 E2 => [kn2 op2 xs2 r2 hop2 hev2|t2' u2' h2] E2.
+    + have [e1 _ ->] := prim_redex_inv E1; have [e2 _ ->] := prim_redex_inv E2.
+      subst kn1 kn2; move: hop1; rw hop2 => - [?]; subst op1.
+      by rw !length_map (prim_op_eval_arity _ _ _ hev1) (prim_op_eval_arity _ _ _ hev2).
+    + subst t2'; have [e1 _ _] := prim_redex_inv E1; subst kn1.
+      by case: (arr_step_not_op kn _ _ _ ltac:(by rw hop1) h2).
+    + subst t1'; have [e2 _ _] := prim_redex_inv E2; subst kn2.
+      by case: (arr_step_not_op kn _ _ _ ltac:(by rw hop2) h1).
+    + by subst t1' t2'; exact: arr_step_arity h1 h2.
   - (* determinism *)
     by move=> Σ t u u' /=; exact: prim_step_det.
   - (* substitution *)
-    move=> Σ σ t u /= [] kn op xs r hop hev.
+    move=> Σ σ t u /= [] kn op; last by move=> h; apply: prim_step_arr; exact: arr_step_inst.
+    move=> xs r hop hev.
     rw prim_res_term_inst inst_mkApps map_map /=.
     have -> : map (fun x => inst σ (tInt x)) xs = map (fun i => tInt i) xs.
     { by apply: map_ext => i. }
     exact: prim_step_intro hop hev.
   - (* universe instantiation *)
-    move=> Σ ui t u /= [] kn op xs r hop hev.
+    move=> Σ ui t u /= [] kn op; last by move=> h; apply: prim_step_arr; exact: arr_step_subst_instance.
+    move=> xs r hop hev.
     rw prim_res_term_subst_instance subst_instance_mkApps map_map /=.
     have -> : map (fun x => subst_instance ui (tInt x)) xs = map (fun i => tInt i) xs.
     { by apply: map_ext => i. }
     exact: prim_step_intro hop hev.
   - (* environment extension: the rules do not look at it *)
     by [].
-  - (* free variables: the results are closed *)
-    by move=> Σ P t u /= [] kn op xs r _ _ _; exact: prim_res_term_closed.
-  - (* MetaRocq steps inside the arguments of a redex: none, they are literals *)
-    move=> Σ Γ kn ui args args' u _ _ _ /= h hr.
-    move E: (mkApps _ args) h => t h; case: h E => kn' op xs r hop hev E.
-    have [_ _ eargs] := prim_redex_inv E; subst args.
-    exact: (False_rect _ (OnOne2_red1_lits _ _ _ _ hr)).
-  - (* parallel rule steps inside the arguments of a redex: none, they are literals *)
-    move=> Σ kn ui args args' u _ /= h hp.
-    move E: (mkApps _ args) h => t h; case: h E => kn' op xs r hop hev E.
-    have [-> -> eargs] := prim_redex_inv E; subst args.
-    rw (All2_prew_lits _ _ _ hp).
-    exists (prim_res_term r); split; first exact: prim_step_intro hop hev.
-    exact: prew_refl.
-  - (* no existential variable: the results are literals or constant constructors *)
-    by move=> Σ t u /= [] kn op xs r _ _ _; case: r => [i|[]|[]|[]|[]].
+  - (* free variables: the results of the integer rules are closed *)
+    move=> Σ P t u /= [] kn op; last exact: arr_step_on_free_vars.
+    by move=> xs r _ _ _; exact: prim_res_term_closed.
+  - (* MetaRocq steps inside the arguments of a redex: none for the
+       integer rules, their arguments are literals *)
+    move=> Σ Γ kn ui args args' u HT hΓ hargs /= h hr.
+    move E: (mkApps _ args) h => t h; case: h E => [kn' op xs r hop hev|t0 u0 h] E.
+    + have [_ _ eargs] := prim_redex_inv E; subst args.
+      exact: (False_rect _ (OnOne2_red1_lits _ _ _ _ hr)).
+    + subst t0; have [u' [h1 h2]] := arr_step_red1 _ _ _ _ _ _ _ HT hΓ hargs h hr.
+      by exists u'; split => //; exact: prim_step_arr.
+  - (* parallel rule steps inside the arguments of a redex: none for the
+       integer rules, their arguments are literals *)
+    move=> Σ kn ui args args' u HT /= h hp.
+    move E: (mkApps _ args) h => t h; case: h E => [kn' op xs r hop hev|t0 u0 h] E.
+    + have [-> -> eargs] := prim_redex_inv E; subst args.
+      rw (All2_prew_lits _ _ _ hp).
+      exists (prim_res_term r); split; first exact: prim_step_intro hop hev.
+      exact: prew_refl.
+    + subst t0; have [u' [h1 h2]] := arr_step_prew _ _ _ _ _ _ HT h hp.
+      by exists u'; split => //; exact: prim_step_arr.
+  - (* no existential variable: the results of the integer rules are
+       literals or constant constructors *)
+    move=> Σ t u /= [] kn op; last exact: arr_step_noevar.
+    by move=> xs r _ _ _; case: r => [i|[]|[]|[]|[]].
   - (* equality up to universes *)
     exact: prim_rules_eq_term.
-  - (* erasure of the existential variables: there are none *)
-    move=> Σ t u h.
-    have e1 := erase_evars_noevar t (prim_step_noevar_l _ _ _ h).
-    have e2 := erase_evars_noevar u (prim_step_noevar_r _ _ _ h).
-    by rw e1 e2.
+  - (* erasure of the existential variables: there are none in the
+       integer rules *)
+    move=> Σ t u [] kn op; last by move=> h; apply: prim_step_arr; exact: arr_step_erase.
+    move=> xs r hop hev.
+    rw (erase_evars_noevar _ (prim_step_noevar_l _ _ _ _ hop hev)).
+    rw (erase_evars_noevar _ (prim_step_noevar_r _ _ _ _ hop hev)).
+    exact: prim_step_intro hop hev.
 Qed.
 
-(** No integer rule rewrites a primitive type, at any instance and
-    arguments: its symbol is declared with the type of a primitive type
+(** No rule on arrays rewrites a primitive type: its symbol is declared
+    with the type of an operation ([ptw_arr_op]). *)
+(* lot A *)
+Lemma arr_type_no_rule (Σ : global_env) {wfΣ : wf Σ} (HT : prim_table_wf Σ) cst cdecl tag ui
+    args u :
+  declared_constant Σ cst cdecl -> primitive_invariants tag cdecl ->
+  arr_step (mkApps (tConst cst ui) args) u -> False.
+Admitted. (* INTERFACE: to prove *)
+
+(** No rule rewrites a primitive type, at any instance and arguments: its
+    symbol is declared with the type of a primitive type
     ([primitive_invariants]: a sort, or a sort to a sort), the operations
     with integer types ([ptw_op]). *)
 Lemma prim_type_no_rule (Σ : global_env) {wfΣ : wf Σ} (HT : prim_table_wf Σ) cst cdecl tag ui
@@ -454,14 +575,15 @@ Lemma prim_type_no_rule (Σ : global_env) {wfΣ : wf Σ} (HT : prim_table_wf Σ)
   declared_constant Σ cst cdecl -> primitive_invariants tag cdecl ->
   @rew_step prim_rules Σ (mkApps (tConst cst ui) args) u -> False.
 Proof.
-  move=> hd hinv h; move E: (mkApps _ args) h => t h; case: h E => kn op xs r hop _ E.
+  move=> hd hinv h; move E: (mkApps _ args) h => t h.
+  case: h E => [kn op xs r hop _|t0 u0 h] E; last first.
+  { by subst t0; exact: (arr_type_no_rule Σ HT _ _ _ _ _ _ hd hinv h). }
   have [ekn _ _] := prim_redex_inv E; subst kn.
   have [kint [cb [_ [hd' [_ [_ hty]]]]]] := ptw_op _ HT _ _ hop.
   have ecb := PCUICGlobalEnv.declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) hd)
     (declared_constant_to_gen (wfΣ := wfΣ) hd'); subst cb.
   by case: tag hinv => [] [hty' _ _]; move: hty; rw hty' /prim_op_type; clear hop; case: op.
 Qed.
-
 End Prim.
 
 #[export] Existing Instance prim_rules_ok.
