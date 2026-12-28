@@ -1380,7 +1380,6 @@ Qed.
 (** Type preservation by the rules on arrays: the type parameter of the
     operation and the one of a literal argument are convertible
     (injectivity of [array], a polymorphic constant without body). *)
-(* lot A *)
 Lemma arr_step_typing {wfΣ : wf Σ} (HT : prim_table_wf Σ) Γ t u A :
   arr_step t u -> Σ ;;; Γ |- t : A -> Σ ;;; Γ |- u : A.
 Proof.
