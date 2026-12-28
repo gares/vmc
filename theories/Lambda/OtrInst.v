@@ -20,7 +20,7 @@ From VMC.Util Require Import Pcuic.
 Import ListNotations.
 Local Open Scope sigma_scope.
 From VMC.Spec Require Import ConvEta.
-From VMC.Spec Require Import PrimRed.
+From VMC.Spec Require Import ArrOps PrimRed.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -381,20 +381,49 @@ apply: o_prim Hop _ _; first by rw length_map.
 exact: Forall2_map_Forall Hargs Hg.
 Qed.
 
-(* lot B *)
+Lemma otr_Lparray_inv t ls ld : otr Σ t (Lparray ls ld) ->
+  exists u ty d l, sred Σ t (arr_lit u ty d l) /\ #|l| <= max_length_nat /\
+    Forall2 (otr Σ) l ls /\ otr Σ d ld.
+Proof.
+move=> H; remember (Lparray ls ld) as l0 eqn:E; induction H; try discriminate.
+- have [u [ty [d [l1 [Hr Hrest]]]]] := IHotr E.
+  by exists u, ty, d, l1; split => //; apply: sred_trans H Hr.
+- case: E => ? ?; subst; exists u, ty, d, l; by split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Lcamlprim_inv t kn u op ls : otr Σ t (Lcamlprim kn u op ls) ->
+  exists args, sred Σ t (mkApps (tConst kn (Instance.of_level_instance u)) args) /\
+    pt_arr_op kn = Some op /\ #|args| = S (arr_nargs op) /\ Forall2 (otr Σ) args ls.
+Proof.
+move=> H; remember (Lcamlprim kn u op ls) as l eqn:E; induction H; try discriminate.
+- have [args [Hr Hrest]] := IHotr E.
+  by exists args; split => //; apply: sred_trans H Hr.
+- case: E => ? ? ? ?; subst; exists args; by split => //; exact: sred_refl.
+Qed.
+
 Lemma otr_Lparray_inst σ t args def g gd :
   otr Σ t (Lparray args def) ->
   Forall (fun a => forall T, otr Σ T a -> otr Σ (inst σ T) (g a)) args ->
   (forall T, otr Σ T def -> otr Σ (inst σ T) gd) ->
   otr Σ (inst σ t) (Lparray (map g args) gd).
-Admitted. (* INTERFACE: to prove *)
+Proof.
+move/otr_Lparray_inv => [u [ty [d [l [Hr [Hlen [Hl Hd]]]]]]] Hg Hgd.
+apply: o_red (sred_inst _ σ _ _ Hr) _.
+apply: (o_parray Σ u (inst σ ty) (inst σ d) (map (inst σ) l)); first by rw length_map.
+  exact: Forall2_map_Forall Hl Hg.
+exact: Hgd.
+Qed.
 
-(* lot B *)
 Lemma otr_Lcamlprim_inst σ t kn u op args g :
   otr Σ t (Lcamlprim kn u op args) ->
   Forall (fun a => forall T, otr Σ T a -> otr Σ (inst σ T) (g a)) args ->
   otr Σ (inst σ t) (Lcamlprim kn u op (map g args)).
-Admitted. (* INTERFACE: to prove *)
+Proof.
+move/otr_Lcamlprim_inv => [targs [Hr [Hop [Hl Hargs]]]] Hg.
+apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps /=.
+apply: o_camlprim Hop _ _; first by rw length_map.
+exact: Forall2_map_Forall Hargs Hg.
+Qed.
 
 Lemma otr_Lmakeblock_inst σ t tag args g :
   otr Σ t (Lmakeblock tag args) ->
@@ -664,20 +693,28 @@ Qed.
 (** Code in which only variables of [P] occur is code for the instance of
     its term by any substitution that is the identity on [P]. *)
 (** The new cases of [otr_inst_occ]. *)
-(* lot B *)
 Lemma otr_inst_occ_parray args def :
   Forall (fun a => forall P σ t, idp P σ -> occ P a -> otr Σ t a -> otr Σ (inst σ t) a) args ->
   (forall P σ t, idp P σ -> occ P def -> otr Σ t def -> otr Σ (inst σ t) def) ->
   forall P σ t, idp P σ -> occ P (Lparray args def) -> otr Σ t (Lparray args def) ->
   otr Σ (inst σ t) (Lparray args def).
-Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> IHa IHd P σ t Hσ Ho H; rw -(map_id args); apply: otr_Lparray_inst H _ _.
+  have Hoa : Forall (occ P) args by apply: occ_list => i Hi; apply: Ho; rw /= Hi.
+  by apply: (Forall_and_impl _ _ _ _ IHa Hoa) => a Ha' Hc T HT; exact: Ha' P σ T Hσ Hc HT.
+have Hod : occ P def by move=> i Hi; apply: Ho; rw /= Hi orbT.
+by move=> T HT; exact: IHd P σ T Hσ Hod HT.
+Qed.
 
-(* lot B *)
 Lemma otr_inst_occ_camlprim kn u op args :
   Forall (fun a => forall P σ t, idp P σ -> occ P a -> otr Σ t a -> otr Σ (inst σ t) a) args ->
   forall P σ t, idp P σ -> occ P (Lcamlprim kn u op args) -> otr Σ t (Lcamlprim kn u op args) ->
   otr Σ (inst σ t) (Lcamlprim kn u op args).
-Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> IHa P σ t Hσ Ho H; rw -(map_id args); apply: otr_Lcamlprim_inst H _.
+have Hoa : Forall (occ P) args by apply: occ_list => i Hi; apply: Ho.
+by apply: (Forall_and_impl _ _ _ _ IHa Hoa) => a Ha' Hc T HT; exact: Ha' P σ T Hσ Hc HT.
+Qed.
 
 Lemma otr_inst_occ l : forall P σ t, idp P σ -> occ P l -> otr Σ t l -> otr Σ (inst σ t) l.
 Proof.

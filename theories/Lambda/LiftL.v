@@ -521,12 +521,19 @@ Lemma cofix_eta_ok_lift n k k' d :
   cofix_eta_ok (map_def (lift n k) (lift n k') d) = cofix_eta_ok d.
 Proof. by rw /cofix_eta_ok /cofix_rarg_ok /= lam_arity_lift prod_arity_lift prod_ind_lift. Qed.
 
-(** The array literals: their translation commutes with lifting. *)
-(* lot B *)
-Lemma lot_lift_parray n k a :
+Lemma lot_lift_parray_gen n k a :
+  All (C1 n) (array_value a) -> C1 n (array_default a) ->
   lot (lift n k (tPrim (primArray; primArrayModel a))) =
   option_map (liftL n k) (lot (tPrim (primArray; primArrayModel a))).
-Admitted. (* INTERFACE: to prove *)
+Proof.
+case: a => u ty d l Hl Hd.
+rw [lift _ _ _]/= !lot_tPrim_array /= length_map Hd; case: (_ <=? _) => //.
+have -> : map_option_out (map lot (map (lift n k) l)) =
+          option_map (map (liftL n k)) (map_option_out (map lot l)).
+  move: Hl => /= Hl; elim: Hl => //= t l0 Ht _ ->; rw Ht.
+  by case: (lot t) => //= ?; case: (map_option_out _).
+by case: (map_option_out _) => //= ?; case: (lot d).
+Qed.
 
 Lemma lot_lift_spine n t : C1 n t * C2 n t * C3 n t * C4 n t.
 Proof.
@@ -615,13 +622,20 @@ all: try (by intros; apply: default_CL).
   rw !lot_tCoFix Hd.
   case E: (lambda_of_cofixdefs Σ CT mfix) => [defs|] //=.
   by rw (lambda_of_cofixdefs_length _ _ _ _ E).
-- move=> p _; apply: default_CL => // k.
-  case: p => [? [i|f|str|a]] //; exact: lot_lift_parray.
+- move=> [? [i|f|str|a]] /= Hp; apply: default_CL => // k.
+  case: Hp => _ [[[[Hd _] _] _] Hl]; apply: lot_lift_parray_gen Hd.
+  by apply: (All_impl Hl) => t [[[H _] _] _].
 Qed.
 
 Lemma lot_lift_aux n k t :
   lot (lift n k t) = option_map (liftL n k) (lot t).
 Proof. exact: (lot_lift_spine n t).1.1.1. Qed.
+
+(** The array literals: their translation commutes with lifting. *)
+Lemma lot_lift_parray n k a :
+  lot (lift n k (tPrim (primArray; primArrayModel a))) =
+  option_map (liftL n k) (lot (tPrim (primArray; primArrayModel a))).
+Proof. exact: lot_lift_aux. Qed.
 
 End LotLift.
 
@@ -660,6 +674,8 @@ elim/term_forall_list_ind: t n k => //=.
   by elim: IH => //= d l [H1 H2] _ IH; rw H1 H2 IH.
 - move=> m _ IH n k; rw forallb_map; move: (#|m| + k) => j.
   by elim: IH => //= d l [H1 H2] _ IH; rw H1 H2 IH.
+- move=> [? [i|f|s|a]] //= [_ [IHd IHl]] n k; rw IHd forallb_map; congr (_ && _).
+  by elim: IHl => //= x l Hx _ ->; rw Hx.
 Qed.
 
 Lemma insts_ok_rels n : forallb (insts_ok Σ) (rels n).
@@ -679,6 +695,8 @@ elim/term_forall_list_ind: t k => //=.
   by elim: IH => //= d l [H1 H2] _ IH /andP [/andP [/H1 -> /H2 ->] /IH ->].
 - move=> m _ IH k; rw forallb_map; move: (#|m| + k) => j.
   by elim: IH => //= d l [H1 H2] _ IH /andP [/andP [/H1 -> /H2 ->] /IH ->].
+- move=> [? [i|f|s0|a]] //= [_ [IHd IHl]] k /andP []; rw forallb_map => Hl /IHd ->; rw andbT.
+  by elim: IHl Hl => //= x l Hx _ IH /andP [/Hx -> /IH].
 Qed.
 
 End InstsOk.

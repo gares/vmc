@@ -568,17 +568,25 @@ by exists (A1 :: targs1); split; constructor.
 Qed.
 
 (** The new cases of [lval_pass_otr]. *)
-(* lot B *)
 Lemma lval_pass_otr_parray args def :
   Forall (fun a => (forall t, otr Σ t a -> otr Σ t (lval_pass a))) args -> (forall t, otr Σ t def -> otr Σ t (lval_pass def)) ->
   (forall t, otr Σ t (Lparray args def) -> otr Σ t (lval_pass (Lparray args def))).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> IHa IHd t /otr_Lparray_inv [u [ty [d [l [Hr [Hlen [Hl Hd]]]]]]] /=.
+apply: o_red Hr _; apply: o_parray Hlen _ (IHd _ Hd).
+rw -(map_id l); apply: Forall2_map_Forall Hl _.
+by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
+Qed.
 
-(* lot B *)
 Lemma lval_pass_otr_camlprim kn u op args :
   Forall (fun a => (forall t, otr Σ t a -> otr Σ t (lval_pass a))) args ->
   (forall t, otr Σ t (Lcamlprim kn u op args) -> otr Σ t (lval_pass (Lcamlprim kn u op args))).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> IHa t /otr_Lcamlprim_inv [targs [Hr [Hop [Hl Ha]]]] /=.
+apply: o_red Hr _; apply: o_camlprim Hop _ _; first exact: Hl.
+rw -(map_id targs); apply: Forall2_map_Forall Ha _.
+by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
+Qed.
 
 Theorem lval_pass_otr l : forall t, otr Σ t l -> otr Σ t (lval_pass l).
 Proof.
@@ -750,7 +758,6 @@ Qed.
 
 (** The new cases of [lot_otr_size], given the induction hypothesis on
     smaller terms. *)
-(* lot B *)
 Lemma lot_otr_parray a ls ld :
   #|array_value a| <= max_length_nat ->
   map_option_out (map (lambda_of_term Σ) (array_value a)) = Some ls ->
@@ -759,9 +766,14 @@ Lemma lot_otr_parray a ls ld :
   (forall u, size u < size (tPrim (primArray; primArrayModel a)) -> insts_ok Σ u ->
      forall l, lambda_of_term Σ u = Some l -> otr Σ u l) ->
   otr Σ (tPrim (primArray; primArrayModel a)) (Lparray ls ld).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+case: a => u ty d l /= Hlen El Ed /andP [Hil Hid]; rw /prim_size /= => IHs.
+apply: (o_parray Σ u ty d l) => //; last by apply: IHs Hid _ Ed; lia.
+apply: Forall2_In_impl (opt_list_map_Forall2 _ _ _ El) => a la Hin; apply: IHs.
+  by have := In_list_size size _ _ Hin; lia.
+by move/forallb_forall: Hil; apply.
+Qed.
 
-(* lot B *)
 Lemma lot_otr_camlprim kn op lu args las :
   pt_op kn = None -> pt_arr_op kn = Some op ->
   Forall2 (fun a l => lambda_of_term Σ a = Some l) args las ->
@@ -770,7 +782,40 @@ Lemma lot_otr_camlprim kn op lu args las :
      forallb (insts_ok Σ) args0 ->
      Forall2 (fun a l => lambda_of_term Σ a = Some l) args0 las0 -> Forall2 (otr Σ) args0 las0) ->
   otr Σ (mkApps (tConst kn (Instance.of_level_instance lu)) args) (lambda_of_camlprim kn lu op las).
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> _ Hop Eargs; rw insts_ok_mkApps => /andP [_ Hia] IHargs.
+have Hargs : Forall2 (otr Σ) args las.
+  by apply: (IHargs _ _ _ Hia Eargs); rw size_mkApps /=; lia.
+have Hl := Forall2_length Hargs.
+rw /lambda_of_camlprim.
+case: (Nat.compare_spec #|las| (S (arr_nargs op))) => Hc.
+- have Ha : #|args| = S (arr_nargs op) by lia.
+  exact: o_camlprim Hop Ha Hargs.
+- have He : otr Σ (tConst kn (Instance.of_level_instance lu))
+              (expand_camlprim kn lu op (S (arr_nargs op))).
+  { apply: o_lam; rw /= ?repeat_length.
+    - lia.
+    - by apply: (ll_camlprim Σ _ kn op _ [] Hop); rw /=; lia.
+    - exact: (o_camlprim Σ kn op lu _ _ Hop (length_rels (S (arr_nargs op)))
+                (Forall2_otr_rels Σ (S (arr_nargs op)))). }
+  clear Eargs IHargs Hia; case: las Hl Hargs Hc => [|la las'] Hl Hargs Hc.
+  + by case: args Hl Hargs => // _ _; exact: He.
+  + case: args Hl Hargs => // a args' _ Hargs.
+    have -> : mkLapp (expand_camlprim kn lu op (S (arr_nargs op))) (la :: las') =
+              Lapp (expand_camlprim kn lu op (S (arr_nargs op))) (la :: las') by [].
+    by apply: o_app.
+- rw -(firstn_skipn (S (arr_nargs op)) args) mkApps_app.
+  have Hne : skipn (S (arr_nargs op)) las <> [].
+    by move=> E; have := length_skipn (S (arr_nargs op)) las; rw E /=; lia.
+  have -> : mkLapp (Lcamlprim kn lu op (firstn (S (arr_nargs op)) las)) (skipn (S (arr_nargs op)) las) =
+            Lapp (Lcamlprim kn lu op (firstn (S (arr_nargs op)) las)) (skipn (S (arr_nargs op)) las).
+    by case: (skipn _ _) Hne.
+  apply: o_app.
+  + by move=> E; have := length_skipn (S (arr_nargs op)) args; rw E /=; lia.
+  + apply: o_camlprim Hop _ (Forall2_firstn _ _ _ _ Hargs).
+    by rw length_firstn; lia.
+  + exact: Forall2_skipn Hargs.
+Qed.
 
 (** By induction on the size of the term. *)
 
@@ -976,7 +1021,8 @@ refine (snd (typing_gen_ind_fixed cmp Σ (fun _ t _ => insts_ok Σ t)
 - move=> Γ' _ mfix n decl types _ _ _ _ a0 _ b _ /=.
   elim: (All_mix a0 b) => //= d l [ht' hb] _ ->.
   by move: ht' hb; rw /on_def_type /on_def_body /lift_wfb_term /= => -> /andP [-> _].
-- by [].
+- move=> Γ' _ p _ _ _ _ _ _ _ [] //= a _ _ hd hv; rw hd andbT.
+  by elim: hv => //= x l -> _ ->.
 - by [].
 Qed.
 

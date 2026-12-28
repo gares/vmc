@@ -373,6 +373,8 @@ Fixpoint insts_ok (t : term) : bool :=
       insts_ok p.(preturn) && insts_ok c && forallb (fun br => insts_ok br.(bbody)) brs
   | tProj _ c => insts_ok c
   | tFix mfix _ | tCoFix mfix _ => forallb (fun d => insts_ok d.(dtype) && insts_ok d.(dbody)) mfix
+  | tPrim (primArray; primArrayModel a) =>
+      forallb insts_ok a.(array_value) && insts_ok a.(array_default)
   | _ => true
   end.
 
@@ -1014,7 +1016,6 @@ Proof.
         rw Ha0 => -[<-]; apply: (ls_ctor_const _ _ _ _ mib oib cdecl) => //; lia.
 Qed.
 
-(* lot B *)
 Lemma lot_tPrim_array a :
   lot (tPrim (primArray; primArrayModel a)) =
   if Nat.leb #|array_value a| max_length_nat then
@@ -1023,7 +1024,18 @@ Lemma lot_tPrim_array a :
     | _, _ => None
     end
   else None.
-Admitted. (* INTERFACE: to prove *)
+Proof.
+rw /=; case: (_ <=? _) => //.
+have -> // : forall l, (fix go (l : list term) : option (list lambda) :=
+                         match l with
+                         | [] => Some []
+                         | t :: l => match lot t, go l with
+                                     | Some lt, Some ls => Some (lt :: ls)
+                                     | _, _ => None
+                                     end
+                         end) l = map_option_out (map lot l).
+by elim => //= t l ->; case: (lot t).
+Qed.
 
 Lemma lot_specP t l : lot t = Some l -> lot_spec t l.
 Proof.
