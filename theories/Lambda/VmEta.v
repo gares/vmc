@@ -182,7 +182,7 @@ Proof.
   elim: n Γ Γ2 T1 T2 s1 s2 => [|n IH] Γ Γ2 T1 T2 s1 s2 Hn Hc H1 H2 [Hcv] Hp1 Hp2.
   all: have Hh := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc H1 H2 Hcv (redp_refl _ _ _) (redp_refl _ _ _)
          (prod_ind_head _ Hp1) (prod_ind_head _ Hp2).
-  all: inversion Hh as [na1 A1 B1 na2 A2 B2 [HA] HB|i u1 u2 args1 args2 _|k u1 u2 args1 args2 _ _];
+  all: inversion Hh as [na1 A1 B1 na2 A2 B2 [HA] HB|i u1 u2 args1 args2 _|k u1 u2 args1 args2 _ _ _];
     subst; try by move: Hp1; rw prod_ind_const.
   - by move: Hn; rw /=; lia.
   - by rw !prod_ind_ind_app //; exact: is_ind_app_mkApps_tInd.

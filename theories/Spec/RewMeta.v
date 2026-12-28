@@ -303,6 +303,7 @@ Inductive eta_heads_x (Σ : global_env_ext) (Γ : context) : term -> term -> Pro
     and it has no body, so it is as rigid as an inductive type *)
 | ehx_prim k u1 u2 args1 args2 :
     prim_type_const Σ k ->
+    cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
     Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηx a2 ∥) args1 args2 ->
     eta_heads_x Σ Γ (mkApps (tConst k u1) args1) (mkApps (tConst k u2) args2).
 

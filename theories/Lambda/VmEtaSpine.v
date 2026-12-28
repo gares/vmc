@@ -335,7 +335,7 @@ Lemma eta_heads_prod Γ na1 A1 B1 h2 :
   exists na2 A2 B2, h2 = tProd na2 A2 B2 /\ ∥ Σ ;;; Γ |- A1 =ηp A2 ∥ /\
     ∥ Σ ;;; Γ ,, vass na1 A1 |- B1 =ηp B2 ∥.
 Proof.
-move E: (tProd na1 A1 B1) => h1 H; case: H E => [? ? ? na2 A2 B2 HA HB [-> -> ->]|i u1 u2 l1 l2 _ _|k u1 u2 l1 l2 _ _].
+move E: (tProd na1 A1 B1) => h1 H; case: H E => [? ? ? na2 A2 B2 HA HB [-> -> ->]|i u1 u2 l1 l2 _ _|k u1 u2 l1 l2 _ _ _].
 - by exists na2, A2, B2.
 - by move/(f_equal decompose_app); rw decompose_app_mkApps.
 - by case: l1 => [|? ?] //= /(f_equal isApp); rw isApp_mkApps.
@@ -346,7 +346,7 @@ Lemma eta_heads_ind Γ i u1 l1 h2 :
   exists u2 l2, h2 = mkApps (tInd i u2) l2 /\ Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηp a2 ∥) l1 l2 /\
     ind_inst_rel Σ i u1 u2.
 Proof.
-move E: (mkApps (tInd i u1) l1) => h1 H; case: H E => [? ? ? ? ? ? _ _|i' u1' u2' l1' l2' Hu Hl|? ? ? ? ? _ _].
+move E: (mkApps (tInd i u1) l1) => h1 H; case: H E => [? ? ? ? ? ? _ _|i' u1' u2' l1' l2' Hu Hl|? ? ? ? ? _ _ _].
 - by move/(f_equal decompose_app); rw decompose_app_mkApps.
 - by move=> /mkApps_eq_inj [//|//|[-> ->] ->]; exists u2', l2'.
 - by move/(f_equal decompose_app); rw !decompose_app_mkApps.
@@ -355,7 +355,7 @@ Qed.
 Lemma eta_heads_const Γ k u1 l1 h2 :
   eta_headsp Σ Γ (mkApps (tConst k u1) l1) h2 -> exists u2 l2, h2 = mkApps (tConst k u2) l2.
 Proof.
-move E: (mkApps (tConst k u1) l1) => h1 H; case: H E => [? ? ? ? ? ? _ _|? ? ? ? ? _ _|k' u1' u2' l1' l2' _ _].
+move E: (mkApps (tConst k u1) l1) => h1 H; case: H E => [? ? ? ? ? ? _ _|? ? ? ? ? _ _|k' u1' u2' l1' l2' _ _ _].
 - by case: l1 => [|? ?] //= /(f_equal isApp); rw isApp_mkApps.
 - by move/(f_equal decompose_app); rw !decompose_app_mkApps.
 - by move=> /mkApps_eq_inj [//|//|[-> _] _]; exists u2', l2'.
