@@ -184,7 +184,8 @@ Section sim_int63.
   Local Abbreviation repr_item := (repr_item acc_pc fw).
   Local Abbreviation repr_state := (repr_state acc_pc fw).
   Local Abbreviation store_inv := (store_inv acc_pc fw).
-  Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
+  Context {na : nat}.
+  Local Abbreviation repr_gd := (repr_gd_n gd acc_pc fw gdp na).
 
   (** ** The words of the immediates *)
 
@@ -635,7 +636,7 @@ Section sim_int63.
   Theorem progress_pi {m} σ s o :
     repr_state m σ s → repr_gd m (st_heap σ) →
     (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-       l2_instr prog gd op p s ∧ l2_instr_pi prog op p s) →
+       l2_instr_n prog gd na op p s ∧ l2_instr_pi prog op p s) →
     M.step prog gd s = Some o →
     match o with
     | M.Halt _ => final prog σ (st_accu σ)
@@ -814,8 +815,8 @@ Section sim_int63.
   Theorem vm_safe_pi_of_l2 {m} cap σ0 s0 :
     repr_state m σ0 s0 → repr_gd m (st_heap σ0) → safe prog gd s0 →
     stack_ok prog gd = true → inv (need_table prog) s0 cap →
-    (∀ s, M.star prog gd s0 s → l2_ok prog gd s) →
-    (∀ s, M.star prog gd s0 s → l2_pending s) →
+    (∀ s, M.star prog gd s0 s → l2_ok_n prog gd na s) →
+    (∀ s s', M.star prog gd s0 s → M.step_rel prog gd s (M.Continue s') → l2_pending s) →
     (∀ s, M.star prog gd s0 s → l2_pi_ok prog s) →
     accu_ok prog gd s0 →
     vm_safe_pi prog acc_pc gdp cap σ0.
@@ -825,7 +826,7 @@ Section sim_int63.
     case: (cap_run_pi_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe Hacc) => /= s [ms [Hcs [Hrs Hgds]]].
     have Hs := cstar_star _ _ _ _ _ _ Hcs.
     have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (Hok t Ht)) Hcs.
-    case: (Hok _ Hs) => _ Hl. have Hpd := Hpend _ Hs. have Hco := Hcok _ Hs.
+    case: (Hok _ Hs) => _ Hl. have Hco := Hcok _ Hs.
     have [o /M.step_sound Ho] := Hsafe _ Hs.
     have Hlen := Forall2_length _ _ _ (rs_stack _ _ _ _ Hrs).
     split; first by clear -Hcap Hlen; move: Hcap; rw /margin; lia.
@@ -871,6 +872,7 @@ Section sim_int63.
     have Hprog := progress_pi _ _ _ Hrs Hgds (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Ho.
     clear Href.
     case: o Ho Hprog => s' Ho /=; last by left.
+    have Hpd := Hpend _ _ Hs (M.step_complete _ _ _ _ Ho).
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split; first exact: handler_pi_op Hh.
     split; first exact Hop. split; first exact Hh.

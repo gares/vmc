@@ -39,7 +39,8 @@ Section sim_inst.
   Local Abbreviation repr_item := (repr_item acc_pc fw).
   Local Abbreviation repr_state := (repr_state acc_pc fw).
   Local Abbreviation store_inv := (store_inv acc_pc fw).
-  Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
+  Context {na : nat}.
+  Local Abbreviation repr_gd := (repr_gd_n gd acc_pc fw gdp na).
 
   Lemma warray_repr {m} h fs w : repr_val m h (Vblock default_tag fs) w →
     ∃ ws, warray h w = Some ws ∧ Forall2 (repr_val m h) fs ws.

@@ -171,6 +171,7 @@ lines above it.
 | `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_pi`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints. |
 | `vm_safe_pi_compiled`, `side_pre_pi` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_pi` (`vm_safe_co` with the primitive integer handlers) holds for compiled well-typed terms, so the loop can be called on them. |
 | `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_co` for a concrete closed program, on the state that the loader builds, from computed checks of the code. `vm_safe_check_open` is the same for a term in a context. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
+| `vm_conv_safe_check` | [Main/VmSafeConv.v](theories/Main/VmSafeConv.v) | The precondition at every **re-entry of the conversion test**: for the two loaded programs, a comparison `conv3` of the two returned words is a `conv3_with run3_safe`, whose every run starts from a state satisfying `vm_safe_pi` (`ConvL3Pre.run3_pre`). Besides the hypotheses of `vm_safe_check` on each side, one computed check, `ProgCheck.reentry_check`, for an atom table of `na ≤ N` entries. `vm_conv_safe_check_open` is the same for terms in a context, `vm_conv_safe_open` for any OCaml side. [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v) applies them. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
@@ -429,9 +430,11 @@ the number of variables already in scope.
 The VM and the model differ in two ways here:
 
 - **One code memory.** The VM allocates both kinds of code on demand, outside
-  any program. The model has a single code memory, so `conv3` looks for them
-  in the code image of each side (`popstop_at`, `makeaccu_at`), and
-  `compile_program` puts them there
+  any program (`rocq_makeaccu` builds a code block for the level asked).
+  The model has a single code memory, so `conv3` takes them at positions
+  that each side gives in its code image (`sd_popstop`, `sd_makeaccu`;
+  `popstop_at`, `makeaccu_at`), and `compile_program` puts them there, at
+  `Emit.popstop_pos` and `Emit.makeaccu_pos`
   ([Main/Popstop.v](theories/Main/Popstop.v): `popstop_pos_at`,
   `makeaccu_pos_at`). A comparison is finite, so some `ge_makeaccu` is large
   enough for it; a number too small leaves the hypothesis `Hconv` of the
@@ -604,7 +607,11 @@ loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
 same for `Fix`, `FourColor` and `Types`; `Univ.safe_v`, `Univ.safe_4`,
 `Univ.safe_A`, `Univ.safe_T`, `Univ.safe_W`; `PolyInd.safe_v` and seven
 others, one for each program of PolyIndApplicable.v), by `vm_safe_check` and
-`vm_safe_check_open`. It assumes `wf Σ` and `rew_guard prim_rules`.
+`vm_safe_check_open`. It assumes `wf Σ` and `rew_guard prim_rules`. The
+re-entries of the conversion test of `Fix`, `types_sound` and
+`PolyInd.partial_sound` start from states that satisfy it too
+([Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v),
+`vm_conv_safe_check` and `vm_conv_safe_check_open`).
 
 **What this does not show:**
 
@@ -630,10 +637,36 @@ others, one for each program of PolyIndApplicable.v), by `vm_safe_check` and
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.
-- The precondition of the C interpreter is proved for the calls on the two
-  terms, not for the re-entries of the conversion test (applying a closure,
-  running a branch): their runs are part of the hypothesis that `conv3`
-  accepts.
+- The re-entries of the conversion test are covered by a separate theorem,
+  not by the main one: `Hconv` takes the runs of the re-entries (applying a
+  closure to fresh variables, running the type and the branches of a stuck
+  match, the types and the bodies of fixpoints through the fragments
+  `MAKEACCU n`, cofixpoints) as given. `VmSafeConv.vm_conv_safe_check_open`
+  ([Main/VmSafeConv.v](theories/Main/VmSafeConv.v); `vm_conv_safe_check` for
+  closed terms) proves that each of them starts from a state that satisfies
+  the precondition of the C loop: under the hypotheses of
+  `VmSafe.vm_safe_check_open` on both sides (typing, the checks of the
+  linker, of the loader and of the code, the run), `Hconv` gives a derivation
+  `conv3_with run3_safe` of the same comparison, whose every run is a run of
+  the machine from a state satisfying `vm_safe_pi`, for every stack capacity
+  that leaves 256 free words (`ConvL3Pre.run3_pre`). It needs, on each side,
+  one more computed check, `ProgCheck.reentry_check` on the instruction
+  boundaries of the image (`Static.image_bounds`) and the positions of its
+  `MAKEACCU n` fragments (`Emit.makeaccu_bounds`) for an atom table of `na`
+  entries, with `na ≤ N`, the number of entries that the loader lays out
+  (`Load.load_mem`). [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v)
+  applies it to `Fix`, `Types` and `PolyInd.partial_sound`, with the
+  hypotheses `wf Σ` and `rew_guard prim_rules` only. Known limits:
+  - The fragments `MAKEACCU n` read the entry `n` of the atom table, so
+    `na` must be at least `ge_makeaccu` (40 on `Fix`, 0 on `Ring` and
+    `FourColor`, whose images have no fragment). Rocq grows the table when it
+    builds the code of a larger level (vmvalues.ml:545-556); the model lays
+    out a table of fixed length `N`, so a `ge_makeaccu` above Rocq's
+    initial size (40) needs a larger `N` than Rocq's initial table.
+  - The model of a cofixpoint unfolding (`Sim.cofix_unfold`) lets a cell
+    applied to more arguments than its body abstracts keep the memo of its
+    saturated prefix, as the VM's `ACCUMULATE` does when the test
+    η-expands an evaluated cofixpoint (vm.ml:176-179).
 
 ## Files by layer
 

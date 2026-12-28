@@ -26,7 +26,8 @@ Local Open Scope Z_scope.
 Section sim_full.
   Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
 
-  Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
+  Context {na : nat}.
+  Local Abbreviation repr_gd := (repr_gd_n gd acc_pc fw gdp na).
 
   (** [repr_gd], for some location map, is kept by every step of
       [vm_step_full]. *)

@@ -71,14 +71,19 @@ Section sim_switch.
   (** [rocq_atom_tbl] is the atom table of vm.ml ([get_atom_rel ()],
       vmvalues.ml:528-556): an array whose entry [k] is the atom
       [Aid (RelKey k)] of the variable of level [k] ([rel_atom k]), of
-      some length [N]. *)
-  Definition repr_atbl m (h : gmap blk block) : Prop :=
-    ∃ N, repr_val m h (Vblock default_tag (map rel_atom (seq 0 N))) (ir_atoms gdp).
+      some length [N] at least [na]. *)
+  Definition repr_atbl (na : nat) m (h : gmap blk block) : Prop :=
+    ∃ N, (na ≤ N)%nat ∧ repr_val m h (Vblock default_tag (map rel_atom (seq 0 N))) (ir_atoms gdp).
 
   (** [rocq_global_data] represents the global data [gd], and
-      [rocq_atom_tbl] the atom table. *)
-  Definition repr_gd m (h : gmap blk block) : Prop :=
-    repr_val m h (Vblock default_tag gd) (ir_gdata gdp) ∧ repr_atbl m h.
+      [rocq_atom_tbl] an atom table of at least [na] entries. *)
+  Definition repr_gd_n (na : nat) m (h : gmap blk block) : Prop :=
+    repr_val m h (Vblock default_tag gd) (ir_gdata gdp) ∧ repr_atbl na m h.
+
+  (** A lower bound [na] on the length of the atom table, for the runs that
+      execute MAKEACCU; [0] for the others. *)
+  Context {na : nat}.
+  Local Abbreviation repr_gd := (repr_gd_n na).
 
   (** The words of the roots [ir_list gdp] survive every handler step: the
       handlers add fresh blocks, and the collections inside the handlers of
@@ -112,15 +117,15 @@ Section sim_switch.
   Lemma repr_gd_ext {m} h m' h' :
     (∀ v r, r ∈ ir_list gdp → repr_val m h v r → repr_val m' h' v r) → repr_gd m h → repr_gd m' h'.
   Proof using Type.
-    move=> Hm [Hg [N Ha]]. split; first by apply: Hm Hg; apply: list_elem_of_here.
-    exists N. apply: Hm Ha. apply: list_elem_of_further. exact: list_elem_of_here.
+    move=> Hm [Hg [N [HN Ha]]]. split; first by apply: Hm Hg; apply: list_elem_of_here.
+    exists N. split=> //. apply: Hm Ha. apply: list_elem_of_further. exact: list_elem_of_here.
   Qed.
 
   Lemma repr_gd_mono {m} h h' :
     (∀ v r, r ∈ ir_list gdp → repr_val m h v r → repr_val m h' v r) → repr_gd m h → repr_gd m h'.
   Proof using Type.
-    move=> Hm [Hg [N Ha]]. split; first by apply: Hm Hg; apply: list_elem_of_here.
-    exists N. apply: Hm Ha. apply: list_elem_of_further. exact: list_elem_of_here.
+    move=> Hm [Hg [N [HN Ha]]]. split; first by apply: Hm Hg; apply: list_elem_of_here.
+    exists N. split=> //. apply: Hm Ha. apply: list_elem_of_further. exact: list_elem_of_here.
   Qed.
 
   Lemma repr_gd_weaken {m} h h' : h ⊆ h' → repr_gd m h → repr_gd m h'.
@@ -143,12 +148,22 @@ Section sim_switch.
     - exact: repr_val_weaken (handler_x_heap_sub _ _ _ _ H).
   Qed.
 
+  (** The atom table has at least [na] entries. *)
+  Lemma atbl_block {m} h : repr_gd m h → (0 < na)%nat →
+    ∃ ba abl, ir_atoms gdp = WPtr ba ∧ h !! ba = Some abl ∧ (na ≤ length abl.(blk_fields))%nat.
+  Proof using Type.
+    move=> [_ [[|N] [HN Hr]]] Hna; first lia.
+    inversion Hr as [| |t fs b ws Hb Hfs| | | | | | | |]; subst.
+    exists b, (Block default_tag ws). split=> //. split=> //=.
+    rw -(Forall2_length _ _ _ Hfs) /= length_map length_seq. done.
+  Qed.
+
   (** The entry [n] of the atom table represents [rel_atom n]. *)
   Lemma atbl_entry {m} h n ba abl w :
     repr_gd m h → ir_atoms gdp = WPtr ba → h !! ba = Some abl → abl.(blk_fields) !! n = Some w →
     repr_val m h (rel_atom n) w.
   Proof using Type.
-    move=> [_ [N HN]] Eat Hba Hw. rw Eat in HN.
+    move=> [_ [N [_ HN]]] Eat Hba Hw. rw Eat in HN.
     inversion HN as [| |t fs b ws Hb Hfs| | | | | | | |]; subst.
     rw Hba in Hb. case: Hb => Eabl; subst abl. simpl in Hw.
     have [u Hu] : is_Some (map rel_atom (seq 0 N) !! n).
@@ -531,3 +546,5 @@ Section sim_switch.
     case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr' Hfin) => Hh Hv. by exists s', m'.
   Qed.
 End sim_switch.
+
+Abbreviation repr_gd gd acc_pc fw gdp := (repr_gd_n gd acc_pc fw gdp 0).

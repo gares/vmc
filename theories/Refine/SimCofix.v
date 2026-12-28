@@ -46,7 +46,8 @@ Section sim_cofix.
   Local Abbreviation repr_item := (repr_item acc_pc fw).
   Local Abbreviation repr_state := (repr_state acc_pc fw).
   Local Abbreviation store_inv := (store_inv acc_pc fw).
-  Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
+  Context {na : nat}.
+  Local Abbreviation repr_gd := (repr_gd_n gd acc_pc fw gdp na).
 
   Local Abbreviation repr_cp := (repr_cp acc_pc).
 

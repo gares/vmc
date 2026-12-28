@@ -62,8 +62,8 @@ Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
   end.
 
 Section bound.
-Context (prog : list Z) (gd : list value) (B : Z → bool).
-Hypothesis Hc : ∀ q, B q = true → lcheck B gd prog q.
+Context (prog : list Z) (gd : list value) (B : Z → bool) {na : nat}.
+Hypothesis Hc : ∀ q, B q = true → lcheck B na gd prog q.
 Hypothesis Hr : ∀ q, B q = true → 0 ≤ q ≤ Z.of_nat (length prog).
 Hypothesis Hs : prog_small prog.
 
@@ -112,14 +112,14 @@ Local Ltac boundw :=
 
 Lemma l2_instr_bound op p s :
   M.st_pc s = Cpos p → B p = true → operand prog p = Some (Z.of_nat (opcode_number op)) →
-  (∃ o, M.step prog gd s = Some o) → l2_dyn prog op p s → l2_instr prog gd op p s.
+  (∃ o, M.step prog gd s = Some o) → l2_dyn prog op p s → l2_instr_n prog gd na op p s.
 Proof.
 move=> Hpc Hp Hop [o Hst] Hdyn.
 have Hf : M.fetch prog p = Some (Z.of_nat (opcode_number op)) by rw fetch_operand.
 move: Hst. rw /M.step Hpc. case Hd: M.decode => [[i p']|] // _.
 have := Hc _ Hp. rw /lcheck Hd => Hl.
 move: Hd Hl Hdyn. rw /M.decode Hf M.opcode_of_word_number.
-case: op {Hop Hf}; rw /l2_instr /l2_dyn; cbn beta iota zeta; try (by move=> _ _ ?); try by move=> *.
+case: op {Hop Hf}; rw /l2_instr_n /l2_dyn; cbn beta iota zeta; try (by move=> _ _ ?); try by move=> *.
 - (* PUSHACC *)
   case E: M.fetch_count => [n|] // [<- _] [Hn _] _ n' Hn'. rw (count_op _ _ _ E Hn'). lia.
 - (* PUSHACCMANY *)
@@ -182,8 +182,9 @@ case: op {Hop Hf}; rw /l2_instr /l2_dyn; cbn beta iota zeta; try (by move=> _ _ 
   split; last by (split; [exact: Hd1 | split; [exact: Hd2 | by move=> an' [<-]]]).
   move=> tofs' sofs' sz' H1 H2 H4. rw (fetch_op _ _ _ E1 H1) (fetch_op _ _ _ E2 H2).
   have := rangeB _ Ht. have := rangeB _ Hsw. have := small_op _ _ H4. lia.
-- (* MAKEACCU: excluded by [lcheck], never emitted by the compiler *)
-  by case: M.fetch_count => // ? [<- _] [].
+- (* MAKEACCU *)
+  case E: M.fetch_count => [n|] // [<- _] Hn _ n' Hn'.
+  by case: Hn' => <-.
 Qed.
 End bound.
 

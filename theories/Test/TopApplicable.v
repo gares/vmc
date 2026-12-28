@@ -401,6 +401,8 @@ apply: (ConvL3Run.conv3_run_sound _ _ relw _ _ (makeaccu_pos P1) (makeaccu_pos P
 - exact: dec_rel_mono.
 - exact: dec_rel_int.
 - by move=> n; exists (Z.of_nat (4 * n)); apply: fw_int; apply: is_relkey_var.
+- by move=> n p; rw /P1 compile_program_fast_ok.
+- by move=> n p; rw /P2 compile_program_fast_ok.
 - by have := test_accepts; rw /run_test.
 Qed.
 

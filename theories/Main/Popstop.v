@@ -152,5 +152,5 @@ rw -!VMC.Refine.Sim.fetch_operand Ec.
 have -> : (accumulate_pos P - 2 * Z.of_nat (pg_makeaccu P) + 2 * Z.of_nat n)%Z =
     (Z.of_nat #|c0| + popstop_ofs (S (pg_popstop P)) + 2 * Z.of_nat n)%Z.
 { by rw -Es /stop_pos /popstop_ofs; lia. }
-by split; [rw H1; exact: stdpp.decidable.bool_decide_eq_true_2 | exact: H2].
+by split=> //; split; [rw H1; exact: stdpp.decidable.bool_decide_eq_true_2 | exact: H2].
 Qed.

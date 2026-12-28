@@ -112,8 +112,8 @@ Qed.
     ([fetch_count]), is then non-negative. The dynamic one, of MAKESWITCHBLOCK and PROJ,
     is [co_args_ok], from [Dyn.dyn] on the run ([Hdyn], [co_args_of_dyn]);
     so is the one of a check ([SimInt63Ret.l2_noret]). *)
-Lemma l2_pi_ok_of_bound (B : Z -> bool) prog gd s0 :
-  (forall q, B q = true -> CodeBound.lcheck B gd prog q) ->
+Lemma l2_pi_ok_of_bound (B : Z -> bool) {na} prog gd s0 :
+  (forall q, B q = true -> CodeBound.lcheck B na gd prog q) ->
   (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
   Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
   VMC.Refine.Sim.safe prog gd s0 ->
@@ -121,7 +121,7 @@ Lemma l2_pi_ok_of_bound (B : Z -> bool) prog gd s0 :
   forall s, star prog gd s0 s -> SimInt63.l2_pi_ok prog s.
 Proof.
 move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop.
-have Hb := CodeBound.binv_star B prog gd Hc Hgd _ _ Hb0 Hst.
+have Hb := CodeBound.binv_star B na prog gd Hc Hgd _ _ Hb0 Hst.
 have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
 have Ha : op = Opcodes.MAKESWITCHBLOCK \/ op = Opcodes.PROJ -> co_args_ok s.
   have [o Ho] := Hsafe s Hst.
@@ -233,7 +233,7 @@ have Hco := l2_pi_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
 exact: (SimInt63.vm_safe_pi_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
-          Hstk Hinit Hl2 Hpend Hco Hacc).
+          Hstk Hinit Hl2 (fun s _ Hs _ => Hpend s Hs) Hco Hacc).
 Qed.
 
 (** The precondition [Safe.vm_safe_full] of the loop without cofixpoint

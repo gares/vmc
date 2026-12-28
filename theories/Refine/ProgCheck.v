@@ -185,3 +185,58 @@ Definition code_check (c : code) (gd : list value) : bool :=
 
 Theorem code_check_ok c gd : code_check c gd = true -> prog_small c /\ stack_ok c gd = true.
 Proof. by rw /code_check stack_ok_fast_ok => /andb_prop [/prog_smallb_ok H1 H2]. Qed.
+
+(** ** The re-entries *)
+
+Definition decode_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) ->
+    codeptr -> option (instr * Z) :=
+  ltac:(let t := eval cbv beta delta [decode fetch_count] in (decode []) in
+        let t := eval pattern (fetch []), (fetch_labels []) in t in
+        match t with ?f _ _ => exact f end).
+
+Lemma decode_with_ok c : decode c = decode_with (fetch c) (fetch_labels c).
+Proof. reflexivity. Qed.
+
+Definition entry_ok_with : (Z -> option needs) -> Z -> bool :=
+  ltac:(let t := eval cbv beta delta [entry_ok need_le] in (entry_ok []) in
+        let t := eval pattern (need []) in t in
+        match t with ?f _ => exact f end).
+
+Lemma entry_ok_with_ok T : entry_ok T = entry_ok_with (need T).
+Proof. reflexivity. Qed.
+
+Definition reentry_at (D : codeptr -> option (instr * Z)) (na : nat) (q : Z) : bool :=
+  if D (Cpos q) is Some (Imakeaccu n, _) then Nat.ltb n na else false.
+
+Definition need_table_fast (c : code) : table :=
+  let W := code_map c 0 in
+  let len := length c in
+  sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) len 8
+    (repeat (Some (0, 0)%nat) len).
+
+Definition reentry_bounds (c : code) (bounds : list Z) : bool :=
+  forallb (entry_ok_with (tab_get (tab_map (need_table_fast c) 0))) bounds.
+
+Definition reentry_makeaccu (c : code) (frags : list Z) (na : nat) : bool :=
+  let W := code_map c 0 in
+  forallb (reentry_at (decode_with (fetch_in W) (fetch_labels_in W)) na) frags.
+
+(** The checks of the code for the re-entries of the conversion test:
+    every boundary of [bounds] and every position of a MAKEACCU fragment
+    of [frags] is an entry of the stack table, and every fragment of
+    [frags] is a MAKEACCU that reads an entry below [na] of the atom
+    table. *)
+Definition reentry_check (c : code) (bounds frags : list Z) (na : nat) : bool :=
+  reentry_bounds c (bounds ++ frags) && reentry_makeaccu c frags na.
+
+Theorem reentry_check_ok c bounds frags na : reentry_check c bounds frags na = true ->
+  makeaccu_ok c frags na = true /\
+  forall q, with_frags (fun q => existsb (Z.eqb q) bounds) frags q = true ->
+    entry_ok (need_table c) q = true.
+Proof.
+rw /reentry_check /reentry_bounds /reentry_makeaccu /need_table_fast; cbv zeta.
+rw -fetch_in_eq -fetch_labels_in_eq -need_at_with_ok sweeps_in_ok -/(need_table c) -need_get.
+rw -entry_ok_with_ok -decode_with_ok => /andb_prop [/forallb_forall Hb Hm].
+split; first exact: Hm.
+move=> q /orb_prop [|] /existsb_exists [x [Hx /Z.eqb_eq ->]]; apply: Hb; apply/in_app_iff; by [left|right].
+Qed.

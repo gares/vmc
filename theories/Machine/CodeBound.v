@@ -7,29 +7,32 @@
     code positions ("boundaries", in Compile/Static.v the starts of the
     emitted instructions):
 
-    - [lcheck B gd c q]: the instruction decoded at [q] sends control only to
+    - [lcheck B na gd c q]: the instruction decoded at [q] sends control only to
       positions of [B] (its successor, its labels, the entries of the closures
       it builds: GRAB's and GRABREC's RESTART, 3 words back), and its operands
       have the signs the C code needs (PUSHACC and PUSHFIELDS at least 1,
       constants and ENSURESTACKCAPACITY non-negative, the SWITCH [sizes] word
-      non-negative; GRAB and GRABREC not at position 0);
+      non-negative; GRAB and GRABREC not at position 0; the operand of
+      MAKEACCU is below the length [na] of the atom table, which it reads);
     - [binv B s]: [pc], every return address of the stack and the code
       pointer of every closure (in [accu], [env], the stack, and their fields,
       recursively; for a block of mutually recursive closures, every one of
-      its functions) is in [B] or the static [accumulate] code;
+      its functions), and every label saved by MAKESWITCHBLOCK ([Vcode]) or
+      CLOSUREREC and CLOSURECOFIX ([Vcodes], the type vector) is in [B] or
+      the static [accumulate] code: the conversion test runs the code at
+      these labels when it re-enters the machine;
     - [binv_star]: if every position of [B] passes [lcheck], the global data
       satisfies the value part of [binv], and the initial state satisfies
       [binv], every reachable state does.
 
-    The code pointers of [Vcode] (the labels saved by MAKESWITCHBLOCK),
-    [Vcodes] (the type vector of CLOSUREREC) and [Vretaddr] (return
-    addresses saved by MAKESWITCHBLOCK) are not constrained: no L2
-    instruction jumps to them. The values in the cells of the store (the
+    The code pointers of [Vretaddr] (return addresses saved by
+    MAKESWITCHBLOCK) are not constrained: no L2 instruction jumps to them.
+    The values in the cells of the store (the
     cofixpoint accumulators) are constrained as the others ([bi_store]):
     forcing a cofixpoint jumps to the code of the closure in its atom. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
-From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+From VMC.Machine Require Import Opcodes Values Machine Capacity StackCheck.
 From VMC.Util Require Import ListsStd.
 Import ListNotations.
 
@@ -37,6 +40,8 @@ Open Scope Z_scope.
 
 Section bound.
 Context (B : Z -> bool).
+(** The length of the atom table, which MAKEACCU reads. *)
+Context (na : nat).
 
 Definition cp_ok (cp : codeptr) : bool :=
   match cp with Cpos q => B q | Caccumulate => true end.
@@ -46,6 +51,8 @@ Fixpoint vb (v : value) : bool :=
   | Vblock _ fs => forallb vb fs
   | Vclos cp _ fs => cp_ok cp && forallb vb fs
   | Vinfix cps fs _ => forallb cp_ok cps && forallb vb fs
+  | Vcode cp => cp_ok cp
+  | Vcodes cps => forallb cp_ok cps
   | _ => true
   end.
 
@@ -61,6 +68,9 @@ Record binv (s : state) : Prop := {
   bi_stack : forallb ib (st_sp s);
   bi_store : forallb cb (st_store s) }.
 
+Lemma cp_ok_pos l : forallb cp_ok (map Cpos l) = forallb B l.
+Proof. by elim: l => //= q l ->. Qed.
+
 (** The global datum MAKESWITCHBLOCK reads as a switch annotation is not a
     pointer into a block of mutually recursive closures (other global
     data, the values of the constants, may be). *)
@@ -74,7 +84,7 @@ Definition lcheck (gd : list value) (c : code) (q : Z) : Prop :=
   | Some (i, p') =>
     match i with
     | Iapply _ | Iappterm _ _ | Ireturn _ | Iaccumulate | Istop => True
-    | Imakeaccu _ => False   (* never emitted by the compiler: only in vm.ml's [mk_fix_body] fragments *)
+    | Imakeaccu n => (n < na)%nat
     | Ipushacc n | Ipushfields n => (1 <= n)%nat /\ B p'
     | Iclosure _ lbl => B p' /\ B lbl
     | Ipush_retaddr ra => B p' /\ B ra
@@ -257,7 +267,7 @@ Lemma binv_closurecofix q p sp accu env extra σ nvars start typlbls lbls s' :
     = Some (Continue s') ->
   binv s'.
 Proof.
-move=> [/= _ Ha He Hs Hst] [Hok [_ Hlbl]]. case: ifP => // _.
+move=> [/= _ Ha He Hs Hst] [Hok [Htl Hlbl]]. case: ifP => // _.
 case E: pop_vals => [[fvs sp2]|] // [<-].
 have [Esp _] := pop_vals_inv _ _ _ _ E.
 have Hs1 : forallb ib (if nvars is O then sp else SVal accu :: sp) by case: (nvars) => //=; rw Ha Hs.
@@ -265,7 +275,7 @@ move: Hs1. rw Esp ibs_vals => /andP [Hfvs Hs2].
 constructor=> //=. rw forallb_app Hst /=.
 move: (seq _ _) => ls.
 have Henv : forallb vb (map Vref ls ++ fvs ++ [Vcodes (map Cpos typlbls)]).
-{ rw !forallb_app Hfvs /= andbT. by elim: ls. }
+{ rw !forallb_app Hfvs /= andbT cp_ok_pos Htl andbT. by elim: ls. }
 elim: (lbls) Hlbl => //= l lbls' IH /andP [Hl /IH ->]. by rw /cb /= Hl Henv.
 Qed.
 
@@ -410,12 +420,16 @@ case: i Hd Hex Hok => /=.
   case: ifP => _.
   { case Ef: field => [res|] // [<-] [_ [_ [Hsl _]]]. constructor=> //=.
     exact: field_vb (sfield_vb _ _ _ _ Hst Ha E1) Ef. }
-  case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] [Hok _].
-  constructor=> //=. by rw Ha (gd_vb _ _ E3) He (saved_stack_vb _ _ _ _ Hs E4).
+  case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] [Hok [Htl [Hsl _]]].
+  constructor=> //=. by rw Ha Htl Hsl (gd_vb _ _ E3) He (saved_stack_vb _ _ _ _ Hs E4).
 (* Ibranch *)
 - move=> lbl Hd [<-] Hok. by constructor.
-(* Imakeaccu: excluded by [lcheck] *)
-- by move=> n Hd _ [].
+(* Imakeaccu *)
+- move=> n Hd. case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-] _.
+  case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+  move: Hs. rw ibs_vals => /andP [Hargs Hs].
+  case: (pop_frame_vb _ _ _ _ _ E2 Hs) => Hra [Hve Hs2].
+  constructor=> //=; by rw Hargs.
 (* Iproj *)
 - move=> n Hd. have Eq := decode_proj _ _ _ _ Hd. case: ifP => _.
   have Hinv0 : binv (mkState (Cpos q) sp accu env extra σ) by split.
@@ -430,12 +444,12 @@ case: i Hd Hex Hok => /=.
   + case E: field => [v|] // [<-] Hok. constructor=> //=. exact: field_vb Ha E.
 (* Iclosurerec *)
 - move=> nv start tl lbls Hd. case: ifP => // _.
-  case E: pop_vals => [[fvs sp2]|] // [<-] [Hok [_ Hlbl]].
+  case E: pop_vals => [[fvs sp2]|] // [<-] [Hok [Htl Hlbl]].
   have [Esp _] := pop_vals_inv _ _ _ _ E.
   have Hs1 : forallb ib (if nv is O then sp else SVal accu :: sp) by case: (nv) => //=; rw Ha Hs.
   move: Hs1. rw Esp ibs_vals => /andP [Hfvs Hs2].
   constructor=> //=. apply/andP; split; first by elim: (lbls) Hlbl => //= l ls IH /andP [-> /IH].
-  by rw forallb_app Hfvs.
+  by rw forallb_app Hfvs /= cp_ok_pos Htl.
 (* Igrabrec *)
 - move=> n Hd. case: (Nat.leb_spec n extra) => Hn.
   + case E1: nth_val => [v|] //. have Hv : vb v := nth_val_vb _ _ _ Hs E1. case: is_accu.
@@ -540,11 +554,14 @@ Qed.
 
 Lemma vb_mono (B : Z -> bool) v : vb (fun _ => false) v -> vb B v.
 Proof.
+have Hcps cps : forallb (cp_ok (fun _ => false)) cps -> forallb (cp_ok B) cps.
+  by elim: cps => [|[q|] cps IHc] //= /IHc ->.
 elim/value_ind: v => //=.
 - move=> t fs IH. exact: vbs_mono.
 - move=> [q|] info fs IH //= H. exact: vbs_mono.
+- by case.
 - move=> cps fs IH i /andP [Hc H]. apply/andP. split; last exact: vbs_mono.
-  elim: cps Hc => [|[q|] cps IHc] /=; [by move=> *|by []|by move=> /IHc ->].
+  exact: Hcps.
 Qed.
 
 (** A value with no pointer into the code passes the stack check. *)
@@ -573,4 +590,114 @@ case: s => pc sp accu env extra σ [/= Ha [He [Hs Hst]]] -> Hq. constructor=> //
 - elim: sp Hs => [|[v|[q'|]|?] sp IH] /=; [by move=> *| |by []|by move=> /IH ->|by move=> /IH ->].
   move=> /andP [H1 /IH ->]. by rw (vb_mono B v H1).
 - elim: σ Hst => [|cl σ IH] //= /andP [/(cb_mono B) -> /IH ->] //.
+Qed.
+
+(** ** Re-entries
+
+    The conversion test re-enters the machine at a code pointer it read in
+    a value, with a stack of values and return addresses: if every
+    position of [B] is an entry of the stack table, a state whose code
+    pointers are in [B] and with [stack_threshold] free words above its
+    stack satisfies the invariant of the stack check. *)
+Section entries.
+Context (B : Z -> bool) (T : table).
+Hypothesis HB : forall q, B q -> entry_ok T q.
+
+Lemma code_ok_of_cp cp : cp_ok B cp -> code_ok T cp.
+Proof. case: cp => //=. Qed.
+
+Lemma v_ok_of_vb v : vb B v -> v_ok T v.
+Proof.
+have Hl fs : list_all value (fun v => vb B v -> v_ok T v) fs -> forallb (vb B) fs -> forallb (v_ok T) fs.
+{ by elim=> {fs} [|w Hw fs _ IH] //= /andP [/Hw -> /IH ->]. }
+have Hc cps : forallb (cp_ok B) cps -> forallb (code_ok T) cps.
+{ by elim: cps => //= cp cps IH /andP [/code_ok_of_cp -> /IH]. }
+elim/value_ind: v => //=.
+- move=> cp info fs IH /andP [/code_ok_of_cp -> H]. exact: Hl _ IH H.
+- move=> cps fs IH i /andP [/Hc -> H]. exact: Hl _ IH H.
+Qed.
+
+Lemma item_ok_of_ib it : ib B it -> item_ok T it.
+Proof. case: it => //= v. exact: v_ok_of_vb. Qed.
+
+Lemma cell_ok_of_cb cl : cb B cl -> cell_ok T cl.
+Proof. by rw /cb /cell_ok => /andP [/v_ok_of_vb -> /=]; elim: (cell_args cl) => //= v vs IH /andP [/v_ok_of_vb -> /IH]. Qed.
+
+Lemma frames_ok_entries sp c :
+  forallb (ib B) sp -> (length sp + stack_threshold <= c)%nat -> frames_ok T sp c.
+Proof.
+elim: sp => [|it sp IH] //= /andP [H1 H2] Hc.
+case: it H1 => [v|ra|x] /= H1.
+- apply: IH => //; lia.
+- split; last by apply: IH => //; lia.
+  apply: (code_ok_ret T); first exact: code_ok_of_cp. lia.
+- apply: IH => //; lia.
+Qed.
+
+Lemma inv_entries s c :
+  binv B s -> (length (st_sp s) + stack_threshold <= c)%nat -> inv T s c.
+Proof.
+move=> [Hpc Ha He Hs Hst] Hc. constructor.
+- apply: (code_ok_ret T); first exact: code_ok_of_cp. exact: Hc.
+- exact: frames_ok_entries.
+- exact: v_ok_of_vb.
+- exact: v_ok_of_vb.
+- by elim: (st_sp s) Hs => //= it sp IH /andP [/item_ok_of_ib -> /IH].
+- by elim: (st_store s) Hst => //= cl σ IH /andP [/cell_ok_of_cb -> /IH].
+Qed.
+End entries.
+
+(** The local check is monotone in the boundaries and in the length of
+    the atom table. *)
+Lemma lcheck_mono (B B' : Z -> bool) na na' gd c q :
+  (forall x, B x -> B' x) -> (na <= na')%nat -> lcheck B na gd c q -> lcheck B' na' gd c q.
+Proof.
+move=> HB Hn. rw /lcheck. case: decode => [[i p']|] //.
+have Hf l : forallb B l -> forallb B' l by elim: l => //= x l IH /andP [/HB -> /IH].
+case: i => /=; try by move=> *; lia.
+all: try by move=> *; repeat match goal with H : _ /\ _ |- _ => case: H => ? ? end; repeat split; auto.
+move=> nc nb [H1 [H2 [H3 H4]]]. do 3 (split=> //). move=> j ofs Hj Hf'. apply: HB. exact: H4 Hj Hf'.
+Qed.
+
+(** ** The MAKEACCU fragments
+
+    The conversion test builds closures whose code is a fragment
+    [MAKEACCU n] ([mk_fix_body]): with the positions [F] of these
+    fragments, the boundaries pass the local check when each of them
+    decodes as a MAKEACCU that reads an entry of the atom table. *)
+Definition with_frags (B : Z -> bool) (F : list Z) (q : Z) : bool := B q || existsb (Z.eqb q) F.
+
+(** Every position of [F] holds a MAKEACCU that reads an entry below [na]. *)
+Definition makeaccu_ok (c : code) (F : list Z) (na : nat) : bool :=
+  forallb (fun q => if decode c (Cpos q) is Some (Imakeaccu n, _) then Nat.ltb n na else false) F.
+
+Lemma decode_range c q d : decode c (Cpos q) = Some d -> 0 <= q < Z.of_nat (length c).
+Proof.
+rw /decode /fetch. case: Z.ltb_spec => Hq //. case E: nth_error => [w|] // _.
+have := nth_error_Some c (Z.to_nat q). rw E => -[H _]. have := H ltac:(done). lia.
+Qed.
+
+Lemma makeaccu_ok_in c F na q : makeaccu_ok c F na -> In q F ->
+  exists n p, decode c (Cpos q) = Some (Imakeaccu n, p) /\ (n < na)%nat.
+Proof.
+move=> /forallb_forall H /H. case: decode => [[[] p]|] //= n /Nat.ltb_lt. by exists p, n.
+Qed.
+
+Lemma with_frags_range (B : Z -> bool) c F na : makeaccu_ok c F na ->
+  (forall q, B q -> 0 <= q <= Z.of_nat (length c)) ->
+  forall q, with_frags B F q -> 0 <= q <= Z.of_nat (length c).
+Proof.
+move=> Hm HB q /orP [/HB //|/existsb_exists [x [Hx /Z.eqb_eq Ex]]]; subst x.
+have [n [p [E _]]] := makeaccu_ok_in _ _ _ _ Hm Hx. have := decode_range _ _ _ E. lia.
+Qed.
+
+Lemma lcheck_with_frags (B : Z -> bool) F na gd (c : code) :
+  makeaccu_ok c F na -> (forall q, B q -> lcheck B 0 gd c q) ->
+  forall q, with_frags B F q -> lcheck (with_frags B F) na gd c q.
+Proof.
+move=> Hm Hc q /orP [Hq|/existsb_exists [x [Hx /Z.eqb_eq Ex]]].
+{ apply: (lcheck_mono B _ 0); last exact: Hc.
+  - by move=> x Hx; rw /with_frags Hx.
+  - lia. }
+subst x. have [n [p [E Hn]]] := makeaccu_ok_in _ _ _ _ Hm Hx. by rw /lcheck E.
 Qed.

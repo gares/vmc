@@ -31,6 +31,9 @@ Main.VmSafe           vm_ran_safe_open
 Main.VmSafe           vm_ran_safe
 Main.VmSafe           vm_safe_check_open
 Main.VmSafe           vm_safe_check
+Main.VmSafeConv       vm_conv_safe_open
+Main.VmSafeConv       vm_conv_safe_check_open
+Main.VmSafeConv       vm_conv_safe_check
 Main.Main             vm_conv_sound
 Main.HaltingTyped     vm_conv_sound_m_halting_typed
 Main.MainL3           vm_conv_sound_l3
@@ -73,6 +76,9 @@ Test.SafeApplicable   PolyInd.safe_S
 Test.SafeApplicable   PolyInd.safe_PL
 Test.SafeApplicable   PolyInd.safe_fI
 Test.SafeApplicable   PolyInd.safe_fPL
+Test.ReentrySafeApplicable Fix.reentries_safe
+Test.ReentrySafeApplicable Types.reentries_safe
+Test.ReentrySafeApplicable PolyInd.partial_reentries_safe
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).
