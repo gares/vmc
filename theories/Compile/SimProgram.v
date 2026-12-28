@@ -394,6 +394,75 @@ elim=> [s0|s0 s2 s3 Hst _ IH] Hh.
   by rw /= (step_sound _ _ _ _ Hst).
 Qed.
 
+(** Every mark of the emitted items directly follows a word ([lw]: the
+    previous item is a word). *)
+Fixpoint mgood (lw : bool) (its : list item) : bool :=
+  match its with
+  | [] => true
+  | Lmark _ :: its => lw && mgood false its
+  | it :: its => mgood (item_size it =? 1)%Z its
+  end.
+
+Lemma mgood_lw lw its : mgood false its -> mgood lw its.
+Proof. by case: its => [|[] its] //=. Qed.
+
+Lemma mgood_app lw a b : mgood lw a -> mgood false b -> mgood lw (a ++ b).
+Proof.
+elim: a lw => [|it a IH] lw /=; first by move=> _; exact: mgood_lw.
+case: it => [w|l bk|l|r|bm] /=; try exact: IH.
+by case: lw => //= /IH.
+Qed.
+
+Lemma mgood_emit_instr i : mgood false (emit_instr i).
+Proof.
+have Ht : forall l k lw, mgood lw (out_table l k).
+  by move=> l k; rw /out_table /mapi; elim: l 0 => [|x l IH] n lw //=.
+case: i => *; rw /emit_instr;
+  repeat (match goal with |- context [match ?b with _ => _ end] => destruct b end); try reflexivity.
+all: by apply: mgood_app => //; apply: mgood_app.
+Qed.
+
+Lemma mgood_emit fuel c : mgood false (emit fuel c).
+Proof.
+elim: fuel c => [|f IH] c; first by [].
+cbn [emit].
+repeat (match goal with |- context [match ?b with _ => _ end] => let E := fresh "E" in destruct b eqn:E end);
+  try reflexivity;
+  try (apply: mgood_app; [first [exact: mgood_emit_instr | reflexivity] | exact: IH]).
+Qed.
+
+Lemma lit_positions_ge lw q its x :
+  mgood lw its -> In x (lit_positions q its) -> (q - 2 < x \/ (x = q - 2 /\ lw = true))%Z.
+Proof.
+elim: its lw q => [|it its IH] lw q //=.
+case: it => [w|l bk|l|r|[]] /=.
+1-4: by move=> /IH H /H; lia.
+- case: lw => //= /IH H [<-|/H]; [by right|lia].
+- by case: lw => //= /IH H; rw Z.add_0_r => /H; lia.
+Qed.
+
+Lemma marks_ok_lit lw q its A :
+  mgood lw its ->
+  (forall x, In x A -> (x < q - 2 \/ (x = q - 2 /\ lw = false))%Z) ->
+  marks_ok (A ++ lit_positions q its) q its.
+Proof.
+elim: its lw q A => [|it its IH] lw q A //=.
+case: it => [w|l bk|l|r|b] /=.
+1-4: move=> Hg HA; apply: IH Hg _ => x /HA; lia.
+case: lw => //= Hg HA.
+have HA' : forall x, In x A -> (x < q - 2)%Z by move=> x /HA; lia.
+have Hn : existsb (Z.eqb (q - 2)) A = false.
+  by apply/negP => /existsb_exists [x [/HA' Hx /Z.eqb_eq]]; lia.
+have Hl : existsb (Z.eqb (q - 2)) (lit_positions q its) = false.
+  by apply/negP => /existsb_exists [x [/(lit_positions_ge _ _ _ _ Hg) Hx /Z.eqb_eq]]; lia.
+case: b; rw ?Z.add_0_r existsb_app.
+- split; first by rw /= Z.eqb_refl orbT.
+  rw (_ : A ++ (q - 2)%Z :: lit_positions q its = (A ++ [(q - 2)%Z]) ++ lit_positions q its);
+    first by rw -app_assoc.
+  by apply: (IH false q _ Hg) => x Hx; case: (in_app_or _ _ _ Hx) => [/HA'|[<-|//]]; lia.
+- by rw Hn Hl; split => //; apply: (IH false q _ Hg) => x /HA'; lia.
+Qed.
+
 Section Program.
 Variables (ge : glob_env) (lam : lambda) (ak : nat -> nat).
 (** The compiled bodies of the global constants. *)
@@ -419,10 +488,12 @@ Definition prog_labels : list label := ilabels prog_items.
 (** The code image with its literal table. *)
 Definition image_lit : list Z := lit_table (image_segments ge lam).
 
-(* lot E *)
 Lemma image_marks : marks_ok image_lit 0 prog_items.
 Proof using.
-Admitted. (* INTERFACE: to prove *)
+apply: (marks_ok_lit false 0 prog_items [] _) => //.
+rw /prog_items; elim: (image_segments ge lam) => [|sg sgs IH] //=.
+by apply: mgood_app => //; exact: mgood_emit.
+Qed.
 
 (** The items of the program are placed in the code image, with the label
     positions of the image: a label of the program is resolved by its
