@@ -1445,6 +1445,7 @@ Lemma not_wrong_camlprim_inst_none ρ kn u op p args vs :
   forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
 Admitted. (* INTERFACE: goes away when w_camlprim_const loses its third disjunct *)
 
 Lemma not_wrong_gen_all (sl : nat -> Prop)
