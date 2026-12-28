@@ -309,16 +309,24 @@ Fixpoint prod_name (k : nat) (T : term) : aname :=
   | _, _ => {| binder_name := nAnon; binder_relevance := Relevant |}
   end.
 
+Local Ltac upto_inv :=
+  repeat match goal with H : eq_term_upto_univ_napp _ _ _ _ _ _ (_ _) |- _ => depelim H end;
+  repeat match goal with H : cmp_universe_instance _ _ _ |- _ =>
+    rw /cmp_universe_instance in H; depelim H end;
+  repeat match goal with H : Forall2 _ _ _ |- _ => depelim H end;
+  by subst.
+
 Lemma arr_op_type_upto kint karr op T : upto_names' T (arr_op_type kint karr op) ->
   T = arr_op_type_n (prod_name 0 T) (prod_name 1 T) (prod_name 2 T) (prod_name 3 T)
         kint karr arr_univ op.
 Proof.
   case: op; rw /arr_op_type /arr_type_term => h.
-  all: repeat match goal with H : eq_term_upto_univ_napp _ _ _ _ _ _ (_ _) |- _ => depelim H end.
-  all: repeat match goal with H : cmp_universe_instance _ _ _ |- _ =>
-    rw /cmp_universe_instance in H; depelim H end.
-  all: repeat match goal with H : Forall2 _ _ _ |- _ => depelim H end.
-  all: by subst.
+  - upto_inv.
+  - upto_inv.
+  - upto_inv.
+  - upto_inv.
+  - upto_inv.
+  - upto_inv.
 Qed.
 
 Lemma arr_univ_inst (v : Universe.t) : subst_instance_universe [v] arr_univ = v.
