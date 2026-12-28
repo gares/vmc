@@ -67,7 +67,8 @@ From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Values.
 From VMC.Machine Require Machine.
 From VMC.Util Require Import StdppLists.
-From VMC.Repr Require Import Model.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import Model ParrayWords.
 Local Open Scope Z_scope.
 
 Module M := VMC.Machine.Machine.
@@ -147,7 +148,17 @@ Section repr.
   | RRef l b : m !! l = Some b → repr_val m h (Vref l) (WPtr b)
   (* The saved count of a frame copied into a block (MAKESWITCHBLOCK): the
      word [Val_long(n)] of the stack item [SExtra n]. *)
-  | RExtra n : repr_val m h (Vextra n) (WInt (Z.of_nat n)).
+  | RExtra n : repr_val m h (Vextra n) (WInt (Z.of_nat n))
+  (* An array handle, OCaml's (Repr/ModelParray.v): its default, then
+     its elements. *)
+  | RArray es d b ws wd :
+      h !! b = Some (Block parray_tag (wd :: ws)) → Forall2 (repr_val m h) es ws →
+      repr_val m h d wd → not_cell m b →
+      repr_val m h (Varray es d) (WPtr b)
+  (* The OCaml closure of an operation on arrays. *)
+  | RCamlprim op b :
+      h !! b = Some (Block camlprim_tag [WInt (Z.of_nat (arr_index op))]) → not_cell m b →
+      repr_val m h (Vcamlprim op) (WPtr b).
 
   (** An immediate built from a word in the range of [Long_val]
       ([Val_long n], e.g. a constant of the code). *)
@@ -198,6 +209,12 @@ Section repr.
       not_cell m b → P (Vcodes cps) (WPtr b).
     Hypothesis HRef : ∀ l b, m !! l = Some b → P (Vref l) (WPtr b).
     Hypothesis HExtra : ∀ n, P (Vextra n) (WInt (Z.of_nat n)).
+    Hypothesis HArray : ∀ es d b ws wd,
+      h !! b = Some (Block parray_tag (wd :: ws)) → Forall2 (repr_val m h) es ws → Forall2 P es ws →
+      repr_val m h d wd → P d wd → not_cell m b → P (Varray es d) (WPtr b).
+    Hypothesis HCamlprim : ∀ op b,
+      h !! b = Some (Block camlprim_tag [WInt (Z.of_nat (arr_index op))]) → not_cell m b →
+      P (Vcamlprim op) (WPtr b).
 
     Fixpoint repr_val_ind' v w (H : repr_val m h v w) {struct H} : P v w :=
       let fix go vs ws (H : Forall2 (repr_val m h) vs ws) : Forall2 P vs ws :=
@@ -220,6 +237,9 @@ Section repr.
       | RCodes _ _ cps b cs Hb Hc Hn => HCodes cps b cs Hb Hc Hn
       | RRef _ _ l b Hl => HRef l b Hl
       | RExtra _ _ n => HExtra n
+      | RArray _ _ es d b ws wd Hb Hes Hd Hn =>
+          HArray es d b ws wd Hb Hes (go _ _ Hes) Hd (repr_val_ind' _ _ Hd) Hn
+      | RCamlprim _ _ op b Hb Hn => HCamlprim op b Hb Hn
       end.
   End ind.
 
@@ -245,6 +265,8 @@ Section repr.
     - move=> cps b cs Hb Hc Hn. apply: RCodes => //. exact: Hsub.
     - move=> l b Hl. exact: RRef.
     - by constructor.
+    - move=> es d b ws wd Hb _ IH _ IHd Hn. apply: RArray => //. exact: Hsub.
+    - move=> op b Hb Hn. apply: RCamlprim => //. exact: Hsub.
   Qed.
 
   (** A larger heap (e.g. after an allocation) represents the same values. *)
@@ -276,6 +298,8 @@ Section repr.
     - move=> cps b cs Hb Hc Hn. apply: RCodes => //. exact: Hnc Hb Hn.
     - move=> l b Hl. apply: RRef. exact: lookup_weaken Hl Hm.
     - by constructor.
+    - move=> es d b ws wd Hb _ IH _ IHd Hn. apply: RArray => //. exact: Hnc Hb Hn.
+    - move=> op b Hb Hn. apply: RCamlprim => //. exact: Hnc Hb Hn.
   Qed.
 
   Lemma repr_vals_heap m h h' vs ws :
@@ -608,8 +632,9 @@ Section repr.
   Proof.
     move=> Hv Hk Hb. remember (ptr_word b k) as pw eqn:E.
     case: Hv E => [n'|t|t fs b' ws Hb' Hfs Hnc|cp info env b' c ws Hb' Hc Hfs Hnc|k'|cp b' c Hb' Hc Hnc|cp c Hc
-                  |cps env i b' cs ws Hb' Hcs Hws Hi Hl31 Hnc|cps b' cs Hb' Hcs Hnc|l b' Hl|n'] E;
+                  |cps env i b' cs ws Hb' Hcs Hws Hi Hl31 Hnc|cps b' cs Hb' Hcs Hnc|l b' Hl|n'|es d b' ws wd Hb' Hes Hd Hnc|op b' Hb' Hnc] E;
       try by move: E; rw /ptr_word; case_bool_decide.
+    all: try (simpl; intro Hu'; discriminate Hu').
     all: rw /= in E |- *.
     - move: E; rw /ptr_word; case_bool_decide as Hk0 => // -[?]; subst.
       move: Hb; rw Hb' => -[<-] /=. rw nth_error_lookup => Hu.
@@ -637,7 +662,7 @@ Section repr.
     have Hi u' : field v n = Some u' → ∃ w, blk_fields bl !! n = Some w ∧ repr_val m h u' w.
     { move=> Hf. exact: (field_repr_ptr _ _ _ _ 0 _ _ _ Hp _ Hb Hf). }
     case: v Hv {Hp} Hi => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?|? ?|?] Hv Hi; try exact: Hi.
-    clear Hi. inversion Hv as [| | | | | | | | |? ? Hl|]; subst.
+    clear Hi. inversion Hv as [| | | | | | | | |? ? Hl| | |]; subst.
     have [c [wa [ws [Hn [Hb' [Ha Hws]]]]]] := si_cell _ _ _ Hs _ _ Hl.
     rw Hb in Hb'. case: Hb' => ?; subst bl. rw /= Hn.
     case: n => [|[|[|n]]] //=.
@@ -673,7 +698,7 @@ Section repr.
     move=> Hsi Hv Hu Hni.
     have [[l El]|Hnr] : (∃ l, v = Vref l) ∨ sfield st v n = field v n.
     { case: (v) => *; by [left; eexists | right]. }
-    - subst v. inversion Hv as [| | | | | | | | |? b Hlb|]; subst.
+    - subst v. inversion Hv as [| | | | | | | | |? b Hlb| | |]; subst.
       have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ Hsi _ _ Hlb.
       have [wf [? ?]] := sfield_repr _ _ _ _ _ _ _ _ Hsi Hv Hb Hu.
       by eexists b, _, wf.
@@ -687,7 +712,7 @@ Section repr.
   Proof.
     move=> Hsi Hv. case: v Hv => //= [cp info env|l] Hv _.
     - inversion Hv; subst. by eexists _, _.
-    - inversion Hv as [| | | | | | | | |? b Hlb|]; subst.
+    - inversion Hv as [| | | | | | | | |? b Hlb| | |]; subst.
       have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ Hsi _ _ Hlb. by eexists _, _.
   Qed.
 

@@ -173,7 +173,7 @@ Proof.
 rw /rs_vrel => Hx Hv Hni Hf Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | | |]; subst;
   last by case: (Hni _ _ _ erefl).
 move: Hx Hf; rw /rrepr /Values.accu_of => Hx /fgn_clos_fields Hf.
-inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | |]; subst.
+inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | | | | ]; subst.
 move: Hb'; rw Hb => -[*]; subst.
 inversion Hws as [|? ? ? ? Hwa Hrest]; subst.
 exists wa; split => //; split => //; split; first by apply: Hf; left.
@@ -211,7 +211,7 @@ all: move/rrepr_block: Hr => [ws0 [Hb' Hws]]; move: Hb'; rw Hb => -[_ E]; subst 
 - have Hf' := fgn_block_fields _ _ _ _ Hf.
   inversion Hws as [|? a' ? ? Hacc Hnil]; subst. inversion Hnil as [|? z ? ? Hz Hnil']; subst.
   inversion Hnil'; subst.
-  inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | | | |]; subst.
+  inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | | | | | | ]; subst.
   inversion Hws1 as [|? wf ? fargs Hwf Hfargs]; subst.
   have Hfc : forall y, In y (fixv (prog_lpos ge (rs_lam R)) lbls fvs tcs i :: ws) ->
       fgn_inert (rs_fw R) h y.
@@ -325,7 +325,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have [ρ' [n' [b' [Ev [Hn [Hacc [Hk _]]]]]]] := vrel_clos_pos ge R sl X h _ p info env w Hv Hx
     ltac:(by move=> ????).
   move: (Hx); rw /rrepr => Hx'.
-  inversion Hx' as [| | |cp info' env' b0 c ws Hb Hc Hws Hncb| | | | | | |]; subst.
+  inversion Hx' as [| | |cp info' env' b0 c ws Hb Hc Hws Hncb| | | | | | | | | ]; subst.
   move: Hc => /= ?; subst c.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
@@ -349,7 +349,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have Hbnd := Sim.vrel_block_bound _ _ _ _ _ _ _ _ _ _ Hv.
   have [ws [Ex [Hne Hvs]]] := Sim.vrel_block_inv _ _ _ _ _ _ _ _ _ _ Hv; subst x.
   move: Hx Hfx; rw /block_val; case: Nat.ltb_spec; rw /last_non_constant_constructor_tag => Ht Hx Hfx.
-  { inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | |]; subst.
+  { inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | | | | ]; subst.
   + by inversion Hvs; subst.
   + have Hrd' := reads_of_f R sl X h _ _ _ Hvs Hws (fgn_block_fields _ _ _ _ Hfx).
     have Htc : Z.of_nat t <> Model.Closure_tag by rw /Model.Closure_tag; lia.
@@ -373,7 +373,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw (stdpp.decidable.bool_decide_false _ Htc).
     * by case: Htc. }
   (* a nested block: tag 245, the tag in field 0 *)
-  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | |]; subst.
+  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | | | | ]; subst.
   inversion Hws as [|? w0 ? ws'' Hw0 Hws']; subst.
   inversion Hw0; subst.
   have Hrd' := reads_of_f R sl X h _ _ _ Hvs Hws'
@@ -395,7 +395,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | |n0 cps env j p q Hsn Hb31 Hj Hdec| | | |]; subst.
   + move: Hx; rw /Values.accu_of => Hx.
-    inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws Hncb| | | | | | |]; subst.
+    inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws Hncb| | | | | | | | | ]; subst.
     move: Hc => /= ?; subst c.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
@@ -432,7 +432,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have Htag : forall b1 t fs, w = Model.WPtr b1 -> base.lookup b1 h = Some (Model.Block t fs) ->
         t = Model.Closure_tag.
       move=> b1 t fs Ew Hb1; move: Hx0; rw Ew /rrepr => Hx1.
-      inversion Hx1 as [| | | | | | |cps' env' j' b cs ws' Hb Hcs Henv Hi Hl31 Hnc E1 E2| | |]; subst.
+      inversion Hx1 as [| | | | | | |cps' env' j' b cs ws' Hb Hcs Henv Hi Hl31 Hnc E1 E2| | | | | ]; subst.
       move: E2; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => // _ [Eb].
       by move: Hb1; rw -Eb Hb => -[].
     have Hfield0 : forall b0 c fs, w = Model.WPtr b0 ->
@@ -476,7 +476,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have Htag : forall b1 t fs, w = Model.WPtr b1 -> base.lookup b1 h = Some (Model.Block t fs) ->
         t = Model.Closure_tag.
       move=> b1 t fs Ew Hb1; move: Hx0; rw Ew /rrepr => Hx1.
-      inversion Hx1 as [| | | | | | |cps' env' j' b cs ws' Hb Hcs Henv Hi Hl31 Hnc E1 E2| | |]; subst.
+      inversion Hx1 as [| | | | | | |cps' env' j' b cs ws' Hb Hcs Henv Hi Hl31 Hnc E1 E2| | | | | ]; subst.
       move: E2; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => // _ [Eb].
       by move: Hb1; rw -Eb Hb => -[].
     have Hfield0 : forall b0 c fs, w = Model.WPtr b0 ->
@@ -499,7 +499,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     * by move: Hia; rw /rs_side /= (Hfield0 _ _ _ erefl Hb1) Af.
   + (* a partial application: the closure of the RESTART before the code *)
     move: Hx; rw /rrepr => Hx.
-    inversion Hx as [| | |cp info env b c0 ws0 Hb Hc Hws0 Hncb| | | | | | |]; subst.
+    inversion Hx as [| | |cp info env b c0 ws0 Hb Hc Hws0 Hncb| | | | | | | | | ]; subst.
     rw /= in Hc; subst c0.
     have [_ [_ [Hall _]]] := Hfc.
     have [ids [b0 [l' [st [body [st' [mx [Hdec [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] := Hall _ _ Hd.
@@ -532,7 +532,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
      forced or not *)
   move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
-  inversion Hx as [| | | | | | | | |l' b Hlb|]; subst.
+  inversion Hx as [| | | | | | | | |l' b Hlb| | | ]; subst.
   have [cl0 [wa [ws [Hcl0 [Hb [Hwat Hws]]]]]] :=
     Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
   have [md [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [Hargs [_ [_ [_ [_ [_ [_ [_ Hat]]]]]]]]]]]]]]]]] :=
@@ -542,7 +542,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have [bat [tat [wsat [Ewa [Hbat Etat]]]]] : exists bat tat wsat, wa = Model.WPtr bat /\
       base.lookup bat h = Some (Model.Block tat wsat) /\ (tat = 6 \/ tat = 7)%Z.
   { case: Hat => [E|[r [w0 [E _]]]]; rw E in Hwat;
-      inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 _ _| | | | | | | |]; subst.
+      inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 _ _| | | | | | | | | | ]; subst.
     - by exists b0, Values.atom_cofix_tag, ws0; split => //; split => //; left.
     - by exists b0, Values.atom_cofixevaluated_tag, ws0; split => //; split => //; right. }
   subst wa.
@@ -597,7 +597,7 @@ move=> Hs Hfs [x [Hx [Hv _]]] Hw; case: d Hw => // w0 cf0 o Hw ρ defs i args Ev
 inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht]; subst.
 move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
 inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
-inversion Hx as [| | | | | | | | |l' b' Hlb|]; subst.
+inversion Hx as [| | | | | | | | |l' b' Hlb| | | ]; subst.
 have [cl0 [wa [ws [Hcl0 [Hb' [Hwat Hws]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
 have [md [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [_ [Hcc [Hmo [Hwf [HFV [Huf [HW0 [Hlb' [Hat Hblk]]]]]]]]]]]]]]]]]] :=
@@ -608,7 +608,7 @@ move: Hb'; rw Hb => -[*]; subst.
 have [Hfat _] := Hfs l cl (ex_intro _ _ Hlb) Hcl.
 exists md, lbls, tcs, FVT, fvs, l0, lb; do 7 (split => //).
 case: Hat => [E|[r [w1 [E _]]]]; rw E in Hwat Hfat;
-  inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Hfs0 _| | | | | | | |]; subst;
+  inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Hfs0 _| | | | | | | | | | ]; subst;
   move: Hb0; rw Hba => -[_ Efs]; subst; inversion Hfs0; subst;
   (split; [done | split; [done | by apply: (fgn_block_fields _ _ _ _ Hfat); left]]).
 Qed.

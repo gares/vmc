@@ -326,6 +326,8 @@ case: Hr Hv Hnf => //=.
   + by rw decidable.bool_decide_false.
 - by move=> cps b cs Hb _ _ _ _; rw Hb decidable.bool_decide_false.
 - move=> l b /Hc [c [wa [ws [_ [Hb _]]]]] _ _; by rw Hb decidable.bool_decide_false.
+- by move=> es d b ws wd Hb _ _ _ _ _; rw Hb decidable.bool_decide_false.
+- by move=> op b Hb _ _ _; rw Hb decidable.bool_decide_false.
 Qed.
 
 (** A word that reads as [v] and has the layout of an instance
@@ -352,7 +354,9 @@ have [xs [Ex Hxs]] : exists xs, x = Values.Vblock 0 xs /\ Forall2 (rrepr R X h) 
   - by move: H0; rw Hb.
   - move: H0 H; rw /Model.ptr_word; case: decidable.bool_decide => // + [Eb]; by rw Eb Hb.
   - by move: H0; rw Hb.
-  - by case: (Hc _ _ H1) => c [wa [ws1 [_ [+ _]]]]; rw Hb. }
+  - by case: (Hc _ _ H1) => c [wa [ws1 [_ [+ _]]]]; rw Hb.
+  - by match goal with H : base.lookup b h = Some _ |- _ => move: H; rw Hb end.
+  - by match goal with H : base.lookup b h = Some _ |- _ => move: H; rw Hb end. }
 subst x; inversion Hxs as [|x0 q' xs' ws' Hx0 Hxs']; subst.
 inversion Hxs' as [|x1 l1 xs1 ws1 Hx1 Hn]; subst; inversion Hn; subst.
 case: Hv => [Hv|[u [-> E]]].
@@ -364,7 +368,7 @@ case: Hv => [Hv|[u [-> E]]].
 - exists u; split => //.
   move: E; rw /inst_val /Values.inst_block => -[Ex Ex1].
   rw /rrepr Ex1 in Hx1.
-  inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | |]; subst.
+  inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | | | | ]; subst.
   + case: u H {Hr Hxs Hxs' Hx1} => // _; move: Hl => /= [<-] //.
   + move: Hl => /=; rw Hb0 /= => -[Ews]; subst ws0.
     elim: u ws Hf0 {Hr Hxs Hxs' Hx1 Hb0} => [|l u IH] ws /= Hf; inversion Hf; subst.
@@ -381,11 +385,11 @@ Proof.
 move=> [x [Hr [Hv|[u' [Eu Ex]]]]]; first by case: (vrelW_not_uinst _ _ _ _ _ _ _ _ _ Hv u).
 case: Eu => Eu; subst x u'.
 rw /rrepr /inst_val /Values.inst_block in Hr.
-inversion Hr as [| |t fs b ws Hb Hf _ E1 E2| | | | | | | |]; subst.
+inversion Hr as [| |t fs b ws Hb Hf _ E1 E2| | | | | | | | | | ]; subst.
 inversion Hf as [|x0 q fs0 ws0 Hx0 Hf']; subst.
 inversion Hf' as [|x1 l fs1 ws1 Hx1 Hn]; subst; inversion Hn; subst.
 exists b, q, l.
-inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | |]; subst.
+inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | | | | ]; subst.
 - by exists []; split => //; split => //.
 - by exists ws0; split => //; split => //=; rw Hb0.
 Qed.

@@ -126,7 +126,8 @@ Lemma code_of_repr (R : rside) X h x f c :
   exists cp, Machine.code_val x = Some cp /\ Repr.repr_cp (rs_acc R) cp c.
 Proof.
 move=> Hsi; rw /rrepr; case=> [n|t|t fs b ws Hb Hfs _|cp info env b c0 ws Hb Hc Hws _|k Hk
-  |cp b c0 Hb Hc _|cp c0 Hc|cps env i b cs ws Hb Hcs Hws Hi _ _|cps b cs Hb Hcs _|l b Hl|xn].
+  |cp b c0 Hb Hc _|cp c0 Hc|cps env i b cs ws Hb Hcs Hws Hi _ _|cps b cs Hb Hcs _|l b Hl|xn
+  |es d b ws wd Hb _ _ _|op b Hb _].
 - by rw /code_of.
 - by rw /code_of.
 - move=> /(_ t fs erefl) Ht; rw /code_of Hb; case: ws Hb Hfs => [|w0 ws] Hb Hfs //.
@@ -162,6 +163,8 @@ move=> Hsi; rw /rrepr; case=> [n|t|t fs b ws Hb Hfs _|cp info env b c0 ws Hb Hc 
   rw /code_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[<-].
   by exists Values.Caccumulate.
 - by rw /code_of.
+- by move=> _; rw /code_of Hb; case: wd Hb => //.
+- by move=> _; rw /code_of Hb.
 Qed.
 
 (** The blocks of the L1–L2 relation are not closures. *)
@@ -263,7 +266,7 @@ Qed.
 Lemma block_fields_repr (R : rside) X h t fs w ws :
   rrepr R X h (Values.Vblock t fs) w -> block_fields h w ws -> Forall2 (rrepr R X h) fs ws.
 Proof.
-move=> Hr Hbf; inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | | | |]; subst.
+move=> Hr Hbf; inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | | | | | | ]; subst.
 - by inversion Hbf; subst; constructor.
 - inversion Hbf as [|b' t' fs' Hb']; subst.
   by move: Hb'; rw Hb => -[_ <-].
@@ -280,15 +283,15 @@ Lemma read_switch_repr (R : rside) X h zw sw3 typ swp annot saved envv :
 Proof.
 move=> Hr Hrs.
 inversion Hrs as [bz wt wc tc c an sv env stk Hbz [bt [Ewt Hbt]] [bc [Ewc Hbc]] Hsv]; subst => /=.
-inversion Hr as [| |t fs b ws Hb Hfs| | | | | | | |]; subst.
+inversion Hr as [| |t fs b ws Hb Hfs| | | | | | | | | | ]; subst.
 move: Hb; rw Hbz => -[Ews]; subst ws.
 inversion_clear Hfs as [|? ? ? ? Ht Hfs1].
 inversion_clear Hfs1 as [|? ? ? ? Hc Hfs2].
 inversion_clear Hfs2 as [|? ? ? ? Ha Hfs3].
 inversion_clear Hfs3 as [|? ? ? ? Hs Hfs4].
 inversion_clear Hfs4 as [|? ? ? ? He _].
-inversion Ht as [| | | | |? b1 c1 Hb1 Hc1| | | | |]; subst.
-inversion Hc as [| | | | |? b2 c2 Hb2 Hc2| | | | |]; subst.
+inversion Ht as [| | | | |? b1 c1 Hb1 Hc1| | | | | | | ]; subst.
+inversion Hc as [| | | | |? b2 c2 Hb2 Hc2| | | | | | | ]; subst.
 move: Hb1; rw Hbt => -[->]; move: Hb2; rw Hbc => -[->].
 do 4 (split => //).
 exact: block_fields_repr Hs Hsv.
@@ -306,7 +309,7 @@ elim: t ws rt => [|[tag ar] t IH] ws rt /= Hf Hp.
 - by inversion Hf; subst; inversion Hp.
 - inversion Hf as [|? ? w ws' Hw Hf']; subst.
   inversion Hp as [|bp t' a ws'' ps Hbp Hp']; subst.
-  inversion Hw as [| |? ? b ws1 Hb Hfs| | | | | | | |]; subst.
+  inversion Hw as [| |? ? b ws1 Hb Hfs| | | | | | | | | | ]; subst.
   move: Hb; rw Hbp => -[Ews]; subst ws1.
   inversion_clear Hfs as [|? ? ? ? H1 Hfs1].
   inversion_clear Hfs1 as [|? ? ? ? H2 _].
@@ -322,7 +325,7 @@ Lemma annot_repr (R : rside) X h an wa rt tc :
 Proof.
 move=> Hr Hra.
 inversion Hra as [ba wr tcw mss ws rt' tc' Hba Hwr Hws Etcw]; subst.
-inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | | | |]; subst.
+inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | | | | | | ]; subst.
 move: Hb; rw Hba => -[Ews]; subst ws0.
 inversion_clear Hfs as [|? ? ? ? Hrt Hfs1].
 inversion_clear Hfs1 as [|? ? ? ? Htc _].

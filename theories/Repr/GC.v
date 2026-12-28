@@ -100,7 +100,8 @@ Section restrict.
   Proof.
     move=> HR Hw H. move: H Hw.
     elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH Hn|cp info env b c ws Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
-                          |cps env i b cs ws Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n] Hw.
+                          |cps env i b cs ws Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n
+                          |es d b ws wd Hb _ IH Hd IHd Hn|op b Hb Hn] Hw.
     - by constructor.
     - by constructor.
     - have HbR : b ∈ R by exact: Hw.
@@ -123,6 +124,12 @@ Section restrict.
     - apply: RCodes => //; last exact: not_cell_restrict. apply/map_lookup_filter_Some. split=> //. exact: Hw.
     - apply: RRef. apply/restrict_locs_lookup. split=> //. exact: Hw.
     - by constructor.
+    - have HbR : b ∈ R by exact: Hw.
+      apply: RArray; [by apply/map_lookup_filter_Some| | |exact: not_cell_restrict].
+      + apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
+        move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. by right.
+      + apply: IHd => b' ?. apply: (HR _ _ _ _ HbR Hb) => //. by left.
+    - apply: RCamlprim => //; last exact: not_cell_restrict. apply/map_lookup_filter_Some. split=> //. exact: Hw.
   Qed.
 
   (** The cells whose block is kept still hold what the store says: their

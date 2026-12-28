@@ -246,6 +246,11 @@ Proof.
     apply: forall2_vb IH _ => w' Hw'. apply: H1. apply/elem_of_app. by right.
   - move=> cps b cs Hb Hc Hn Hw. case: (wok_fields _ _ _ _ _ _ Hw erefl Hn Hb) => _ H2 /=.
     apply: cps_ok Hc _ => c' Hc'. apply: H2. exact: list_elem_of_fmap_2.
+  - move=> es d b ws wd Hb _ IH _ IHd Hn Hw.
+    case: (wok_fields _ _ _ _ _ _ Hw erefl Hn Hb) => H1 _ /=.
+    have -> : forallb vb es = true.
+    { apply: forall2_vb IH _ => w' Hw'. apply: H1. exact: list_elem_of_further. }
+    apply: IHd. apply: H1. exact: list_elem_of_here.
 Qed.
 
 Lemma fgn_inert_list h fs :
@@ -316,6 +321,18 @@ Proof.
     + move=> w' /list_elem_of_fmap [c [-> _]]. by constructor.
     + move=> c' /list_elem_of_fmap [c [[->] Hc']]. exact: B_of_cps HB Hc Hcp _ Hc'.
   - move=> l b Hl _ _. exact: (wok_cell _ _ (WPtr b) l b erefl Hl).
+  - move=> es d b ws wd Hb Hes IH Hd IHd Hn /= Hf /andb_prop [Hv Hvd].
+    have Hfe : ∀ y, y ∈ es → fgn_inert h y.
+    { apply/fgn_inert_list => k Hk. apply: Hf. apply/in_or_app. by left. }
+    have Hfd : fgn_inert h d by move=> k Hk; apply: Hf; apply/in_or_app; right.
+    apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
+    + move=> w' /elem_of_cons [->|Hw']; [exact: IHd Hfd Hvd|exact: forall2_wok IH Hfe Hv _ Hw'].
+    + move=> c /elem_of_cons [Ec|Hw'].
+      * subst wd. by case: (no_code _ _ _ _ Hfd Hd).
+      * by case: (forall2_no_code _ _ _ _ _ Hfe Hes Hw').
+  - move=> op b Hb Hn _ _. apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
+    + move=> w' /list_elem_of_singleton ->. by constructor.
+    + by move=> c /list_elem_of_singleton.
 Qed.
 
 Lemma wgood_of_repr m h x w :

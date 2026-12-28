@@ -98,7 +98,7 @@ Lemma rrepr_clos (R : rside) X h p info env w :
   rrepr R X h (Values.Vclos (Values.Cpos p) info env) w ->
   closure_of h w = Some (p, 2 + length env).
 Proof.
-move=> H; inversion H as [| | |cp info' env' b c ws Hb Hc Hws| | | | | | |]; subst.
+move=> H; inversion H as [| | |cp info' env' b c ws Hb Hc Hws| | | | | | | | | ]; subst.
 rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 //=.
 move: Hc => /= ->. by have -> := Forall2_length Hws.
 Qed.
@@ -164,7 +164,7 @@ Proof.
 rw /rs_vrel => Hx Hv Hni Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | | |]; subst;
   last by case: (Hni _ _ _ erefl).
 move: Hx; rw /rrepr /Values.accu_of => Hx.
-inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | |]; subst.
+inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | | | | ]; subst.
 move: Hb'; rw Hb => -[*]; subst.
 inversion Hws as [|? ? ? ? Hwa Hrest]; subst.
 exists wa; split => //; split => //. exact: reads_ofU Hargs Hrest.
@@ -210,7 +210,7 @@ move=> Ha Hr Hb; inversion Ha; subst;
 - (* [Aid (RelKey n)] of the atom table: the payload is a block of tag 2 *)
   inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
   split => //; right.
-  inversion Hf as [| |? ? bk ws1 Hbk Hfs| | | | | | | |]; subst.
+  inversion Hf as [| |? ? bk ws1 Hbk Hfs| | | | | | | | | | ]; subst.
   inversion Hfs as [|? ? ? ? Hi Hnil1]; subst. inversion Hnil1; subst. inversion Hi; subst.
   (* the level, an operand of MAKEACCU, is below [2 ^ 31]: its immediate
      reads back as itself *)
@@ -220,7 +220,7 @@ move=> Ha Hr Hb; inversion Ha; subst;
 - (* a fixpoint stuck on its recursive argument: GRABREC's [ATOM_FIX_TAG] block *)
   inversion Hws as [|? a' ? ? Hacc Hnil]; subst. inversion Hnil as [|? z ? ? Hz Hnil']; subst.
   inversion Hnil'; subst. split => //.
-  inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | | | |]; subst.
+  inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | | | | | | ]; subst.
   inversion Hws1 as [|? wf ? fargs Hwf Hfargs]; subst.
   exists wacc, a', bf, c0, Values.closure_info, wf, fargs; split => //.
   split; first by match goal with H : vrelW _ _ _ _ _ _ _ acc wacc |- _ => exact: H end.
