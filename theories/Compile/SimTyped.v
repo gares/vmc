@@ -211,7 +211,15 @@ Lemma ok_of_wt_parray ρ args def vs vd :
   (forall ι t σ, otr t (Lparray args def) -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
      wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ (Lparray args def) (Varr vs vd)).
 Proof using wfΣ Hcc Hmk HPT MB SR CB.
-Admitted. (* INTERFACE: to prove *)
+move=> _ IHargs _ IHd ι t σ /otr_Lparray_inv [u [ty [d [l [Hs [Hlen [Hl Hd]]]]]]] Hρ Hc0 Hwt0.
+have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+have [u' Eu] := inst_term_arr_lit ι u ty d l.
+move: Hwt; rw Eu subst_arr_lit => /(wt_arr_lit Σ wfΣ Γ HPT) [Hwd Hwl].
+rw -map_subst_inst in Hwl.
+have [Hcd Hcl] : (ι = None \/ closedn #|σ| d) /\ (ι = None \/ forallb (closedn #|σ|) l).
+  by case: Hc => [->|]; [split; left|rw closedn_arr_lit => /andP [/andP [? ?] _]; split; right].
+exact: ok_parray (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Hl) Hρ Hcl Hwl) (IHd _ _ _ Hd Hρ Hcd Hwd).
+Qed.
 
 (* lot E *)
 Lemma ok_of_wt_camlprim ρ kn u op p args vs r :
@@ -223,7 +231,17 @@ Lemma ok_of_wt_camlprim ρ kn u op p args vs r :
   (forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
      wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ (Lcamlprim kn u op (p :: args)) (value_of_arr_res r)).
 Proof using wfΣ Hcc Hmk HPT MB SR CB.
-Admitted. (* INTERFACE: to prove *)
+move=> _ IHargs Hnc Hev ι t σ /otr_Lcamlprim_inv [targs [Hs [Hop [_ Eargs]]]] Hρ Hc0 Hwt0.
+case: targs Eargs Hs => [|tp targs] Eargs Hs; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
+have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+move: Hwt; rw inst_term_mkApps subst_mkApps => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
+  by case: Hc => [->|]; [left|rw PCUICClosed.closedn_mkApps => /andP [_ /= /andP [_ ?]]; right].
+exact: ok_camlprim (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hnc Hev.
+Qed.
 
 (* lot E *)
 Lemma ok_of_wt_camlprim_accu ρ kn u u' op p args vp vs :
@@ -237,7 +255,18 @@ Lemma ok_of_wt_camlprim_accu ρ kn u u' op p args vp vs :
   (forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
      wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs))).
 Proof using wfΣ Hcc Hmk HPT MB SR CB.
-Admitted. (* INTERFACE: to prove *)
+move=> _ IHp _ IHargs Hnc Hne Hk Hu ι t σ /otr_Lcamlprim_inv [targs [Hs [Hop [_ Eargs]]]] Hρ Hc0 Hwt0.
+case: targs Eargs Hs => [|tp targs] Eargs Hs; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
+have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+move: Hwt; rw inst_term_mkApps subst_mkApps => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+have [Hcp Hcargs] : (ι = None \/ closedn #|σ| tp) /\ (ι = None \/ forallb (closedn #|σ|) targs).
+  by case: Hc => [->|]; [split; left|rw PCUICClosed.closedn_mkApps => /andP [_ /= /andP [? ?]]; split; right].
+exact: ok_camlprim_accu (IHp _ _ _ Ep Hρ Hcp Hwp)
+  (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hnc Hne Hk Hu.
+Qed.
 
 (** [eval_ok], by mutual induction on the evaluation, for code run in any
     universe instance ([inst_env]); the motives are the hypotheses of
