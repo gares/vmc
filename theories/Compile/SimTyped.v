@@ -299,6 +299,87 @@ case: v Hden => [ρ n b|i|tg vs|a0 vs|ρ defs i vs|ρ defs i vs|u|es d] Hden //=
   by exfalso; apply: Hoth _ HB (oh_axiom _ _ _ [ty'] _ _ Hne Hda Hinva).
 Qed.
 
+Lemma arr_cst_type_arr t kint karr op :
+  PCUICEquality.upto_names' t (arr_op_type kint karr op) -> op <> ArrOps.Arraymake ->
+  exists Δ na uk X R, t = it_mkProd_or_LetIn Δ (tProd na (tApp (tConst karr uk) X) R) /\
+    context_assumptions Δ = 1.
+Proof.
+move=> H Hop; move/upto_names_prod_r: H => [na1 [A1 [B1 [-> [_ [H]]]]]].
+have [na2 [A2 [B2 [E2 [[HA] _]]]]] : exists na2 A2 B2, B1 = tProd na2 A2 B2 /\
+    ∥ PCUICEquality.upto_names' A2 (arr_type_term karr arr_univ (tRel 0)) ∥ /\ True.
+  by case: op Hop H => // _ /upto_names_prod_r [na2 [A2 [B2 [-> [HA _]]]]]; exists na2, A2, B2.
+subst B1; inversion HA; subst.
+match goal with Hf : PCUICEquality.eq_term_upto_univ_napp _ _ _ _ 1 _ _ |- _ => inversion Hf; subst end.
+by eexists [vass na1 A1], na2, _, _, B2.
+Qed.
+
+(** The type of a tested argument of a well-typed operation on arrays:
+    convertible to [int] at the integer position, to an applied [array]
+    at the position of the array. *)
+Lemma camlprim_arg_spine kn op ui targs :
+  pt_arr_op kn = Some op -> welltyped_x Σ Γ (mkApps (tConst kn ui) targs) ->
+  exists kint cb T, [/\ primitive_constant Σ primInt = Some kint,
+    ∥ PCUICEquality.upto_names' (cst_type cb) (arr_op_type kint pt_array op) ∥ &
+    ∥ typing_spine_x Σ Γ (cst_type cb)@[ui] targs T ∥].
+Proof.
+move=> Hop [T Ht].
+have [kint [cb [Hk [Hdecl [_ [_ Hty]]]]]] := ptw_arr_op _ HPT _ _ Hop.
+have [A0 [Hc Hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Ht.
+have [cb' [Hwf Hd' Hcons Hcum]] := rmb_inversion_Const MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Hc.
+have E := PCUICGlobalEnv.declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) Hd')
+  (declared_constant_to_gen (wfΣ := wfΣ) Hdecl); subst cb'.
+have HcT : Σ ;;; Γ |-x tConst kn ui : (cst_type cb)@[ui] :=
+  @typeg_Const _ cumulx Σ Γ kn ui cb Hwf Hd' Hcons.
+have Hsp' := rmb_typing_spine_strengthen MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT Hsp
+  (rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HPT HcT) Hcum.
+by exists kint, cb, T; split; last constructor.
+Qed.
+
+Lemma camlprim_int_type kn op ui targs j a :
+  pt_arr_op kn = Some op -> arr_int_pos op = Some j ->
+  welltyped_x Σ Γ (mkApps (tConst kn ui) targs) -> nth_error targs (S j) = Some a ->
+  exists kint cb A, [/\ ∥ Σ ;;; Γ |-x a : A ∥, ∥ ws_cumul_pb_x Conv Σ Γ (mkApps (tConst kint []) []) A ∥,
+    declared_constant Σ kint cb, primitive_invariants primInt cb &
+    primitive_constant Σ primInt = Some kint].
+Proof.
+move=> Hop Hj Hwt Ha.
+have [kint [cb [T [Hk [Hty] [Hsp']]]]] := camlprim_arg_spine _ _ _ _ Hop Hwt.
+have [_ [cbi [Hdi Hinvi]]] := ptw_arr_int _ HPT kint (ex_intro _ kn (ex_intro _ op Hop)) Hk.
+have [Δ [na [R [Ecb HΔ]]]] := arr_cst_type_int _ _ _ _ _ Hty Hj.
+rw Ecb PCUICUnivSubst.subst_instance_it_mkProd_or_LetIn -(firstn_skipn (S j) targs)
+  (nth_error_skipn_cons _ _ _ Ha) in Hsp'.
+have Hlt : S j < #|targs| by apply/nth_error_Some; rw Ha.
+have Hn : #|firstn (S j) targs| = context_assumptions (subst_instance ui Δ).
+  by rw length_firstn context_assumptions_subst_instance HΔ; lia.
+have [sub Hsp2] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) Γ (subst_instance ui Δ) _
+  (firstn (S j) targs) _ T HPT Hn Hsp'.
+have [A [HaA HIA]] := typing_spine_x_prod_arg Σ wfΣ Γ HPT _ _ _ _ _ _ Hsp2.
+by exists kint, cbi, A; split => //; constructor.
+Qed.
+
+Lemma camlprim_arr_type kn op ui targs a :
+  pt_arr_op kn = Some op -> op <> ArrOps.Arraymake ->
+  welltyped_x Σ Γ (mkApps (tConst kn ui) targs) -> nth_error targs 1 = Some a ->
+  exists cb A uk X, [/\ ∥ Σ ;;; Γ |-x a : A ∥, ∥ ws_cumul_pb_x Conv Σ Γ (mkApps (tConst pt_array uk) [X]) A ∥,
+    declared_constant Σ pt_array cb, primitive_invariants primArray cb &
+    primitive_constant Σ primArray = Some pt_array].
+Proof.
+move=> Hop Hmk Hwt Ha.
+have [kint [cb [T [Hk [Hty] [Hsp']]]]] := camlprim_arg_spine _ _ _ _ Hop Hwt.
+have [Hka [cba [Hda Hinva]]] := ptw_array _ HPT (ex_intro _ kn (ex_intro _ op Hop)).
+have [Δ [na [uk [X [R [Ecb HΔ]]]]]] := arr_cst_type_arr _ _ _ _ Hty Hmk.
+rw Ecb PCUICUnivSubst.subst_instance_it_mkProd_or_LetIn -(firstn_skipn 1 targs)
+  (nth_error_skipn_cons _ _ _ Ha) in Hsp'.
+have Hlt : 1 < #|targs| by apply/nth_error_Some; rw Ha.
+have Hn : #|firstn 1 targs| = context_assumptions (subst_instance ui Δ).
+  by rw length_firstn context_assumptions_subst_instance HΔ; lia.
+have [sub Hsp2] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) Γ (subst_instance ui Δ) _
+  (firstn 1 targs) _ T HPT Hn Hsp'.
+move: Hsp2 => /= Hsp2.
+have [A [HaA HIA]] := typing_spine_x_prod_arg Σ wfΣ Γ HPT _ _ _ _ _ _ Hsp2.
+by eexists cba, A, _, _; split; [constructor; exact: HaA|constructor; exact: HIA| | |].
+Qed.
+
 End ArrArgs.
 
 Section Typed.
