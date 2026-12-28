@@ -77,6 +77,8 @@ Proof.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
+  + move=> vs d ws w0 Hvs Hd.
+    exact: vr_array (F2map _ _ vrel_mono _ _ Hvs) (vrel_mono _ _ Hd).
 - case: H.
   + by move=> n k Hk Hc; apply: ar_rel.
   + by move=> s; apply: ar_sort.

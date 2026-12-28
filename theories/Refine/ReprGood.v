@@ -62,6 +62,7 @@ Fixpoint fkeys (x : value) : list nat :=
   match x with
   | Vforeign k => [k]
   | Vblock _ fs | Vclos _ _ fs | Vinfix _ fs _ => flat_map fkeys fs
+  | Varray es d => flat_map fkeys es ++ fkeys d
   | _ => []
   end.
 

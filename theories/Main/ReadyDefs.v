@@ -43,6 +43,7 @@ From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICTyping.
 From VMC.Compile Require Import Sim SimBack Progress.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote ConvLift Conv.
+From VMC.Spec Require ArrOps.
 From VMC.Main Require Import ReentrySwitch.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
@@ -80,6 +81,7 @@ Fixpoint swok (G : ctable) (v : value) : bool :=
     (if nth_error defs i is Some d then #|args| <=? cofix_ar d.2 else true) &&
     forallb (fun '(ty, bd) => consts_ok G ty && consts_ok G bd) defs
   | Vuinst _ => true
+  | Varr es d => forallb (swok G) es && swok G d
   end
 with atom_swok (G : ctable) (a : atom) : bool :=
   match a with
@@ -126,6 +128,8 @@ apply: value_atom_ind => //=.
   rw !andbT; apply/andP; split; apply/forallb_forall => x Hx.
   + by apply: Hρ => //; apply: H1.
   + by apply: Ha => //; apply: H2.
+- move=> es d /Forall_forall H Hd /andP [/forallb_forall H1 /Hd ->]; rw andbT.
+  by apply/forallb_forall => x Hx; apply: H => //; apply: H1.
 Qed.
 
 Lemma swok_fixok v : swok v -> fixok v.
@@ -169,6 +173,12 @@ Proof.
 move=> H Hd; rw /cofix_env forallb_app H andbT.
 by elim: #|defs| => //= n ->; rw H Hd andbT /=; case: nth_error.
 Qed.
+
+(* lot I *)
+Lemma swok_arr_eval op vs r :
+  forallb swok vs -> ArrOps.arr_eval val_int val_arr op vs = Some r -> swok (value_of_arr_res r).
+Proof using Type.
+Admitted. (* INTERFACE: to prove *)
 
 Lemma eval_ok_swok_all (HG : consts_bodies G) :
   (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> consts_ok l -> swok v) /\
@@ -230,6 +240,11 @@ apply: eval_ok_all_mut.
 - move=> ρ kn u m b vf u' v _ Hg _ IHf _ _ IHp _ _.
   by apply: IHp => //; apply: IHf => //; rw consts_ok_mkLlam; exact: HG.2 _ _ _ _ Hg.
 - by move=> *.
+- by move=> ρ args def vs vd _ IHa _ IHd H /= /andP [Ha Hd]; rw (IHa H Ha) (IHd H Hd).
+- move=> ρ kn u op p args vs r _ IHa _ He H /= /andP [_ /andP [_ Ha]].
+  exact: swok_arr_eval (IHa H Ha) He.
+- move=> ρ kn u u' op p args vp vs _ IHp _ IHa _ _ _ _ H /= /andP [_ /andP [Hp Ha]].
+  by rw (IHp H Hp) (IHa H Ha).
 - by move=> *.
 - move=> ρ l ls v vs _ IHl _ IHls H /= /andP [Hl Hls].
   by rw (IHl H Hl) (IHls H Hls).
@@ -386,7 +401,8 @@ Definition cofix_typed (sl : nat -> Prop) (K : nat) (ρ : env) (defs : list (lam
 (** Every closure in the value is [clos_typed], every stuck match is
     [sw_typed] and stuck on an accumulator, every fixpoint is
     [fix_typed], every cofixpoint is [cofix_typed]. Only closures, matches,
-    fixpoints and cofixpoints are re-entered, so
+    fixpoints and cofixpoints are re-entered (also inside the elements of
+    an array), so
     this is all the comparison needs; unlike [typed_at] it survives the
     application of an accumulator to a fresh variable (eta), whose type
     need not be a product on one side alone. *)
@@ -403,6 +419,8 @@ Inductive vready (sl : nat -> Prop) (K : nat) : value -> Prop :=
     cofix_typed sl K ρ defs i args -> (forall v, In v args -> vready sl K v) ->
     vready sl K (Vcofix ρ defs i args)
 | rd_uinst u : vready sl K (Vuinst u)
+| rd_arr es d :
+    (forall v, In v es -> vready sl K v) -> vready sl K d -> vready sl K (Varr es d)
 with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
 | ard_rel n : aready sl K (Arel n)
 | ard_sort s : aready sl K (Asort s)

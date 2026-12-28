@@ -378,7 +378,7 @@ Section safe_cofix.
     (* SETFIELD *)
     - clear Hfull Hnco Hl Hl0 Hlco Hr. move: Hstep; dec Hf; simpl_exec.
       case En: M.fetch_count => [n|] //; simpl_exec.
-      case: accu Ha => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?] Ha; cbn beta iota => //.
+      case: accu Ha => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?|? ?|?] Ha; cbn beta iota => //.
       case: n En => [|[|[|?]]] En; cbn beta iota => //.
       case: sp Hst => [|[v|?|?] sp] Hst; cbn beta iota => //.
       case Esa: (set_atom sto l v) => [sto'|] //= [<-].

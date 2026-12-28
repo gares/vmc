@@ -109,6 +109,7 @@ From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 From VMC.Spec Require Import ConvEta.
+From VMC.Spec Require ArrOps.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
@@ -166,6 +167,8 @@ Fixpoint closedK (k : nat) (l : lambda) : bool :=
   | Lconst kn _ => const_ok kn
   | Luint _ => true
   | Lprim kn _ args => prim_const_ok G kn && forallb (closedK k) args
+  | Lparray args def => forallb (closedK k) args && closedK k def
+  | Lcamlprim kn _ _ args => prim_const_ok G kn && forallb (closedK k) args
   end.
 
 Lemma closedK_spec l : forall k, closedK k l = closedL k l && consts_ok l.
@@ -213,6 +216,12 @@ elim/lambda_ind_all: l => /=.
 - by [].
 - by [].
 - move=> kn op args IHa k.
+  rw (forallb_ext_Forall _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
+  rw forallb_and_split; bcase.
+- move=> args def IHa IHd k; rw IHd.
+  rw (forallb_ext_Forall _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
+  rw forallb_and_split; bcase.
+- move=> kn u op args IHa k.
   rw (forallb_ext_Forall _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
   rw forallb_and_split; bcase.
 Qed.
@@ -305,6 +314,12 @@ move=> H Hn; have := nth_error_forallb Hn H.
 by case: d {Hn} => r ty bd /= /andP [_ Hbd] /(consts_decompose _ _ _ Hbd).
 Qed.
 
+(* lot E *)
+Lemma fixok_arr_eval op vs r :
+  forallb fixok vs -> ArrOps.arr_eval val_int val_arr op vs = Some r -> fixok (value_of_arr_res r).
+Proof using Type.
+Admitted. (* INTERFACE: to prove *)
+
 (** Evaluation keeps [fixok], given that the compiled bodies of the
     constants name only constants that evaluate. *)
 Lemma eval_ok_fixok_all (HG : consts_bodies G) :
@@ -364,6 +379,10 @@ apply: eval_ok_all_mut.
 - by move=> *.
 - move=> ρ kn u m b vf u' v _ Hg _ IHf _ _ IHp _ _.
   by apply: IHp => //; apply: IHf => //; rw consts_ok_mkLlam; exact: HG.2 _ _ _ _ Hg.
+- by move=> *.
+- by move=> ρ args def vs vd _ IHa _ IHd H /= /andP [Ha Hd]; rw (IHa H Ha) (IHd H Hd).
+- move=> ρ kn u op p args vs r _ IHa _ He H /= /andP [_ /andP [_ Ha]].
+  exact: fixok_arr_eval (IHa H Ha) He.
 - by move=> *.
 - by move=> *.
 - move=> ρ l ls v vs _ IHl _ IHls H /= /andP [Hl Hls].
@@ -765,6 +784,20 @@ Qed.
 (** A closure, a product or a partial application of a fixpoint does not
     have an applied inductive type. (A cofixpoint applied to all its
     arguments has one, a coinductive type: [not_ind_rarg].) *)
+(** An array is not a function. *)
+(* lot E *)
+Lemma array_app_typed_false es d t ts T :
+  denote (Varr es d) t -> Σ ;;; Γ |-x mkApps t ts : T -> 0 < #|ts| -> False.
+Proof using wfΣ HPT MB.
+Admitted. (* INTERFACE: to prove *)
+
+(** An array has no inductive type. *)
+(* lot E *)
+Lemma not_ind_array es d a ind u iargs :
+  denote (Varr es d) a -> Σ ;;; Γ |-x a : mkApps (tInd ind u) iargs -> False.
+Proof using wfΣ HPT MB.
+Admitted. (* INTERFACE: to prove *)
+
 Lemma not_ind_value_gen v a ind u iargs :
   denote v a -> fixok v -> no_unfold v -> is_cofix v = false ->
   Σ ;;; Γ |-x a : mkApps (tInd ind u) iargs -> False.
@@ -796,6 +829,7 @@ case: v => [ρ n b|tag|tag vs|at0 vs|ρ defs i args|ρ defs i args|?|? ?] Hd Hf 
       by apply/nth_error_None; rw length_inst_mfix (Forall2_length Hdefs); apply/nth_error_None.
     done.
 - by inversion Hd.
+- exact: not_ind_array Hd Ha.
 Qed.
 
 Lemma not_ind_value v a ind u iargs :
@@ -1208,6 +1242,80 @@ Qed.
     motive of [Denote.eval_sound_all]). The second motive of
     [wrong_apply] is the closure of a polymorphic body applied to its
     instance (as the second part on [apply] of [eval_sound_gen]). *)
+(** The array cases of [not_wrong_gen_all]. *)
+(* lot E *)
+Lemma not_wrong_parray_args sl ρ args def :
+  wrong_args sl ρ args -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ (map Rv ρ) σ ι ->
+     (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+     forallb (closedK #|ρ|) args -> forallb codeok ρ -> forallb fixok ρ -> False) ->
+  forall ι t σ, otr t (Lparray args def) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lparray args def) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma not_wrong_parray_def sl ρ args def :
+  wrong sl ρ def -> (forall ι t σ, otr t def -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) ->
+     closedK #|ρ| def -> forallb codeok ρ -> forallb fixok ρ -> False) ->
+  forall ι t σ, otr t (Lparray args def) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lparray args def) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma not_wrong_camlprim_nil ρ kn u op :
+  forall ι t σ, otr t (Lcamlprim kn u op []) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lcamlprim kn u op []) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma not_wrong_camlprim_args sl ρ kn u op p args :
+  wrong_args sl ρ args -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ (map Rv ρ) σ ι ->
+     (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+     forallb (closedK #|ρ|) args -> forallb codeok ρ -> forallb fixok ρ -> False) ->
+  forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma not_wrong_camlprim_stuck ρ kn u op p args vs :
+  eval_args_ok ρ args vs -> ~~ existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+  ArrOps.arr_eval L.val_int L.val_arr op vs = None ->
+  forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma not_wrong_camlprim_param sl ρ kn u op p args vs :
+  eval_args_ok ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+  wrong sl ρ p -> (forall ι t σ, otr t p -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) ->
+     closedK #|ρ| p -> forallb codeok ρ -> forallb fixok ρ -> False) ->
+  forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma not_wrong_camlprim_const ρ kn u op p args vs :
+  eval_args_ok ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+  u = [] \/ ccode Σ kn <> Some BCconstant \/ L.inst_eval (L.cur_inst ρ) u = None ->
+  forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) ->
+  closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
+Admitted. (* INTERFACE: to prove *)
+
 Lemma not_wrong_gen_all (sl : nat -> Prop)
   (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) :
   (forall ρ l, wrong sl ρ l ->
@@ -1473,6 +1581,13 @@ apply: wrong_all_mut.
      ([closedK], [prim_const_ok]) *)
   move=> ρ kn op args vs _ _ Hnc ι t σ _ _ _ _ /= /andP [Hk _] _ _.
   by move: Hk; rw /prim_const_ok; case E: (ccode Σ kn) => [[m b|kn'||nu m b]|] //= _; exact: Hnc E.
+- exact: not_wrong_parray_args.
+- exact: not_wrong_parray_def.
+- exact: not_wrong_camlprim_nil.
+- exact: not_wrong_camlprim_args.
+- exact: not_wrong_camlprim_stuck.
+- exact: not_wrong_camlprim_param.
+- exact: not_wrong_camlprim_const.
 - (* the head of a list of arguments *)
   move=> ρ l ls Hw IH ι ts σ m [Hlen Hm] Hρ Hcl Hwts /= /andP [Hl _] Hc Hf.
   case: ts Hlen Hm Hcl Hwts => [//|t0 ts0] [Hlen] Hm Hcl Hwts.
@@ -1515,6 +1630,7 @@ apply: wrong_all_mut.
     * case: ts Hts {Hvs} HT => [|a ts] /= Hts HT; first lia.
       exact: (prod_app_typed_false Σ wfΣ (prim_env HPT) Γ _ _ _ _ _ _ HT).
   + by inversion Hden.
+  + exact: array_app_typed_false Hden HT Hts.
 - (* applying a closure to exactly its arity *)
   move=> ρ n b vs Hlen Hw IH; split; last first.
     move=> n0 b0 u t0 [Eρ En Eb] Evs Hn Hl Hb0 Hc0 Hw0 Hc Hf; subst ρ n0 b0 vs.
@@ -1972,6 +2088,8 @@ elim/lambda_ind_decompose: l => /=.
 - done.
 - done.
 - by move=> kn op args IH n /andP [_ H]; apply: forallb_wf_closed.
+- by move=> args def IH IHd n /andP [H Hd]; rw forallb_wf_closed // IHd.
+- by move=> kn u op args IH n /andP [/andP [_ H] _]; apply: forallb_wf_closed.
 Qed.
 
 Lemma fixok_fresh G k n : forallb (fixok G) (fresh k n).

@@ -7,7 +7,8 @@
     evaluations, testing these conditions, and [eval_ok_fun_sound] says
     that its results are in [eval_ok]. It is [ConvFun.eval_fun] with these
     tests and without cofixpoints: it builds them but returns [None] where
-    one is applied, matched or projected. The linker (Link.v) uses it to
+    one is applied, matched or projected, and it does not compute the
+    operations on arrays (it returns [None] on them). The linker (Link.v) uses it to
     check that the body of a constant evaluates. *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -128,6 +129,12 @@ Fixpoint eval_ok_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value
         end
       | None => None
       end
+    | Lparray args def =>
+      match eval_ok_args_fun n ρ args, eval_ok_fun n ρ def with
+      | Some vs, Some vd => Some (Varr vs vd)
+      | _, _ => None
+      end
+    | Lcamlprim _ _ _ _ => None
     end
   end
 
@@ -199,7 +206,7 @@ Lemma eval_ok_fun_sound_all n :
 Proof.
 elim: n => [|n [IHe [IHa IHp]]]; first by split; [|split].
 split; [|split].
-- move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind uI|dom codom|na d b|c|init defs|p c|init defs|kn uC|i|kn op args] v /=.
+- move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind uI|dom codom|na d b|c|init defs|p c|init defs|kn uC|i|kn op args|args def|kn uP op args] v /=.
   + by move=> H; constructor.
   + by case=> <-; constructor.
   + case Ea: eval_ok_args_fun => [vs|] //; case Ef: eval_ok_fun => [vf|] // Hp.
@@ -247,6 +254,9 @@ split; [|split].
     * case: ifP => // Hi.
       case Eg: (G kn) => [[]|] // [<-].
       by apply: ok_prim_accu Eg; [apply: IHa | rw Hi].
+  + case Ea: eval_ok_args_fun => [vs|] //; case Ed: eval_ok_fun => [vd|] // [<-].
+    exact: ok_parray (IHa _ _ _ Ea) (IHe _ _ _ Ed).
+  + done.
 - move=> ρ [|l ls] vs /=; first by case=> <-; constructor.
   case El: eval_ok_fun => [v|] //; case Els: eval_ok_args_fun => [vs'|] // [<-].
   by constructor; auto.

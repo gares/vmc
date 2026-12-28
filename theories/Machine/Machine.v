@@ -305,7 +305,7 @@ Proof. by rw /imm_ints -/imm_ints. Qed.
 
 Lemma imm_ints_opaque vs xs : imm_ints vs = Some xs -> existsb is_opaque vs = false.
 Proof.
-elim: vs xs => [|[i|||||||||] vs IH] xs //. rw imm_ints_vint.
+elim: vs xs => [|[i|||||||||||] vs IH] xs //. rw imm_ints_vint.
 case E: (imm_ints vs) => [ys|] // _. exact: IH E.
 Qed.
 
@@ -950,6 +950,10 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
             (* blocks of mutually recursive closures and type vectors are
                never matched by compiled code; not modelled (the C code
                would use block entry 0, [Infix_tag] or [Abstract_tag]) *)
+            None
+        | Varray _ _ | Vcamlprim _ =>
+            (* an array handle and an OCaml closure are never matched by
+               compiled code; not modelled (Values.v) *)
             None
         end in
       let* ofs := fetch c (p + idx) in

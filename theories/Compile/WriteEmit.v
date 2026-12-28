@@ -22,7 +22,7 @@ From Stdlib Require Import List ZArith Lia.
 From Stdlib Require PArray Uint63.
 From MetaRocq.Utils Require Import utils.
 From VMC.Util Require Import WriteOnceArray.
-From VMC.Machine Require Import Opcodes PrimInt.
+From VMC.Machine Require Import Opcodes PrimInt PrimArray.
 From VMC.Compile Require Import Bytecodes Emit FastEmit.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -183,6 +183,14 @@ Fixpoint emitM (fuel : nat) (insns : bytecodes) (pos : Z)
       | Ksubstinstance u =>
           let '(id, rt1) := rt_enter (Reloc_const (Const_univ_instance u)) rt in
             op SUBSTINSTANCE ;> Z.of_nat id ;> emitM fuel c (pos + 2) ds ps rt1 ((pos + 1) :: sl)
+      | Kbranch lbl =>
+          op BRANCH ;> 0 ;> emitM fuel c (pos + 2) ds (mk_patch (pos + 1) lbl 0 :: ps) rt sl
+      | Kcamlprim o lbl =>
+          let '(id, rt1) := rt_enter (Reloc_caml_prim o) rt in
+            op (opcode_of_arr_op o) ;> 0 ;> Z.of_nat id ;>
+              emitM fuel c (pos + 3) ds (mk_patch (pos + 1) lbl 0 :: ps) rt1 ((pos + 2) :: sl)
+      | Kmkparray =>
+          op MAKEBLOCK1 ;> Z.of_nat 0 ;> emitM fuel c (pos + 2) ds ps rt sl
       | Kstop =>
           op STOP ;> emitM fuel c (pos + 1) ds ps rt sl
       end
@@ -204,7 +212,7 @@ Definition size_instr (i : instruction) : nat :=
   match i with
   | Klabel _ => 0
   | Kpush | Krestart | Kstop | Kshort_apply _ => 1
-  | Kappterm _ _ | Kclosure _ _ | Kmakeblock _ _ => 3
+  | Kappterm _ _ | Kclosure _ _ | Kmakeblock _ _ | Kcamlprim _ _ => 3
   | Kmakeswitchblock _ _ _ _ => 5
   | Kclosurerec _ _ lbl_types lbl_bodies | Kclosurecofix _ _ lbl_types lbl_bodies =>
       4 + (#|lbl_types| + #|lbl_bodies|)
@@ -335,7 +343,7 @@ Lemma fold_estep_patches its pos ws ds ps rt sl :
 Proof.
 elim: its pos ws ds ps rt sl => [|it its IH] pos ws ds ps rt sl Hw Hps //.
 have Hps' : decreasing (pos + 1) ps by apply: decreasing_le Hps; lia.
-case: it => [w|l b|l|r]; cbn [fold_left estep]; last case: rt_enter => id rt1.
+case: it => [w|l b|l|r|]; cbn [fold_left estep]; try case: rt_enter => id rt1.
 all: apply: IH => //=; try lia.
 by split=> //; lia.
 Qed.

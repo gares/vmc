@@ -3,7 +3,7 @@
     A port of rocq/kernel/vmbytegen.ml on the lambda IR
     ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase], [Lsort],
     [Lind], [Lprod], [Llet], [Lval], [Lfix], [Lproj], [Lconst], [Luint],
-    [Lprim],
+    [Lprim], [Lparray], [Lcamlprim],
     theories/Lambda/Syntax.v). Each
     definition names the OCaml function it
     mirrors; the code follows the OCaml one statement by statement.
@@ -83,11 +83,29 @@
       compiled as a function of its parameters and, first, of the
       accumulator being forced ([add_grab (arity + 1)], at depth
       [arity + 1]), with the continuation [cont_cofix], which updates
-      that accumulator with the result. *)
+      that accumulator with the result.
+    - [Lparray]: OCaml compiles the term [unsafe_mkPArray args def] (or
+      [unsafe_mkPArray_val]) that it builds; the port inlines the code of
+      its three [Lmakeblock]s of tag 0 (the [set_max_stack_size] calls
+      included), with [Kmkparray] for the [Kmakeblock (1, 0)] of the
+      handle of a non-constant literal (Bytecodes.v) and the blob of a
+      constant literal as [Const_blob].
+    - [Lcamlprim kn u op args]: as the [Lprim] case of an operation with a
+      [caml_prim] (vmbytegen.ml:822-841), with [nparams = 1] and [arity =
+      1 + arr_nargs op]. The parameter is the head of [args], compiled
+      by [compile_lam] directly ([comp_args] on one argument), and the
+      real arguments its tail: OCaml asserts that [args] has [arity]
+      elements (the IR's invariant), and [ret cont] stands for the
+      assertion failure on an empty [args].
+    - [label_code] and [make_branch] have no case for a continuation
+      starting with [Kbranch]: no continuation given to them starts with
+      it, since the only [Kbranch] is the last instruction of the fallback
+      code of an OCaml call. *)
 
 From Stdlib Require Import List ZArith Arith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
+From VMC.Spec Require Import ArrOps.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes.
 From VMC.Machine Require Values Capacity.
@@ -333,19 +351,22 @@ Fixpoint discard_dead_code (cont : bytecodes) : bytecodes :=
   | _ :: cont => discard_dead_code cont
   end.
 
-(** [Vmbytegen.label_code] ([Kbranch] is not in the slice). *)
+(** [Vmbytegen.label_code], without its case of a continuation that
+    starts with [Kbranch] (see the header). *)
 Definition label_code (cont : bytecodes) : M (label * bytecodes) :=
   match cont with
   | Klabel lbl :: _ => ret (lbl, cont)
   | _ => lbl <- new_label ;; ret (lbl, Klabel lbl :: cont)
   end.
 
-(** The branch instruction computed by [make_branch]: [Kbranch lbl] is
-    represented by [Branch lbl] ([Kbranch] is not an instruction of the
-    slice: [compile_lam] only uses its label, for [Kpush_retaddr]). *)
+(** The branch instruction computed by [make_branch]: [Kreturn n] or
+    [Kbranch lbl] ([branch_instr]). *)
 Inductive branch_kind :=
 | Return (n : nat)        (* Kreturn n *)
 | Branch (lbl : label).   (* Kbranch lbl *)
+
+Definition branch_instr (b : branch_kind) : instruction :=
+  match b with Return n => Kreturn n | Branch lbl => Kbranch lbl end.
 
 (** [Vmbytegen.make_branch_2] *)
 Fixpoint make_branch_2 (lbl : option label) (n : nat) (cont c : bytecodes)
@@ -361,7 +382,8 @@ Fixpoint make_branch_2 (lbl : option label) (n : nat) (cont c : bytecodes)
       end
   end.
 
-(** [Vmbytegen.make_branch] *)
+(** [Vmbytegen.make_branch], without its case of a continuation that
+    starts with [Kbranch] (see the header). *)
 Definition make_branch (cont : bytecodes) : M (branch_kind * bytecodes) :=
   match cont with
   | Kreturn n :: _ => ret (Return n, cont)
@@ -415,6 +437,24 @@ Definition code_makeblock (stack_size ar tag : nat) (cont : bytecodes) : M bytec
 Definition compile_structured_constant (sc : structured_constant) (sz : nat)
     (cont : bytecodes) : M bytecodes :=
   set_max_stack_size sz ;;; ret (Kconst sc :: cont).
+
+(** [Vmlambda.as_value 0 args]: the elements of a constant array
+    literal, when all are values ([Vmlambda.is_value]: [Lint], [Luint],
+    [Lval]). *)
+Fixpoint as_value (args : list lambda) : option (list sconst) :=
+  match args with
+  | [] => Some []
+  | a :: args =>
+      match (match a with
+             | Lint t => Some (SCint t)
+             | Luint i => Some (SCuint i)
+             | Lval c => Some c
+             | _ => None
+             end), as_value args with
+      | Some c, Some cs => Some (c :: cs)
+      | _, _ => None
+      end
+  end.
 
 (** ** Applications and free variables *)
 
@@ -608,6 +648,14 @@ Definition compile_constant (cenv : comp_env) (kn : kername) (u : list Level.t)
   comp_app (fun (_ : unit) _ cont => ret (Kgetglobal kn :: cont)) (fun a sz cont => a sz cont)
     tt (compile_instance cenv u :: args) sz cont.
 
+(** [Vmbytegen.compile_get_global] *)
+Definition compile_get_global (cenv : comp_env) (kn : kername) (u : list Level.t) (sz : nat)
+    (cont : bytecodes) : M bytecodes :=
+  match u with
+  | [] => set_max_stack_size sz ;;; ret (Kgetglobal kn :: cont)
+  | _ => compile_constant cenv kn u [] sz cont
+  end.
+
 (** The code of the instance of an open sort ([compile_instance] of the
     [Lsort] case of [compile_lam]). *)
 Definition compile_sort_instance (cenv : comp_env) (_ : unit) (sz : nat)
@@ -644,6 +692,49 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
   | Lprim kn op args =>
       (* the operations of [PrimOps.prim_op] are not [caml_prim]s *)
       comp_args (fun a sz cont => compile_lam cenv a sz cont) args sz (Kprim op kn :: cont)
+
+  | Lparray args def =>
+      match as_value args with
+      | None =>
+          (* [unsafe_mkPArray args def]: [Lmakeblock 0 [Lmakeblock 0
+             [Lmakeblock 0 args; def]]], the handle, the kind block
+             [Array (ar, def)] and the element block, compiled inline *)
+          let ar := #|args| in
+          set_max_stack_size sz ;;;
+          set_max_stack_size (S sz) ;;;
+          let c := Kmakeblock ar 0 :: Kmakeblock 2 0 :: Kmkparray :: cont in
+          c <- (if ar =? 0 then ret c
+                else comp_args (fun a sz cont => compile_lam cenv a sz cont) args (S sz) c) ;;
+          compile_lam cenv def sz (Kpush :: c)
+      | Some vs =>
+          (* [unsafe_mkPArray_val v def], followed by a copy whose label is
+             the instruction itself ("dummy label, the array will never be
+             an accumulator") *)
+          lbl <- new_label ;;
+          let cont := Klabel lbl :: Kcamlprim Arraycopy lbl :: cont in
+          set_max_stack_size sz ;;;
+          set_max_stack_size (S sz) ;;;
+          c <- compile_structured_constant (Const_blob vs) (S sz)
+                 (Kmakeblock 2 0 :: Kmakeblock 1 0 :: cont) ;;
+          compile_lam cenv def sz (Kpush :: c)
+      end
+
+  | Lcamlprim kn u op args =>
+      (* [nparams = 1]: the type parameter is compiled in the fallback
+         code only *)
+      let nargs := arr_nargs op in
+      let arity := S nargs in
+      '(jump, cont) <- make_branch cont ;;
+      lbl_default <- new_label ;;
+      cg <- compile_get_global cenv kn u (sz + arity) [Kshort_apply arity; branch_instr jump] ;;
+      match args with
+      | [] => ret cont (* OCaml: [assert (arity = Array.length args)] *)
+      | p :: args =>
+          cp <- compile_lam cenv p (sz + nargs) (Kpush :: cg) ;;
+          push_fun (Klabel lbl_default :: Kpush :: cp) ;;;
+          comp_args (fun a sz cont => compile_lam cenv a sz cont) args sz
+            (Kcamlprim op lbl_default :: cont)
+      end
 
   | Lconst kn [] =>
       (* [compile_constant] with no argument, i.e. [compile_get_global]

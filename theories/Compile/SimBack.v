@@ -120,6 +120,7 @@ From MetaRocq.Common Require Import BasicAst Kernames.
 From VMC.Machine Require Import Opcodes Values Machine PrimInt.
 From VMC.Lambda Require Import Syntax.
 From VMC.Spec Require Import PrimOps.
+From VMC.Spec Require ArrOps.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -142,7 +143,7 @@ Definition no_branch (brs : lam_branches) (v : L.value) : Prop :=
       | Some (ids, _) => #|ids| <> #|vs|
       | None => True
       end
-  | L.Vclos _ _ _ | L.Vfix _ _ _ _ | L.Vuinst _ => True
+  | L.Vclos _ _ _ | L.Vfix _ _ _ _ | L.Vuinst _ | L.Varr _ _ => True
   | L.Vaccu _ _ | L.Vcofix _ _ _ _ => False
   end.
 
@@ -251,6 +252,28 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
 | w_prim_const ρ kn op args vs :
     eval_args_ok G ρ args vs -> ~~ forallb L.is_imm vs -> G kn <> Some BCconstant ->
     wrong G sl ρ (Lprim kn op args)
+(** An array literal: an element or the default goes wrong. *)
+| w_parray_args ρ args def : wrong_args G sl ρ args -> wrong G sl ρ (Lparray args def)
+| w_parray_def ρ args def : wrong G sl ρ def -> wrong G sl ρ (Lparray args def)
+(** An operation on arrays, following [ok_camlprim] and
+    [ok_camlprim_accu]: no type parameter, an argument goes wrong, no
+    tested argument is a closure but the operation is stuck on the
+    arguments, or one is and the parameter goes wrong or the fallback
+    has no accumulator to apply. *)
+| w_camlprim_nil ρ kn u op : wrong G sl ρ (Lcamlprim kn u op [])
+| w_camlprim_args ρ kn u op p args :
+    wrong_args G sl ρ args -> wrong G sl ρ (Lcamlprim kn u op (p :: args))
+| w_camlprim_stuck ρ kn u op p args vs :
+    eval_args_ok G ρ args vs -> ~~ existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+    ArrOps.arr_eval L.val_int L.val_arr op vs = None ->
+    wrong G sl ρ (Lcamlprim kn u op (p :: args))
+| w_camlprim_param ρ kn u op p args vs :
+    eval_args_ok G ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+    wrong G sl ρ p -> wrong G sl ρ (Lcamlprim kn u op (p :: args))
+| w_camlprim_const ρ kn u op p args vs :
+    eval_args_ok G ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+    u = [] \/ G kn <> Some BCconstant \/ L.inst_eval (L.cur_inst ρ) u = None ->
+    wrong G sl ρ (Lcamlprim kn u op (p :: args))
 
 with wrong_args (G : ctable) (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
 | wa_head ρ l ls : wrong G sl ρ l -> wrong_args G sl ρ (l :: ls)
@@ -343,6 +366,9 @@ Arguments w_case_cofix_block {G sl}. Arguments w_proj_force {G sl}.
 Arguments w_proj_cofix_nofield {G sl}. Arguments w_proj_cofix_slot {G sl}.
 Arguments wfo_nodef {G sl}. Arguments wfo_arity {G sl}. Arguments wfo_body {G sl}.
 Arguments wfo_next {G sl}.
+Arguments w_parray_args {G sl}. Arguments w_parray_def {G sl}. Arguments w_camlprim_nil {G sl}.
+Arguments w_camlprim_args {G sl}. Arguments w_camlprim_stuck {G sl}.
+Arguments w_camlprim_param {G sl}. Arguments w_camlprim_const {G sl}.
 Arguments wap_cofix_nodef {G sl}. Arguments wap_cofix_arity {G sl}.
 
 Lemma not_wrong_fun {G sl} f vs : ~ wrong_apply G sl f vs -> is_fun f.
@@ -523,6 +549,15 @@ apply: eval_sl_all_mut.
 - by move=> ρ ind u u' _ _ H; inversion H.
 - by move=> ρ kn u m b u' v Hu Hg Hi _ IHb; exact: not_wrong_const_inst Hu Hg Hi IHb.
 - by move=> ρ kn u u' Hu Hg _ H; inversion H; subst; [case: Hu|congruence|congruence].
+- by move=> ρ args def vs vd _ IHa _ IHd H; inversion H; subst; [exact: IHa|exact: IHd].
+- move=> ρ kn u op p args vs r Ha IHa Hn He H; inversion H; subst; first exact: IHa.
+  all: have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst.
+  all: first [congruence | by match goal with Hx : is_true (existsb _ _) |- _ => rw Hx in Hn end].
+- move=> ρ kn u u' op p args vp vs Hp IHp Ha IHa Hx Hu Hk Hi H; inversion H; subst; first exact: IHa.
+  all: have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst.
+  + by match goal with Hn : is_true (~~ _) |- _ => rw Hx in Hn end.
+  + exact: IHp.
+  + by match goal with Ho : _ \/ _ |- _ => case: Ho => [|[]]; congruence end.
 - by move=> ρ H; inversion H.
 - by move=> ρ l ls v vs _ IHl _ IHls H; inversion H; subst.
 - move=> ρ n b vs v Hne Hn _ IHb H; inversion H; subst; first [done|lia|len_contra].
@@ -613,7 +648,7 @@ apply: eval_ok_all_mut;
  | (move=> ρ kn u mask b vf u' v Hu Hk Hf _ Hi _ IHa Hnw;
     apply: (sl_const_inst _ _ _ _ _ _ _ _ Hu Hk Hi); apply: (poly_inst_ok_sl _ _ _ _ _ _ Hf (IHa _)) => Hw;
     apply: Hnw; exact: w_const_inst Hk Hf Hi Hw)
- | c sl_const_accu_inst
+ | c sl_const_accu_inst | c sl_parray | c sl_camlprim | c sl_camlprim_accu
  | c sl_args_nil | c sl_args_cons
  | c sl_apply_exact | c sl_apply_partial | c sl_apply_over | c sl_apply_accu | c sl_apply_fix_partial
  | c sl_apply_fix_accu | c sl_apply_fix_exact | c sl_apply_fix_grab | c sl_apply_fix_over
@@ -1448,6 +1483,8 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc def
 - (* a fixpoint: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
 - (* an instance: no branch *)
+  by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
+- (* an array: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
 Qed.
 
@@ -2581,6 +2618,20 @@ all: have [s1 [Hs1 Hm1]] := const_inst_prefix (off:=off) ge c gd lpos ak sl _ _ 
   exact: Hend m _ [] (Cpos p) (r_env R) (r_extra R) (r_sp R) Em Hsi Hfm.
 Qed.
 
+(** The array cases of [back_eval]. *)
+(* lot E *)
+Lemma back_parray n ρ args def :
+  Forall (fun t => forall ρ, B_eval n ρ t) args -> (forall ρ, B_eval n ρ def) ->
+  B_eval n ρ (Lparray args def).
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma back_camlprim n ρ kn u op args :
+  (forall m, n = S m -> forall f vs, B_apply m f vs) ->
+  (forall m, n = S m -> forall ρ t, B_eval m ρ t) ->
+  Forall (fun t => forall ρ, B_eval n ρ t) args -> B_eval n ρ (Lcamlprim kn u op args).
+Admitted. (* INTERFACE: to prove *)
+
 Lemma back_eval n :
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
   (forall m, n = S m -> forall ρ t, B_eval m ρ t) -> (forall v, B_force n v) ->
@@ -2589,7 +2640,7 @@ Proof.
 move=> Hb He Hfo.
 elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   |ci pt sc brs _ IHsc IHc IHb|s0|ind uI|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx
-  |init defs _|kn uC|ui|kn op args IHargs] ρ.
+  |init defs _|kn uC|ui|kn op args IHargs|args def IHargs IHdef|kn u op args IHargs] ρ.
 - move=> Hnw W1 md r sz cont code st st' FV tt s R _ Hmd /wf_rel_lt Hk *.
   have [v Hv] : exists v, nth_error ρ k = Some v.
     by case E: (nth_error ρ k) => [v|]; [exists v|move/nth_error_None: E; lia].
@@ -2684,6 +2735,8 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
     case Eg: (G kn) => [[m b|kn'||nu m b]|];
       try by exfalso; apply: Hnw; apply: (w_prim_const _ _ _ _ _ _ _ Hvs_ok Hni); rw Eg; discriminate.
     by eexists; apply: sl_prim_accu Hvs Hni Eg.
+- exact: back_parray.
+- exact: back_camlprim.
 Qed.
 
 Lemma back_level n :

@@ -51,7 +51,7 @@ Section load.
 
   (** Every value but the cofixpoint cells [Vref] (their blocks are given by
       a store), the pointers [Vinfix cps env i] past the last function of
-      the block or into a block of [2 ^ 31] functions or more, and the OCaml data whose word is not an integer. *)
+      the block or into a block of [2 ^ 31] functions or more, the OCaml data whose word is not an integer, and the OCaml arrays and closures of [Vmvalues.parray_*], which the OCaml side allocates. *)
   Fixpoint plain (v : value) : bool :=
     match v with
     | Vblock _ fs => forallb plain fs
@@ -60,6 +60,7 @@ Section load.
     | Vforeign k => match fw k with WInt _ => true | _ => false end
     | Vref _ => false
     | Vint _ | Vcode _ | Vretaddr _ | Vcodes _ | Vextra _ => true
+    | Varray _ _ | Vcamlprim _ => false
     end.
 
   Lemma plain_rel_atoms N : forallb plain (map rel_atom (seq 0 N)) = true.
@@ -99,6 +100,7 @@ Section load.
     | Vcodes cps => (<[next h := Block abstract_tag (WCode <$> (cp_word <$> cps))]> h, WPtr (next h))
     | Vref _ => (h, WInt 0)
     | Vextra n => (h, WInt (Z.of_nat n))
+    | Varray _ _ | Vcamlprim _ => (h, WInt 0)
     end.
 
   Local Abbreviation repr_val := (repr_val acc_pc fw no_cells).
@@ -143,7 +145,7 @@ Section load.
     { move=> H Hp h bl. have [Hs Hws] := alloc_list_ok _ (allocs_fields _ H Hp) h.
       have Hn := next_subseteq (alloc_list alloc_val vs h).1 bl.
       split; first by transitivity (alloc_list alloc_val vs h).1. exact: repr_vals_weaken Hn Hws. }
-    elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l|n] /= Hp h.
+    elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l|n|es IHes d IHd|op] /= Hp h.
     - split=> //. exact: RInt.
     - have [Hs Hws] := Hl _ IH Hp h (Block t (alloc_list alloc_val fs h).2). split=> //.
       apply: RBlock; [exact: lookup_insert_eq|exact: Hws|exact: not_cell_empty].
@@ -163,6 +165,8 @@ Section load.
       apply: RCodes; [exact: lookup_insert_eq|exact: repr_cp_words|exact: not_cell_empty].
     - done.
     - split=> //. exact: RExtra.
+    - done.
+    - done.
   Qed.
 
   (** [rocq_atom_tbl] with [N] entries ([repr_atbl] says that there is
@@ -395,7 +399,7 @@ Proof.
     split; [done|split; [done|split; [by move=> rp /Hop /(_ H3) /Z.ltb_lt|split]]].
     + move=> ofs E. move: H4. by rw E => /andb_prop [/Z.leb_le ? /Z.ltb_lt ?].
     + move=> rp v E /Z.leb_le E1 /Z.leb_le E2 E3. move: H5. rw fetch_operand E E1 E2 E3 /=.
-      case: v {E3} => [n|t [|f fs]|cp info env|?|?|?|? ? ?|?|?|?] //=.
+      case: v {E3} => [n|t [|f fs]|cp info env|?|?|?|? ? ?|?|?|?|? ?|?] //=.
       * move=> _. left. by exists n.
       * move=> /andb_prop [/Z.leb_le ? /Z.ltb_lt ?]. right. left. by exists t, f, fs.
       * move=> _. right. right. by exists cp, info, env.

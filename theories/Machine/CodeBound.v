@@ -53,6 +53,7 @@ Fixpoint vb (v : value) : bool :=
   | Vinfix cps fs _ => forallb cp_ok cps && forallb vb fs
   | Vcode cp => cp_ok cp
   | Vcodes cps => forallb cp_ok cps
+  | Varray es d => forallb vb es && vb d
   | _ => true
   end.
 
@@ -166,7 +167,7 @@ Proof. move=> /pop_frame_inv -> /= /andP [Hra /andP [He Hs]]. done. Qed.
 Lemma sfield_vb σ v n w : forallb cb σ -> vb v -> sfield σ v n = Some w -> vb w.
 Proof.
 move=> /forallb_forall Hσ.
-case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_vb Hv.
+case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn|? ?|?] Hv; try exact: field_vb Hv.
 move=> /=. case E: nth_error => [cl|] //.
 move: (Hσ _ (nth_error_In _ _ E)) => /andP [Hat Hargs].
 case: n => [|[|n]] // => [[<-]//|E'].
@@ -562,6 +563,7 @@ elim/value_ind: v => //=.
 - by case.
 - move=> cps fs IH i /andP [Hc H]. apply/andP. split; last exact: vbs_mono.
   exact: Hcps.
+- move=> es IH d IHd /andP [H1 H2]. by rw (vbs_mono _ _ IH H1) (IHd H2).
 Qed.
 
 (** A value with no pointer into the code passes the stack check. *)
@@ -574,6 +576,7 @@ elim/value_ind: v => //=.
 - by move=> [q|] info fs IH //=; exact: Hl _ IH.
 - move=> cps fs IH i /andP [Hc H]; apply/andP; split; last exact: Hl _ IH H.
   by elim: cps Hc => [|[q|] cps IHc] //=.
+- by move=> es IH d IHd /andP [H1 H2]; rw (Hl _ IH H1) (IHd H2).
 Qed.
 
 Lemma cb_mono (B : Z -> bool) cl : cb (fun _ => false) cl -> cb B cl.
@@ -615,6 +618,7 @@ have Hc cps : forallb (cp_ok B) cps -> forallb (code_ok T) cps.
 elim/value_ind: v => //=.
 - move=> cp info fs IH /andP [/code_ok_of_cp -> H]. exact: Hl _ IH H.
 - move=> cps fs IH i /andP [/Hc -> H]. exact: Hl _ IH H.
+- by move=> es IH d IHd /andP [H1 H2]; rw (Hl _ IH H1) (IHd H2).
 Qed.
 
 Lemma item_ok_of_ib it : ib B it -> item_ok T it.

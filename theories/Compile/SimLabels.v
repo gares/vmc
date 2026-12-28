@@ -853,6 +853,22 @@ apply: comp_app_CL H.
   exact: Ha.
 Qed.
 
+(** The array cases of [compile_lam_CL]. *)
+(* lot D *)
+Lemma compile_lam_CL_parray {md} :
+  forall args def,
+  Forall (fun t => forall n r sz cont st code st', rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st') args ->
+  (forall n r sz cont st code st', rec_ok r -> wf_lamM md n def -> compile_lam env r def sz cont st = (code, st') -> CL cont code st st') ->
+  forall n r sz cont st code st', rec_ok r -> wf_lamM md n (Lparray args def) -> compile_lam env r (Lparray args def) sz cont st = (code, st') -> CL cont code st st'.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot D *)
+Lemma compile_lam_CL_camlprim {md} :
+  forall kn u op args,
+  Forall (fun t => forall n r sz cont st code st', rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st') args ->
+  forall n r sz cont st code st', rec_ok r -> wf_lamM md n (Lcamlprim kn u op args) -> compile_lam env r (Lcamlprim kn u op args) sz cont st = (code, st') -> CL cont code st st'.
+Admitted. (* INTERFACE: to prove *)
+
 Lemma compile_lam_CL {md} n r t sz cont st code st' :
   rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st'.
 Proof.
@@ -999,6 +1015,8 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   apply: CL_comp (CL_app [Kprim _ _] _ _ erefl).
   rw comp_args_loop in H; exact: args_loop_CL _ _ _ _ _ _ _ _ Ha H.
+- exact: compile_lam_CL_parray.
+- exact: compile_lam_CL_camlprim.
 Qed.
 
 (** The code [compile_lam] prepends to (the live part of) its continuation,

@@ -635,7 +635,7 @@ Section repr.
     have Hp : repr_val m h v (ptr_word b 0) by rw /ptr_word bool_decide_true.
     have Hi u' : field v n = Some u' → ∃ w, blk_fields bl !! n = Some w ∧ repr_val m h u' w.
     { move=> Hf. exact: (field_repr_ptr _ _ _ _ 0 _ _ _ Hp _ Hb Hf). }
-    case: v Hv {Hp} Hi => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?] Hv Hi; try exact: Hi.
+    case: v Hv {Hp} Hi => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?|? ?|?] Hv Hi; try exact: Hi.
     clear Hi. inversion Hv as [| | | | | | | | |? ? Hl|]; subst.
     have [c [wa [ws [Hn [Hb' [Ha Hws]]]]]] := si_cell _ _ _ Hs _ _ Hl.
     rw Hb in Hb'. case: Hb' => ?; subst bl. rw /= Hn.

@@ -340,6 +340,7 @@ Section values.
     | Vblock _ fs => forallb v_ok fs
     | Vclos cp _ fs => code_ok cp && forallb v_ok fs
     | Vinfix cps fs _ => forallb code_ok cps && forallb v_ok fs
+    | Varray es d => forallb v_ok es && v_ok d
     | _ => true
     end.
 
@@ -635,7 +636,7 @@ Proof. by move=> Hσ E; have /andP [] := forallb_nth_error _ _ _ _ _ Hσ E. Qed.
 Lemma sfield_ok σ v n w :
   forallb (cell_ok T) σ -> v_ok T v -> sfield σ v n = Some w -> v_ok T w.
 Proof.
-move=> Hσ. case: v => [k|t fs|cp i fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_ok Hv.
+move=> Hσ. case: v => [k|t fs|cp i fs|cp|cp|k|cps fs j|cps|l|xn|? ?|?] Hv; try exact: field_ok Hv.
 rw /sfield. case E: nth_error => [cl|] //. have [Hat Hargs] := cell_words_ok _ _ _ Hσ E.
 case: n => [|[|n]] // => [[<-]//|E'].
 apply: (forallb_nth_error _ _ (cell_atom cl :: cell_args cl) _ _ _ E'). by rw /= Hat.
@@ -786,7 +787,7 @@ have Hfin : forall idx, 0 <= idx < nc + nb ->
     exists idx ofs, 0 <= idx < nc + nb /\ fetch c (p + idx) = Some ofs /\
       s' = mkState (Cpos (p + ofs)) sp accu env extra σ.
 { move=> idx Hi. case Eo: fetch => [ofs|] // [<-]. by exists idx, ofs. }
-case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn] Hfin //=.
+case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn|? ?|?] Hfin //=.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /Z.ltb_lt H. apply: Hfin. lia.
@@ -1154,8 +1155,8 @@ case: i Hd Hex Hok Hplain => /=.
                 then Nat.max cap (length (st_sp s') + stack_threshold) else cap).
   { case E: nth_error => [g|] //. case Ec: code_val => [cp|] // [<-]. exact: Hfb E Ec. }
   clear Hfb.
-  case: accu Ha Hx Hfb' => [a|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn] Ha Hx Hfb;
-    case: y Hy Hx Hfb => [b|t2 fs2|cp2 i2 fs2|cp2|cp2|k2|cps2 fs2 i2|cps2|l2|xn2] Hy Hx Hfb;
+  case: accu Ha Hx Hfb' => [a|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn|? ?|?] Ha Hx Hfb;
+    case: y Hy Hx Hfb => [b|t2 fs2|cp2 i2 fs2|cp2|cp2|k2|cps2 fs2 i2|cps2|l2|xn2|? ?|?] Hy Hx Hfb;
     try exact: Hfb Hx; try (cbn in Hx; discriminate Hx).
   (* the computation: pops the second argument *)
   case: Hx => <- /=.

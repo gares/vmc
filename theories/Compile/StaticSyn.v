@@ -52,6 +52,8 @@ Fixpoint wf_branches (t : lambda) : bool :=
   | Lcofix _ defs => forallb (fun '(ty, bd) => wf_branches ty && wf_branches bd) defs
   | Luint _ => true
   | Lprim _ _ args => forallb wf_branches args
+  | Lparray args def => forallb wf_branches args && wf_branches def
+  | Lcamlprim _ _ _ args => forallb wf_branches args
   end.
 
 (** The instructions of compiled code outside function headers. *)
@@ -469,6 +471,22 @@ eapply hk_bind; first by apply: IH => d Hd; apply: H; right. move=> lbls Hl.
 by apply: hk_ret; rw /= Hl.
 Qed.
 
+(** The array cases of [compile_lam_kok]. *)
+(* lot D *)
+Lemma compile_lam_kok_parray {md} :
+  forall args def,
+  Forall (fun t => forall r sz cont n, KO (pos_rec r) -> wf_lamM md n t -> wf_branches t -> KO cont -> hk (compile_lam env r t sz cont) (fun c => KO c)) args ->
+  (forall r sz cont n, KO (pos_rec r) -> wf_lamM md n def -> wf_branches def -> KO cont -> hk (compile_lam env r def sz cont) (fun c => KO c)) ->
+  forall r sz cont n, KO (pos_rec r) -> wf_lamM md n (Lparray args def) -> wf_branches (Lparray args def) -> KO cont -> hk (compile_lam env r (Lparray args def) sz cont) (fun c => KO c).
+Admitted. (* INTERFACE: to prove *)
+
+(* lot D *)
+Lemma compile_lam_kok_camlprim {md} :
+  forall kn u op args,
+  Forall (fun t => forall r sz cont n, KO (pos_rec r) -> wf_lamM md n t -> wf_branches t -> KO cont -> hk (compile_lam env r t sz cont) (fun c => KO c)) args ->
+  forall r sz cont n, KO (pos_rec r) -> wf_lamM md n (Lcamlprim kn u op args) -> wf_branches (Lcamlprim kn u op args) -> KO cont -> hk (compile_lam env r (Lcamlprim kn u op args) sz cont) (fun c => KO c).
+Admitted. (* INTERFACE: to prove *)
+
 Lemma compile_lam_kok {md} r t sz cont n :
   KO (pos_rec r) -> wf_lamM md n t -> wf_branches t -> KO cont ->
   hk (compile_lam env r t sz cont) (fun c => KO c).
@@ -652,6 +670,8 @@ elim/lambda_ind_decompose: t r sz cont n.
     by move=> a d c Ha Hc'; exact: (IHargs a Ha r d c n Hr (Hargs a Ha) (Bargs a Ha) Hc').
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_comp_args => //; constructor.
+- exact: compile_lam_kok_parray.
+- exact: compile_lam_kok_camlprim.
 Qed.
 
 End Kok.

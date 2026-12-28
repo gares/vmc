@@ -46,6 +46,7 @@ have Hl fs : Values.list_all Values.value (fun v => CodeBound.vb B v -> CodeBoun
 elim/Values.value_ind: v => //=.
 all: try (by move=> t fs IH; apply: Hl).
 all: try (by move=> cp info fs IH /andP [/Hcp -> /(Hl _ IH)]).
+all: try (by move=> es IH d IHd /andP [/(Hl _ IH) -> /IHd]).
 all: by move=> cps fs IH i /andP [/Hcps -> /(Hl _ IH)].
 Qed.
 

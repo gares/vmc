@@ -161,8 +161,8 @@ Lemma exec_checkint63_apply prog gd pop n p pc y sp accu env extra sto :
     | None => None
     end.
 Proof.
-  move=> H Hf. case: accu H Hf => [a|||||||||] H Hf; try discriminate Hf;
-    case: y H Hf => [b|||||||||] H Hf; try reflexivity; discriminate.
+  move=> H Hf. case: accu H Hf => [a|||||||||||] H Hf; try discriminate Hf;
+    case: y H Hf => [b|||||||||||] H Hf; try reflexivity; discriminate.
 Qed.
 
 (** A foreign argument or a saved count: the check is stuck. *)
@@ -170,7 +170,7 @@ Lemma exec_checkint63_foreign prog gd pop n p pc y sp accu env extra sto :
   (M.is_opaque accu || M.is_opaque y) = true →
   M.exec prog gd (M.Icheckint63 pop n) p (M.mkState pc (SVal y :: sp) accu env extra sto) = None.
 Proof.
-  case: accu => [a|||||||||] H; try reflexivity; case: y H => [b|||||||||] H; try reflexivity;
+  case: accu => [a|||||||||||] H; try reflexivity; case: y H => [b|||||||||||] H; try reflexivity;
     discriminate.
 Qed.
 

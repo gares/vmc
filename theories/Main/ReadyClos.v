@@ -96,6 +96,14 @@ Qed.
 Definition lift_okk (v : value) : Prop :=
   forall t, denote Σ v t -> codeok v -> denote Σ (r v) (lift n k t).
 
+Lemma lift_okk_arr es d : Forall lift_okk es -> lift_okk d -> lift_okk (Varr es d).
+Proof.
+move=> Hes Hd t Ht /= /andP [Hce Hcd]; inversion Ht as [| | | | | | | | | | | | | | | ? ? ts td u ty Hlen Hts Htd]; subst.
+apply: den_arr; first by rw length_map.
+  exact: Forall2_denote_liftk Hes Hts Hce.
+exact: Hd _ Htd Hcd.
+Qed.
+
 Lemma Forall_lift_okk (l : list value) :
   Forall (fun v => lift_okk v /\ match v with Vclos ρ _ _ => Forall lift_okk ρ | _ => True end) l ->
   Forall lift_okk l.
@@ -257,6 +265,7 @@ apply: value_atom_ind.
     * exact: Forall2_denote_liftk Hargs Hdargs Hca.
     * by rw length_map.
 - by move=> u; split => // t Hd; inversion Hd.
+- by move=> es d /Forall_lift_okk Hes [Hd _]; split => //; apply: lift_okk_arr.
 - move=> i h Hd; inversion Hd; subst => _ /=.
   by rw /lren; case: (k <=? i); exact: da_rel.
 - move=> acc ci ρ pt brs [Hacc _] /Forall_lift_okk HP h Hd.
@@ -596,6 +605,14 @@ move=> Hd; inversion Hd as [| | | |? tacc ? σ mfix ? ? ? ts d Hdacc Hdρ Hdefs 
   rw length_map in Hlen'; by do 3 (split => //); right.
 Qed.
 
+(* lot H *)
+Lemma typed_vready_arr K es d :
+  Forall (fun v => typed_at Σ sl K v -> ok K v -> swok v -> vready Σ sl K v) es ->
+  (typed_at Σ sl K d -> ok K d -> swok d -> vready Σ sl K d) ->
+  typed_at Σ sl K (Varr es d) -> ok K (Varr es d) -> swok (Varr es d) -> vready Σ sl K (Varr es d).
+Proof using wfΣ HPT MB SR sl.
+Admitted. (* INTERFACE: to prove *)
+
 Lemma typed_vready_all K :
   (forall v, typed_at Σ sl K v -> ok K v -> swok v -> vready Σ sl K v) /\
   (forall a, forall Ξ h, #|Ξ| = K -> slots_ok Σ sl Ξ -> denote_atom Σ (ren_atom (fun l => K - S l) a) h ->
@@ -705,6 +722,7 @@ apply: value_atom_ind.
   all: apply: list_ready HK Hsl IH _ Hwts _ Hsargs; first exact: (Forall2_den_reindex Σ K args ts).2.
   all: by rw ok_split Hcargs Hlargs.
 - by move=> *; exact: rd_uinst.
+- exact: typed_vready_arr.
 - by move=> *; exact: ard_rel.
 - move=> acc ci ρ pt brs IHacc _ Ξ h HK Hsl /= Hda Hwh /= Hc Hl Hs.
   move: Hc Hl => /andP [/andP [/andP [Hcacc Hcρ] Hpt] Hbrs] /andP [Hlacc Hlρ].

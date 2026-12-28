@@ -170,7 +170,7 @@ Lemma accu_fields_f (R : rside) sl X h x b la args f0 f1 ba args3 :
   exists wa, rs_arel ge R sl (sn_W X) la wa /\ rrepr R X h wa (Model.WPtr ba) /\
     fgn_inert (rs_fw R) h wa /\ Forall2 (rreadsU_fgn ge R sl X h) args3 args.
 Proof.
-rw /rs_vrel => Hx Hv Hni Hf Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | |]; subst;
+rw /rs_vrel => Hx Hv Hni Hf Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | | |]; subst;
   last by case: (Hni _ _ _ erefl).
 move: Hx Hf; rw /rrepr /Values.accu_of => Hx /fgn_clos_fields Hf.
 inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | |]; subst.
@@ -281,7 +281,7 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
 - move: Hsf => [wacc [xz [a1 [z1 [Ez [Hacc [Hwacc [Hxz [Hsw Hfz]]]]]]]]].
   case: Ez => ? ?; subst a1 z1.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + by apply: (fgn_block_fields _ _ _ _ Hfz); left.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
@@ -290,18 +290,26 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   case: Efs => ? ?; subst a1 bf'.
   move: Hbf; rw Hbf' => H; injection H => *; subst.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + by constructor.
 - move: Hsf => [wacc [a1 [Efs [Hacc [Hwacc Hfw]]]]].
   case: Efs => En ?; subst a1 np.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + by constructor.
 Qed.
+
+(* lot H *)
+Lemma whd_val3_reads_f_arr (R : rside) sl X h w es e d :
+  side_ok ge D G R -> rsnap ge G R sl X h -> fgn_store (rs_fw R) (sn_m X) h (sn_sto X) ->
+  rreads_fgn ge R sl X h w (Varr es e) ->
+  whd_val3 (rs_side ge R) h w d -> whd_reads_f R sl X h d (Varr es e).
+Proof using ge D G.
+Admitted. (* INTERFACE: to prove *)
 
 Lemma whd_val3_reads_f (R : rside) sl X h w v d :
   side_ok ge D G R -> rsnap ge G R sl X h -> fgn_store (rs_fw R) (sn_m X) h (sn_sto X) ->
@@ -385,7 +393,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   + by move: Hc1; rw /code_of Hb.
 - (* an accumulator *)
   have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | |n0 cps env j p q Hsn Hb31 Hj Hdec| | |]; subst.
+  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | |n0 cps env j p q Hsn Hb31 Hj Hdec| | | |]; subst.
   + move: Hx; rw /Values.accu_of => Hx.
     inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws Hncb| | | | | | |]; subst.
     move: Hc => /= ?; subst c.
@@ -450,7 +458,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs.
   inversion Hv as [| | | | |? ? ? ? lbls FVT fvs tcs Hfc Hmo Hwf HFV Huf
-                   |? ? ? ? ? lbls FVT fvs tcs ws dd l Hfc Hmo Hwf HFV Huf Hd Hl Hne Hle Hws| | | | |]; subst.
+                   |? ? ? ? ? lbls FVT fvs tcs ws dd l Hfc Hmo Hwf HFV Huf Hd Hl Hne Hle Hws| | | | | |]; subst.
   + (* the function [i] of a block: its code is GRABREC *)
     have [d0 [l0 [Hd0 Hl0]]] : exists d l, nth_error defs i = Some d /\ nth_error lbls i = Some l.
       by apply: fix_code_lbl Hfc (wf_fix_init _ _ _ Hwf).
@@ -523,7 +531,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
 - (* a cofixpoint: the block of its cell ([Repr.store_inv]), read by [wv_cofix] whether it is
      forced or not *)
   move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl|]; subst.
+  inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
   inversion Hx as [| | | | | | | | |l' b Hlb|]; subst.
   have [cl0 [wa [ws [Hcl0 [Hb [Hwat Hws]]]]]] :=
     Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
@@ -563,6 +571,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       (fun y Hy => Hfa y (proj2 (stdpp.base.list_elem_of_In _ _) Hy)).
     by case: (args1) Hra => [|w0 ws0] Hra /=; [inversion Hra|].
 - by case: (Hni _ erefl).
+- exact: whd_val3_reads_f_arr Hok Hs Hfs Hrd Hw.
 Qed.
 
 End Fgn.
@@ -587,7 +596,7 @@ Proof.
 move=> Hs Hfs [x [Hx [Hv _]]] Hw; case: d Hw => // w0 cf0 o Hw ρ defs i args Ev; subst v.
 inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht]; subst.
 move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl|]; subst.
+inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
 inversion Hx as [| | | | | | | | |l' b' Hlb|]; subst.
 have [cl0 [wa [ws [Hcl0 [Hb' [Hwat Hws]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
@@ -862,7 +871,7 @@ move=> IH sl X1 X2 v1 v2 Hs1 Hs2 [_ [ρ1 [defs1 [i1 [args1 [E1 [Hf1 Ea1]]]]]]]
 subst v1 v2 args1 args2.
 have := rdy_vready _ _ _ Hy1 ltac:(by []); have := rdy_vready _ _ _ Hy2 ltac:(by []).
 move=> Hy2' Hy1'.
-inversion Hy1' as [| | | |? ? ? ? Hft1 _| |]; inversion Hy2' as [| | | |? ? ? ? Hft2 _| |]; subst.
+inversion Hy1' as [| | | |? ? ? ? Hft1 _| | |]; inversion Hy2' as [| | | |? ? ? ? Hft2 _| | |]; subst.
 apply: cw3_fix.
 exact: (IH sl X1 X2 ρ1 defs1 i1 [] ρ2 defs2 i2 []).
 Qed.
@@ -876,7 +885,7 @@ move=> Hl IHf IHa sl X1 X2 v1 v2 Hs1 Hs2 [_ [ρ1 [defs1 [i1 [args1 [E1 [Hf1 Ea1]
 subst v1 v2.
 have := rdy_vready _ _ _ Hy1 ltac:(by []); have := rdy_vready _ _ _ Hy2 ltac:(by []).
 move=> Hy2' Hy1'.
-inversion Hy1' as [| | | |? ? ? ? Hft1 Hya1| |]; inversion Hy2' as [| | | |? ? ? ? Hft2 Hya2| |]; subst.
+inversion Hy1' as [| | | |? ? ? ? Hft1 Hya1| | |]; inversion Hy2' as [| | | |? ? ? ? Hft2 Hya2| | |]; subst.
 apply: cw3_fix_app => //.
 - exact: (IHf sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2).
 - exact: (IHa sl X1 X2 _ _ Hs1 Hs2 (Forall2_rreads_fgn_U _ _ _ _ _ _ _ Ea1)
@@ -890,10 +899,10 @@ Lemma rdy_cofix sl k ρ defs i args :
     (args = [] -> args0 = []).
 Proof.
 case=> [Hy|[ρ' [defs' [i' [args0 [xs [E [Hxs [Hy [_ Hf]]]]]]]]]].
-- inversion Hy as [| | | | |? ? ? ? Hct Hya|]; subst.
+- inversion Hy as [| | | | |? ? ? ? Hct Hya| |]; subst.
   by exists args; split.
 - case: E => ? ? ? Ea; subst.
-  inversion Hy as [| | | | |? ? ? ? Hct Hya|]; subst.
+  inversion Hy as [| | | | |? ? ? ? Hct Hya| |]; subst.
   exists args0; split => //; split.
   + move=> v; rw in_app_iff => -[Hv|Hv]; first exact: Hya.
     by have [j ->] := Hf _ Hv; exact: vready_fresh.

@@ -40,6 +40,7 @@ From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect.
 From VMC.Spec Require Import ConvEta.
+From VMC.Spec Require ArrOps.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
@@ -198,6 +199,45 @@ have [_ [Ec _]] := welltyped_proj_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ _ Hwt Hi.1.
 rw Hi.2 Ec /ctor_tag /last_non_constant_constructor_tag /=.
 by case: Nat.eqb => /=; lia.
 Qed.
+
+(** The array cases of [eval_ok_of_wt_gen]. *)
+(* lot E *)
+Lemma ok_of_wt_parray ρ args def vs vd :
+  eval_args ρ args vs -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ ρ σ ι ->
+     (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+     eval_args_ok ρ args vs) ->
+  eval ρ def vd -> (forall ι t σ, otr t def -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ def vd) ->
+  (forall ι t σ, otr t (Lparray args def) -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ (Lparray args def) (Varr vs vd)).
+Proof using wfΣ Hcc Hmk HPT MB SR CB.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma ok_of_wt_camlprim ρ kn u op p args vs r :
+  eval_args ρ args vs -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ ρ σ ι ->
+     (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+     eval_args_ok ρ args vs) ->
+  ~~ existsb is_closure_val (firstn (arr_ntested op) vs) ->
+  ArrOps.arr_eval val_int val_arr op vs = Some r ->
+  (forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ (Lcamlprim kn u op (p :: args)) (value_of_arr_res r)).
+Proof using wfΣ Hcc Hmk HPT MB SR CB.
+Admitted. (* INTERFACE: to prove *)
+
+(* lot E *)
+Lemma ok_of_wt_camlprim_accu ρ kn u u' op p args vp vs :
+  eval ρ p vp -> (forall ι t σ, otr t p -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ p vp) ->
+  eval_args ρ args vs -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ ρ σ ι ->
+     (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+     eval_args_ok ρ args vs) ->
+  existsb is_closure_val (firstn (arr_ntested op) vs) ->
+  u <> [] -> ccode Σ kn = Some BCconstant -> inst_eval (cur_inst ρ) u = Some u' ->
+  (forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs))).
+Proof using wfΣ Hcc Hmk HPT MB SR CB.
+Admitted. (* INTERFACE: to prove *)
 
 (** [eval_ok], by mutual induction on the evaluation, for code run in any
     universe instance ([inst_env]); the motives are the hypotheses of
@@ -455,6 +495,9 @@ Proof.
     have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
       by case: Hc => [->|]; [left|rw PCUICClosed.closedn_mkApps => /andP [_ ?]; right].
     exact: ok_prim_accu (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs) Hni Hk.
+  - exact: ok_of_wt_parray.
+  - exact: ok_of_wt_camlprim.
+  - exact: ok_of_wt_camlprim_accu.
   - (* no arguments *)
     by move=> *; exact: ok_args_nil.
   - (* arguments *)

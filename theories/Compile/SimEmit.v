@@ -53,6 +53,7 @@ Fixpoint placed (q : Z) (its : list item) : Prop :=
   | Word w :: its => fetch c q = Some w /\ placed (q + 1) its
   | Lref l back :: its => fetch c q = Some (lpos l - (q - back))%Z /\ placed (q + 1) its
   | Ldef l :: its => lpos l = q /\ placed q its
+  | Lmark :: its => placed q its
   | Slot r :: its =>
       (exists id : nat, fetch c q = Some (Z.of_nat id) /\
                         nth_error gd id = Some (value_of_reloc ge r)) /\
@@ -75,7 +76,8 @@ elim: a q => [|it a IH] q; cbn [placed isize app].
   by rw Z.add_0_r; tauto.
 have E1 : (q + (1 + isize a) = q + 1 + isize a)%Z by lia.
 have E0 : (q + (0 + isize a) = q + isize a)%Z by lia.
-case: it => [w|l bk|l|r]; cbn [item_size]; rw ?E1 ?E0.
+case: it => [w|l bk|l|r|]; cbn [item_size]; rw ?E1 ?E0.
+5: exact: IH.
 all: split => [[H1 /IH [H2 H3]]|[[H1 H2] H3]] //.
 all: by split => //; apply/IH.
 Qed.
@@ -312,7 +314,7 @@ Lemma sexec1_store ge i R R' : sexec1 ge i R = Some R' -> r_store R' = r_store R
 Proof.
 case: i => //=; try by move=> >; case: (X in option_map _ X) => //= ? [<-].
 - by move=> [<-].
-- by move=> [k|?|?|?|?|?] //=; first (case: is_immed => //); move=> [<-].
+- by move=> [k|?|?|?|?|?|?] //=; first (case: is_immed => //); move=> [<-].
 - by move=> kn [<-].
 Qed.
 
@@ -340,7 +342,7 @@ Lemma sexec1_grows ge i R R' off :
 Proof.
 case: i => //=; try by move=> *; match goal with H : option_map _ ?o = Some _ |- _ => move: H; case: o => //= ? [<-] end.
 - by move=> _ [<-]; rw /rpend /=; lia.
-- by case=> [n|?|?|?|?|?] _ /=; first case: is_immed => //; case=> <-.
+- by case=> [n|?|?|?|?|?|?] _ /=; first case: is_immed => //; case=> <-.
 - by move=> ? _ [<-].
 Qed.
 
@@ -421,6 +423,9 @@ Definition dinstr (i : instruction) : option instr :=
   | Kgetglobal _ => None
   | Ksubstinstance _ => None
   | Kprim _ _ => None
+  | Kcamlprim _ _ => None
+  | Kbranch l => Some (Ibranch (lpos l))
+  | Kmkparray => Some (Imakeblock 1 0)
   | Kmakeblock n t => Some (Imakeblock n (Z.of_nat t))
   | Kpushfields n => Some (Ipushfields n)
   | Kfield n => Some (Igetfield n)
@@ -524,6 +529,8 @@ all: try (move=> *; discriminate).
 - (* Kstop *) by move=> [<-] _ Hi; fin.
 - (* Kensurestackcapacity *) by move=> n [<-] _ Hi; fin.
 - (* Kproj *) by move=> n [<-] _ Hi; fin.
+- (* Kbranch *) by move=> l [<-] _ Hi; fin.
+- (* Kmkparray *) by move=> [<-] _ Hi; fin.
 Qed.
 
 Lemma placed_table tbl first k q :
@@ -1000,7 +1007,7 @@ case: i Hi => //.
       by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pushoffsetclosure Hd Hv.
     * (* PUSHCONST, PUSHGETGLOBAL *)
       case: Es => Eits /app_eq_r EW; subst its W2.
-      case: cst Hits Hex => [k|s0|ind|v|ui|uu] Hits Hex.
+      case: cst Hits Hex => [k|s0|ind|v|ui|uu|bs] Hits Hex.
       { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
         rw /= Hk in Hex; case: Hex => <-.
         have Hd := decode_pushconst_win k q Hk Hits.
@@ -1031,7 +1038,7 @@ case: i Hi => //.
   have [Hd _] := decode_instr (Koffsetclosure n) _ q [] erefl erefl ltac:(by rw app_nil_r).
   by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_offsetclosure Hd Hv.
 - (* Kconst *)
-  case=> [k|s0|ind|v|ui|uu] _ [<-] /app_eq_r -> Hits Hex.
+  case=> [k|s0|ind|v|ui|uu|bs] _ [<-] /app_eq_r -> Hits Hex.
   { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
     rw /= Hk in Hex; case: Hex => <-.
     have [Hd _] := decode_instr (Kconst (Const_b0 k)) _ q [] erefl (Hk : instr_ok (Kconst (Const_b0 k)))
@@ -1178,7 +1185,7 @@ case: i => //.
 - by move=> /regs_eq_false ->.
 - by move=> n /regs_eq_false ->.
 - by move=> n /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
-- by case=> [k'|s'|i'|v'|u'|w'] /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
+- by case=> [k'|s'|i'|v'|u'|w'|b'] /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
 - by move=> kn /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
 Qed.
 
@@ -1305,7 +1312,7 @@ Lemma accu_dead_window k :
   is_accu_dead k -> exists k1, k = k1 ++ (step1 (Kpush :: k)).2 /\ k1 <> [].
 Proof.
 destruct k as [|i0 c0]; first done.
-destruct i0 as [| n | n | | | | | | | | | | | n | | | | | cst | | | | | | | | | | | kn | ]; try done; move=> _;
+destruct i0 as [| n | n | | | | | | | | | | | n | | | | | cst | | | | | | | | | | | kn | | | | ]; try done; move=> _;
   simpl.
 - have := push_acc_chain_suffix n c0 1.
   case: (push_acc_chain n c0 1) => nb c' [_ E]; case: (_ || _) => /=.

@@ -60,6 +60,20 @@
       "The store" below), which holds its atom and its arguments. Every
       other value is immutable, and a tree.
 
+    - a primitive array, an OCaml ['a Parray.t] handle (a block of tag 0
+      and size 1, parray.ml:82-87) whose logical value has the elements
+      [es] and the default [d], is [Varray es d]: the result of an OCaml
+      call (make, set, copy), or the handle of a non-constant literal once
+      built ([Imkparray], Machine.v). Its internals belong to the OCaml
+      side, which mutates them (rerooting), so it has no field and no tag
+      here: the instructions that read a header or a field are stuck on
+      it, as the VM never reads them on a well-typed array;
+    - the OCaml closure of an operation on arrays that the linker puts in
+      the global data ([Vmvalues.parray_*], vmsymtable.ml:213-252) is
+      [Vcamlprim op]. Only CHECKCAMLCALL reads it; it has no field, no
+      tag and no code pointer here, so GETGLOBAL on it is stuck (the
+      compiler never emits it).
+
     Room left for later extensions (not defined here):
     - the atoms with tags 3-7 ([ATOM_PROJ_TAG] .. [ATOM_COFIXEVALUATED_TAG],
       rocq_values.h:24-28) are [Vblock]s whose fields are VM values. The
@@ -73,6 +87,7 @@
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From Corelib Require Import PrimInt63.
+From VMC.Spec Require Import ArrOps.
 From VMC.Machine Require Export PrimInt.
 Import ListNotations.
 
@@ -105,7 +120,9 @@ Inductive value : Type :=
 | Vinfix (cps : list codeptr) (env : list value) (i : nat)
 | Vcodes (cps : list codeptr)
 | Vref (l : nat)
-| Vextra (n : nat).
+| Vextra (n : nat)
+| Varray (es : list value) (d : value)
+| Vcamlprim (op : arr_op).
 
 (** Immediates are written as [int] literals: [Vint 3] is [Vint 3%uint63]. *)
 Arguments Vint i%_uint63_scope.

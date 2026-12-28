@@ -529,9 +529,10 @@ Lemma globals_tailcall relocs i a k :
   nth_error (globals ge relocs) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof.
 rw /globals nth_error_map.
-case: nth_error => [[ann|[t|s|ind|v|ui|uu]|kn]|] //= [<-] //.
 have Hv c : Some (Emit.value_of_sconst c) <> Some (Vforeign k).
   by case: c => [t|tag args|ui] //=; rw /Emit.block_val; case: Nat.ltb.
+case: nth_error => [[ann|[t|s|ind|v|ui|uu|bs]|kn|o]|] //= [<-] //.
+2: by case: bs => [|c1 [|c bs]] //= E; exact: Hv c E.
 case: v => [t|tag args|ui] //=; rw /Emit.block_val; case: Nat.ltb => /=.
 - by case: args => [|c1 [|c args]] //= E; exact: Hv c E.
 - by case: args => [|c args] //= E; exact: Hv c E.

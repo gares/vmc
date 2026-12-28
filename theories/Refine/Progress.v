@@ -426,7 +426,7 @@ Section progress.
                            (Z.of_nat x2) stk3 b1 b2 b3 H1 H2).
         all: first [exact Hop | exact: collect_id | eassumption | done | (rw ?length_map in Lsr; lia)].
       + (* not an accumulator *)
-        case Ef: field => [[ofs| | | | | | | | |?]|] //. case Eo: M.offset_closure => [env'|] //= [<-] /=.
+        case Ef: field => [[ofs| | | | | | | | |?| |]|] //. case Eo: M.offset_closure => [env'|] //= [<-] /=.
         case: (field_inv_ptr _ _ _ _ _ He Ef) => be [k [bl [wf [Ee [Hk [Hbe [Hwf Hr]]]]]]].
         inversion Hr; subst wf.
         case: (offset_closure_inv _ _ _ _ _ He Eo) => be' [k' [bl' [Ee' [_ [Hbe' [_ Hk']]]]]].

@@ -44,6 +44,7 @@ From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
 From Corelib Require Uint63Axioms.
+From VMC.Spec Require Import ArrOps.
 From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Machine Require Dyn.
 From VMC.Lambda Require Import Syntax.
@@ -145,22 +146,24 @@ Qed.
 
 Lemma eqb_structured_constant_eq c1 c2 : eqb_structured_constant c1 c2 -> c1 = c2.
 Proof.
-case: c1 c2 => [k1|s1|i1|v1|u1|l1] [k2|s2|i2|v2|u2|l2] H; try discriminate H.
+case: c1 c2 => [k1|s1|i1|v1|u1|l1|b1] [k2|s2|i2|v2|u2|l2|b2] H; try discriminate H.
 - by rw ((proj1 (Nat.eqb_eq k1 k2)) H).
 - by rw (eqb_eq s1 s2 H).
 - by rw (eqb_eq i1 i2 H).
 - by rw (eqb_sconst_eq v1 v2 H).
 - by rw (Uint63Axioms.eqb_correct u1 u2 H).
 - by rw (eqb_eq l1 l2 H).
+- by have [->] := eqb_sconst_eq (SCblock 0 b1) (SCblock 0 b2) H.
 Qed.
 
 Lemma eqb_reloc_info_eq r1 r2 : eqb_reloc_info r1 r2 -> r1 = r2.
 Proof.
-case: r1 r2 => [[t1 c1 m1]|k1|kn1] [[t2 c2 m2]|k2|kn2] //=.
+case: r1 r2 => [[t1 c1 m1]|k1|kn1|o1] [[t2 c2 m2]|k2|kn2|o2] //=.
 - rw /eqb_annot_switch /= => /andP [/andP [/eqb_reloc_table_eq -> /Bool.eqb_prop ->]
     /Nat.eqb_eq ->] //.
 - by move=> /eqb_structured_constant_eq ->.
 - by move=> H; rw (eqb_eq kn1 kn2 H).
+- by move=> /arr_op_eqb_spec ->.
 Qed.
 
 Lemma find_reloc_spec r tbl k i :
@@ -210,7 +213,7 @@ have Hsh : forall ws0 w, (forall k, fetch c (pos + Z.of_nat k) = nth_error (w ::
     fetch c pos = Some w /\ forall k, fetch c (pos + 1 + Z.of_nat k) = nth_error ws0 k.
   move=> ws0 w Hc; split; first by have := Hc 0; rw Z.add_0_r.
   by move=> k; have := Hc (S k); rw (_ : (pos + Z.of_nat (S k) = pos + 1 + Z.of_nat k)%Z) //; lia.
-case: it => [w|l back|l|r] /=.
+case: it => [w|l back|l|r|] /=.
 - case E: assemble => [ws0 r0] [<- <-] Hc HF Hl.
   have [Hf Hc'] := Hsh _ _ Hc.
   have [Hp HR] := IH _ _ _ _ E Hc' HF Hl.
@@ -232,6 +235,7 @@ case: it => [w|l back|l|r] /=.
     by rw length_map; apply: nth_error_Some_length (_ : nth_error r0 id = Some r);
       rw HR2 nth_error_app1 //; apply: nth_error_Some_length Hid.
   by rw nth_error_map HR2 nth_error_app1 ?Hid //; apply: nth_error_Some_length Hid.
+- by move=> E Hc HF; rw Z.add_0_r => Hl; exact: IH _ _ _ _ E Hc HF Hl.
 Qed.
 
 (** Assembling a concatenation. *)
@@ -244,7 +248,7 @@ elim: a pos relocs => [|it a IH] pos relocs /=.
   by rw Z.add_0_r; case: assemble.
 have E1 : (pos + (1 + isize a) = pos + 1 + isize a)%Z by lia.
 have E0 : (pos + (0 + isize a) = pos + isize a)%Z by lia.
-case: it => [w|l bk|l|r]; cbn [assemble item_size]; rw ?E1 ?E0 ?IH.
+case: it => [w|l bk|l|r|]; cbn [assemble item_size]; rw ?E1 ?E0 ?IH.
 - case: (assemble lbls (pos + 1) a relocs) => ws1 r1.
   by case: (assemble lbls (pos + 1 + isize a) b r1).
 - case: (assemble lbls (pos + 1) a relocs) => ws1 r1.
@@ -252,6 +256,7 @@ case: it => [w|l bk|l|r]; cbn [assemble item_size]; rw ?E1 ?E0 ?IH.
 - by [].
 - case: enter => id r0. rw IH. case: (assemble lbls (pos + 1) a r0) => ws1 r1.
   by case: (assemble lbls (pos + 1 + isize a) b r1).
+- by [].
 Qed.
 
 (** [assemble] only adds relocations. *)
@@ -260,13 +265,14 @@ Lemma assemble_relocs lbls pos its relocs ws relocs' :
 Proof.
 elim: its pos relocs ws relocs' => [|it its IH] pos relocs ws relocs' /=.
   by case=> _ <-; exists []; rw app_nil_r.
-case: it => [w|l bk|l|r]; cbn [assemble].
+case: it => [w|l bk|l|r|]; cbn [assemble].
 - by case E: assemble => [ws0 r0] [_ <-]; exact: IH E.
 - by case E: assemble => [ws0 r0] [_ <-]; exact: IH E.
 - exact: IH.
 - case Ee: enter => [id r1]; case E: assemble => [ws0 r0] [_ <-].
   have [[R1 HR1] _] := enter_spec _ _ _ _ Ee.
   have [R2 ->] := IH _ _ _ _ E. by exists (R1 ++ R2); rw HR1 app_assoc.
+- exact: IH.
 Qed.
 
 Lemma label_positions_app q a b :
@@ -275,7 +281,7 @@ Proof.
 elim: a q => [|it a IH] q /=; first by rw Z.add_0_r.
 have E1 : (q + (1 + isize a) = q + 1 + isize a)%Z by lia.
 have E0 : (q + (0 + isize a) = q + isize a)%Z by lia.
-by case: it => [w|l bk|l|r]; cbn [item_size]; rw ?E1 ?E0 IH.
+by case: it => [w|l bk|l|r|]; cbn [item_size]; rw ?E1 ?E0 ?Z.add_0_r IH.
 Qed.
 
 Lemma assoc_label_app_in l A B :
@@ -315,13 +321,14 @@ Lemma placed_lpos ge c gd lpos lpos' q its :
   placed ge c gd lpos q its -> placed ge c gd lpos' q its.
 Proof.
 elim: its q => [|it its IH] q //=.
-case: it => [w|l bk|l|r] /= Hl.
+case: it => [w|l bk|l|r|] /= Hl.
 - by case=> H1 H2; split => //; apply: IH H2 => l' H; apply: Hl.
 - case=> H1 H2; split; first by rw -(Hl l (or_introl erefl)).
   by apply: IH H2 => l' H; apply: Hl; right.
 - case=> H1 H2; split; first by rw -(Hl l (or_introl erefl)).
   by apply: IH H2 => l' H; apply: Hl; right.
 - by case=> H1 H2; split => //; apply: IH H2.
+- exact: IH.
 Qed.
 
 Lemma fetch_prefix c c' q w : is_prefix c c' -> fetch c q = Some w -> fetch c' q = Some w.
@@ -340,12 +347,13 @@ Lemma placed_prefix ge c c' gd gd' lpos q its :
   placed ge c gd lpos q its -> placed ge c' gd' lpos q its.
 Proof.
 move=> Hc Hg; elim: its q => [|it its IH] q //=.
-case: it => [w|l bk|l|r] /=.
+case: it => [w|l bk|l|r|] /=.
 - by case=> H1 H2; split; [exact: fetch_prefix Hc H1|exact: IH].
 - by case=> H1 H2; split; [exact: fetch_prefix Hc H1|exact: IH].
 - by case=> H1 H2; split => //; exact: IH.
 - case=> [[id [H1 H2]] H3]; split; last exact: IH.
   by exists id; split; [exact: fetch_prefix Hc H1|exact: nth_error_prefix Hg H2].
+- exact: IH.
 Qed.
 
 (** ** The whole program *)

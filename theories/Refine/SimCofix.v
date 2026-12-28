@@ -335,7 +335,7 @@ Section sim_cofix.
              pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep.
       case: Hpc Hstep => [[-> Hf] Hstep|[_ //]]. move: Hstep; dec Hf.
       rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      case: accu Ha => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?] Ha; cbn beta iota => //.
+      case: accu Ha => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?|? ?|?] Ha; cbn beta iota => //.
       case En: (Z.to_nat n) => [|[|[|?]]]; cbn beta iota => //.
       case: sp Hst => [|[a|?|?] sp] Hst; cbn beta iota => //.
       case Esa: (set_atom sto l a) => [sto'|] //= [<-].

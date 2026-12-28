@@ -11,7 +11,8 @@ have Hl fs : list_all value (fun v => In (LForeign k) (leaves v) <-> In k (fkeys
 { elim=> {fs} [|w Hw fs _ IH] //=. by rw !in_app_iff Hw IH. }
 elim/value_ind: v => /=; try by move=> *; apply: Hl.
 all: try by move=> *; split=> -[].
-move=> k'. split=> -[H|[]]; left; congruence.
+- move=> k'. split=> -[H|[]]; left; congruence.
+- move=> es Hes d Hd. by rw !in_app_iff (Hl _ Hes) Hd.
 Qed.
 
 Lemma fv_fkeys P L v :

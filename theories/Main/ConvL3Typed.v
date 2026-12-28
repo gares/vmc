@@ -517,21 +517,21 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R sl X h f v /\
     is_fun3 d = is_clos v /\ exists w, apply_sl sl v [fresh_var k] w /\ vready Σ sl (S k) w.
 { case: Ha Hd => [f h1 r1 Haf|w0 a stk h1 r1 Haf|w0 f0 o h1 r1 Haf|w0 cf0 o h1 r1 Haf] /=.
   - move=> [Hr [ρ [n [b Ev]]]]; subst v; exists f; do 3 (split => //).
-    inversion Hy as [ρ' n' b' Hc| | | | | |]; subst.
+    inversion Hy as [ρ' n' b' Hc| | | | | | |]; subst.
     have [Hnw Hres] := clos_reentry Σ wfΣ Hmk HPT sl k ρ n b 1 Hc ltac:(lia) ltac:(case: Hc; lia).
     have [w Hw] := back_apply3 ge D (ccode Σ) R sl X h f _ k 1 h1 r1 Hok Hr Hs Haf ltac:(lia) Hnw.
     exists w; split => //; rw -Nat.add_1_r; apply: Hres.
     exact: (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw.
   - move=> [Hr [la [args [lh [lstk [Ev _]]]]]]; subst v; exists w0; do 3 (split => //).
     exists (Vaccu la (args ++ [fresh_var k])); split; first by apply: sl_apply_accu.
-    inversion Hy as [| | |a' args' Ha' Hargs| | |]; subst.
+    inversion Hy as [| | |a' args' Ha' Hargs| | | |]; subst.
     rw -Nat.add_1_r; apply: rd_accu; first exact: (vready_weaken_all Σ wfΣ HPT sl k 1).2.
     move=> v; rw in_app_iff => -[Hv|[<-|//]]; first exact: (vready_weaken Σ wfΣ HPT sl _ _ _ (Hargs _ Hv)).
     exact: vready_fresh.
   - (* a fixpoint ([apply_whd] on [Vfix]) *)
     move=> [Hr [ρ [defs [i [args [Ev _]]]]]]; rw Ev in Hy Hr *; exists w0.
     do 3 (split => //).
-    inversion Hy as [| | | |? ? ? ? Hft _| |]; subst.
+    inversion Hy as [| | | |? ? ? ? Hft _| | |]; subst.
     have [Hnw Hres] := fix_eta_reentry Σ wfΣ Hmk HPT sl k ρ defs i args Hft.
     have [w Hw] := back_apply3 ge D (ccode Σ) R sl X h w0 _ k 1 h1 r1 Hok Hr Hs Haf ltac:(lia) Hnw.
     exists w; split => //; apply: Hres.
@@ -539,7 +539,7 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R sl X h f v /\
   - (* a cofixpoint ([apply_whd] on [Vcofix]): the accumulator of its cell is applied *)
     move=> [Hr [ρ [defs [i [args [Ev _]]]]]]; rw Ev in Hy Hr Heta *; exists w0.
     do 3 (split => //).
-    inversion Hy as [| | | | |? ? ? ? Hct Hya|]; subst.
+    inversion Hy as [| | | | |? ? ? ? Hct Hya| |]; subst.
     have Hp := Heta _ _ _ _ erefl.
     have [ty [bd [ids [b [Hd [Hb Hlt]]]]]] := Hp.
     exists (Vcofix ρ defs i (args ++ [fresh_var k])); split.
@@ -561,7 +561,7 @@ Lemma fun_side_r (R : rside) sl X h k f ρ n b m h' r :
     vready Σ sl (k + m) w.
 Proof.
 move=> Hok Hg Hy Hf Hm Hmn Haf.
-inversion Hy as [ρ' n' b' Hc| | | | | |]; subst.
+inversion Hy as [ρ' n' b' Hc| | | | | | |]; subst.
 have [Hnw Hres] := clos_reentry Σ wfΣ Hmk HPT sl k ρ n b m Hc Hm Hmn.
 have [w Hw] := back_apply3 ge D (ccode Σ) R sl X h f _ k m h' r Hok Hf Hg Haf Hm Hnw.
 have Hp := reentry_apply (UB := ccode_univs_bounded Σ UB) (GG := GG) ge D (ccode Σ) R sl X h f _ k m h' r w Hok Hf Hg Haf Hw.
@@ -613,7 +613,7 @@ Proof.
 move=> Hs [x [Hx Hv]] Hw; case: d Hw => // w0 cf0 o Hw ρ defs i args Ev; subst v.
 inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht]; subst.
 move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl|]; subst.
+inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
 inversion Hx as [| | | | | | | | |l' b' Hlb|]; subst.
 have [cl0 [wa [ws [Hcl0 [Hb' [Hwat Hws]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
@@ -1328,7 +1328,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
     [_ [ρ1 [defs1 [i1 [args1 [E1 [Hf1 Ea1]]]]]]] [_ [ρ2 [defs2 [i2 [args2 [E2 [Hf2 Ea2]]]]]]]
     _ _ Hy1 Hy2.
   subst v1 v2 args1 args2.
-  inversion Hy1 as [| | | |? ? ? ? Hft1 _| |]; inversion Hy2 as [| | | |? ? ? ? Hft2 _| |]; subst.
+  inversion Hy1 as [| | | |? ? ? ? Hft1 _| | |]; inversion Hy2 as [| | | |? ? ? ? Hft2 _| | |]; subst.
   have [Ei Hcf] := IHfix sl X1 X2 ρ1 defs1 i1 [] ρ2 defs2 i2 [] Hs1 Hs2 Hf1 Hf2 Hft1 Hft2.
   subst i2; apply: cww_fix Hcf _; constructor.
 - (* cw3_fix_app *)
@@ -1336,7 +1336,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
     [_ [ρ1 [defs1 [i1 [args1 [E1 [Hf1 Ea1]]]]]]] [_ [ρ2 [defs2 [i2 [args2 [E2 [Hf2 Ea2]]]]]]]
     _ _ Hy1 Hy2.
   subst v1 v2.
-  inversion Hy1 as [| | | |? ? ? ? Hft1 Hya1| |]; inversion Hy2 as [| | | |? ? ? ? Hft2 Hya2| |]; subst.
+  inversion Hy1 as [| | | |? ? ? ? Hft1 Hya1| | |]; inversion Hy2 as [| | | |? ? ? ? Hft2 Hya2| | |]; subst.
   have [Ei Hcf] := IHfix sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2 Hf1 Hf2 Hft1 Hft2.
   subst i2; apply: cww_fix Hcf _.
   exact: (IHargs sl X1 X2 _ _ Hs1 Hs2 (Forall2_rreads_U ge1 _ _ _ _ _ _ Ea1) (Forall2_rreads_U ge2 _ _ _ _ _ _ Ea2) Hya1 Hya2).
@@ -1344,7 +1344,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   move=> pb k h1 w1 cf1 h2 w2 cf2 _ IHcofix sl X1 X2 v1 v2 Hs1 Hs2
     [_ [ρ1 [defs1 [i1 [args1 [E1 Ea1]]]]]] [_ [ρ2 [defs2 [i2 [args2 [E2 Ea2]]]]]] Hc1 Hc2 Hy1 Hy2.
   subst v1 v2 args1 args2.
-  inversion Hy1 as [| | | | |? ? ? ? Hct1 _|]; inversion Hy2 as [| | | | |? ? ? ? Hct2 _|]; subst.
+  inversion Hy1 as [| | | | |? ? ? ? Hct1 _| |]; inversion Hy2 as [| | | | |? ? ? ? Hct2 _| |]; subst.
   have [Ei Hcf] := IHcofix sl X1 X2 ρ1 defs1 i1 [] ρ2 defs2 i2 [] Hs1 Hs2
     (Hc1 _ _ _ _ erefl) (Hc2 _ _ _ _ erefl) Hct1 Hct2.
   subst i2; apply: cww_cofix Hcf _; constructor.
@@ -1352,7 +1352,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   move=> pb k h1 w1 cf1 a1 h2 w2 cf2 a2 _ _ IHcofix _ IHargs sl X1 X2 v1 v2 Hs1 Hs2
     [_ [ρ1 [defs1 [i1 [args1 [E1 Ea1]]]]]] [_ [ρ2 [defs2 [i2 [args2 [E2 Ea2]]]]]] Hc1 Hc2 Hy1 Hy2.
   subst v1 v2.
-  inversion Hy1 as [| | | | |? ? ? ? Hct1 Hya1|]; inversion Hy2 as [| | | | |? ? ? ? Hct2 Hya2|]; subst.
+  inversion Hy1 as [| | | | |? ? ? ? Hct1 Hya1| |]; inversion Hy2 as [| | | | |? ? ? ? Hct2 Hya2| |]; subst.
   have [Ei Hcf] := IHcofix sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2
     (Hc1 _ _ _ _ erefl) (Hc2 _ _ _ _ erefl) Hct1 Hct2.
   subst i2; apply: cww_cofix Hcf _.

@@ -30,6 +30,7 @@ Fixpoint leaves (v : value) : list leaf :=
   | Vforeign k => [LForeign k]
   | Vref l => [LRef l]
   | Vblock _ fs | Vclos _ _ fs | Vinfix _ fs _ => flat_map leaves fs
+  | Varray es d => flat_map leaves es ++ leaves d
   | _ => []
   end.
 
@@ -146,7 +147,7 @@ Qed.
 Lemma sfield_fv σ v n w : stok σ -> fv v -> sfield σ v n = Some w -> fv w.
 Proof.
 move=> Hσ.
-case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_fv Hv.
+case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn|? ?|?] Hv; try exact: field_fv Hv.
 move=> /=. case E: nth_error => [cl|] //.
 move: (Hσ _ _ (proj1 (fv_ref l) Hv) E) => [Hat Hargs].
 case: n => [|[|n]] // => [[<-]|E']; first exact: fv_int.

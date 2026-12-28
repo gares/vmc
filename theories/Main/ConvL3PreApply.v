@@ -99,7 +99,7 @@ Lemma read_fix_reads_fgn (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
     (forall key, In key (flat_map fkeys fvs) -> inert h (rs_fw R key)).
 Proof.
 move=> Hfw [x [Hx [Hv Hfx]]] Hrf.
-move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |md ? ? ? lbls FVT ? tcs0 Hfc Hmo Hwf HFV Huf| | | | | |]; subst => //.
+move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |md ? ? ? lbls FVT ? tcs0 Hfc Hmo Hwf HFV Huf| | | | | | |]; subst => //.
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 move: Hx; rw /rrepr /fixv => Hx.
@@ -610,7 +610,7 @@ Lemma fun_side_pre sl X h k f ρ n b m h' r :
     vready Σ sl (k + m) w.
 Proof.
 move=> Hs Hg Hwf Hy Hf Hm Hmn Haf.
-inversion Hy as [ρ' n' b' Hc| | | | | |]; subst.
+inversion Hy as [ρ' n' b' Hc| | | | | | |]; subst.
 have [Hnw Hres] := clos_reentry Σ wfΣ Hmk HPT sl k ρ n b m Hc Hm Hmn.
 have [w Hw] := back_apply3 ge D (ccode Σ) R sl X h f _ k m h' r HR (rreads_of_fgn _ _ _ _ _ _ _ Hf)
   Hs Haf Hm Hnw.
@@ -644,7 +644,7 @@ have Hgen : forall f h1 r1, rreads_fgn ge R sl X h f v -> wok B (sn_m X) h f ->
   by split => //; apply: (machine_apply_of_ok gem Σ Hgem (UB := UB) (GG := GGm)). }
 case: Ha Hd Hwd Hfg => [f h1 r1 Haf|w0 a stk h1 r1 Haf|w0 f0 o h1 r1 Haf|w0 cf0 o h1 r1 Haf] /=.
 - move=> [Hr [ρ [n [b Ev]]]] Hw Hfg; subst v.
-  inversion Hy as [ρ' n' b' Hc| | | | | |]; subst.
+  inversion Hy as [ρ' n' b' Hc| | | | | | |]; subst.
   have [Hnw Hres] := clos_reentry Σ wfΣ Hmk HPT sl k ρ n b 1 Hc ltac:(lia) ltac:(case: Hc; lia).
   have [w Hw'] := back_apply3 ge D (ccode Σ) R sl X h f _ k 1 h1 r1 HR Hr Hs Haf ltac:(lia) Hnw.
   have Hy1 : vready Σ sl (S k) w.
@@ -656,7 +656,7 @@ case: Ha Hd Hwd Hfg => [f h1 r1 Haf|w0 a stk h1 r1 Haf|w0 f0 o h1 r1 Haf|w0 cf0 
   have Hex : exists w, apply_sl (ccode Σ) sl (Vaccu la args) [fresh_var k] w /\
       vready Σ sl (S k) w.
   { exists (Vaccu la (args ++ [fresh_var k])); split; first by apply: sl_apply_accu.
-    inversion Hy as [| | |a' args' Ha' Hargs| | |]; subst.
+    inversion Hy as [| | |a' args' Ha' Hargs| | | |]; subst.
     rw -Nat.add_1_r; apply: rd_accu; first exact: (vready_weaken_all Σ wfΣ HPT sl k 1).2.
     move=> v; rw in_app_iff => -[Hv|[<-|//]].
       exact: (vready_weaken Σ wfΣ HPT sl _ _ _ (Hargs _ Hv)).
@@ -665,7 +665,7 @@ case: Ha Hd Hwd Hfg => [f h1 r1 Haf|w0 a stk h1 r1 Haf|w0 f0 o h1 r1 Haf|w0 cf0 
   split; first exact: aw_accu.
   by case: Hp => w' [H1 [H2 H3]]; exists w'.
 - move=> [Hr [ρ [defs [i [args [Ev _]]]]]] [Hw _] Hfg; rw Ev in Hy Hr Hgen Hfg *.
-  inversion Hy as [| | | |? ? ? ? Hft _| |]; subst.
+  inversion Hy as [| | | |? ? ? ? Hft _| | |]; subst.
   have [Hnw Hres] := fix_eta_reentry Σ wfΣ Hmk HPT sl k ρ defs i args Hft.
   have [w Hw'] := back_apply3 ge D (ccode Σ) R sl X h w0 _ k 1 h1 r1 HR Hr Hs Haf ltac:(lia) Hnw.
   have [Ha' Hp] := Hgen w0 h1 r1 (Hfg _ erefl) Hw Haf
@@ -673,7 +673,7 @@ case: Ha Hd Hwd Hfg => [f h1 r1 Haf|w0 a stk h1 r1 Haf|w0 f0 o h1 r1 Haf|w0 cf0 
   split; first exact: aw_fix.
   by case: Hp => w' [H1 [H2 H3]]; exists w'.
 - move=> [Hr [ρ [defs [i [args [Ev _]]]]]] [Hw _] Hfg; rw Ev in Hy Hr Heta Hgen Hfg *.
-  inversion Hy as [| | | | |? ? ? ? Hct Hya|]; subst.
+  inversion Hy as [| | | | |? ? ? ? Hct Hya| |]; subst.
   have Hcp := Heta _ _ _ _ erefl.
   have [ty [bd [ids [b [Hd [Hb Hlt]]]]]] := Hcp.
   have Hex : exists w, apply_sl (ccode Σ) sl (Vcofix ρ defs i args) [fresh_var k] w /\

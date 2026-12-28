@@ -355,7 +355,7 @@ have [xs [Ex Hxs]] : exists xs, x = Values.Vblock 0 xs /\ Forall2 (rrepr R X h) 
 subst x; inversion Hxs as [|x0 q' xs' ws' Hx0 Hxs']; subst.
 inversion Hxs' as [|x1 l1 xs1 ws1 Hx1 Hn]; subst; inversion Hn; subst.
 case: Hv => [Hv|[u [-> E]]].
-- exfalso; rw /rs_vrel in Hv; inversion Hv as [|t vs ws2 _ Hne Hf E| | | | | | | | | |]; subst.
+- exfalso; rw /rs_vrel in Hv; inversion Hv as [|t vs ws2 _ Hne Hf E| | | | | | | | | | |]; subst.
   move: H; rw /block_val; case: Nat.ltb => -[Et Ews].
   2: by move: Et; rw /last_non_constant_constructor_tag; lia.
   subst ws2; inversion Hf as [|v0 w0 vs0 ws0 H1]; subst.
