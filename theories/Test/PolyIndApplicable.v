@@ -351,11 +351,13 @@ Lemma converted pb lam1 vals1 mem1 fin1 lam2 vals2 mem2 fin2 :
     (rs_side (ge_of vals2) (R_of lam2 vals2 mem2)) pb 0
     (Model.st_heap fin1) (Model.st_accu fin1) (Model.st_heap fin2) (Model.st_accu fin2).
 Proof.
-move=> H; apply: (ConvL3Run.conv3_run_inst_sound _ D relw _ _ _ _ poly ipoly 100 fuel _ _ _ _ _ _ _ _ _ _ H).
+move=> H; apply: (ConvL3Run.conv3_run_inst_sound _ D relw _ _ _ _ poly ipoly 100 fuel _ _ _ _ _ _ _ _ _ _ _ _ H).
 - exact: ConvL3Run.sort_leb_sound.
 - exact: dec_rel_mono.
 - exact: dec_rel_int.
 - by move=> n; exists (Z.of_nat (4 * n)); apply: fw_int; apply: is_relkey_var.
+- by move=> n p; rw /P_of compile_program_fast_ok.
+- by move=> n p; rw /P_of compile_program_fast_ok.
 Qed.
 
 Example test_val : run_test Conv lam_v vals_v mem_v fin_v lam_2 vals_2 mem_2 fin_2 = ConvL3Check.VConv.

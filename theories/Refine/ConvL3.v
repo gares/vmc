@@ -38,9 +38,10 @@
       ACCUMULATE), the roots [sd_gdp] ([rocq_global_data], [rocq_atom_tbl]), and the
       positions of vm.ml's code fragments [stop] ([sd_stop]) and
       [popstop_code n] ([sd_popstop n]; [None] when the side has no such
-      fragment), which the real VM allocates outside the program and the
-      code image has at its end ([Emit.static_code], [Reentry.stop_at],
-      [Reentry.popstop_at]).
+      fragment) and [relaccu_code n] ([sd_makeaccu n]), which the real VM
+      allocates outside the program and the code image has at its end
+      ([Emit.static_code], [Reentry.stop_at], [Reentry.popstop_at],
+      [Popstop.makeaccu_pos_at]).
     - The OCaml payloads ([odec]): the VM never inspects the payload of an
       atom ([Aid key], [Aind ind], [Asort s]); [vconv.ml] does. [dec_rel],
       [dec_const], [dec_ind], [dec_sort] read the payload word of an atom
@@ -184,12 +185,13 @@
       the code of [f] in [fix_self f]; the model runs the partial
       application [w] itself ([aw_fix], [apply_varray]), whose RESTART
       pushes the same arguments: the same state after one step.
-    - {b MAKEACCU fragments}: [relaccu_code] allocates them outside the
-      program; the model takes any position of the code holding
-      [MAKEACCU n] ([makeaccu_at]), as it takes [sd_stop] for [stop].
+    - {b MAKEACCU fragments}: [relaccu_code n] allocates a code block for
+      the level [n] on demand, outside the program; the model takes the
+      position [sd_makeaccu n] of the side, which must hold [MAKEACCU n]
+      ([makeaccu_at]), as it takes [sd_stop] for [stop].
       [Emit.static_code] puts the fragments of the levels
-      [n < ge_makeaccu ge] at the end of the code image
-      ([Emit.makeaccu_pos], [Popstop.makeaccu_pos_at]). A comparison that
+      [n < ge_makeaccu ge] at the end of the code image, at
+      [Emit.makeaccu_pos] ([Popstop.makeaccu_pos_at]). A comparison that
       needs a larger level has no [conv3] derivation for this [ge]; vm.ml
       has no bound, and the theorems hold for every [ge_makeaccu].
     - {b Products}: [whd_val] reads every block of tag 0 and size other
@@ -280,13 +282,16 @@ Abbreviation heap := (gmap blk block).
 (** ** Parameters *)
 
 (** One side of the comparison: its code, the static [accumulate] code,
-    [rocq_global_data] and [rocq_atom_tbl], and vm.ml's [stop] and [popstop_code n]. *)
+    [rocq_global_data] and [rocq_atom_tbl], and vm.ml's [stop], [popstop_code n]
+    and [relaccu_code n] ([sd_makeaccu n]; [None] when the side has no such
+    fragment). *)
 Record side := mk_side {
   sd_prog : list Z;
   sd_acc : Z;
   sd_gdp : iroots;
   sd_stop : Z;
-  sd_popstop : nat → option Z }.
+  sd_popstop : nat → option Z;
+  sd_makeaccu : nat → option Z }.
 
 (** How [vconv.ml] reads the OCaml payloads of the atoms. *)
 Record odec := mk_odec {
@@ -735,12 +740,13 @@ Fixpoint set_codes (j : nat) (ps : list Z) (fs : list word) : list word :=
   end.
 
 (** [relaccu_code n] (vmvalues.ml:545-556): a code fragment [MAKEACCU n]
-    ([rocq_makeaccu], rocq_fix_code.c:68-77), which vm.ml allocates
-    outside the program: the model takes any position of the code that
-    holds it. The code image has one for each level [n < ge_makeaccu ge],
-    at [Emit.makeaccu_pos] ([Popstop.makeaccu_pos_at]). *)
+    ([rocq_makeaccu], rocq_fix_code.c:68-77), which vm.ml allocates on
+    demand outside the program: the model takes the position
+    [sd_makeaccu n] of the side, which must hold it. The code image has
+    one for each level [n < ge_makeaccu ge], at [Emit.makeaccu_pos]
+    ([Popstop.makeaccu_pos_at]). *)
 Definition makeaccu_at (p : Z) (n : nat) : Prop :=
-  is_op (sd_prog Sd) p MAKEACCU = true ∧ operand (sd_prog Sd) (p + 1) = Some (Z.of_nat n).
+  sd_makeaccu Sd n = Some p ∧ is_op (sd_prog Sd) p MAKEACCU = true ∧ operand (sd_prog Sd) (p + 1) = Some (Z.of_nat n).
 
 (** [mk_fix_body k ndef fb] (vmvalues.ml:558-569) on the block of fields
     [fs] whose functions have the code pointers [cs] and whose info word

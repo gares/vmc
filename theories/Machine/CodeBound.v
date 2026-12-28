@@ -659,20 +659,17 @@ all: try by move=> *; repeat match goal with H : _ /\ _ |- _ => case: H => ? ? e
 move=> nc nb [H1 [H2 [H3 H4]]]. do 3 (split=> //). move=> j ofs Hj Hf'. apply: HB. exact: H4 Hj Hf'.
 Qed.
 
-(** ** The MAKEACCU positions
+(** ** The MAKEACCU fragments
 
-    The conversion test builds closures whose code is a MAKEACCU of the
-    code ([mk_fix_body]): with these positions, the boundaries pass the
-    local check when every MAKEACCU reads an entry of the atom table. *)
-Definition is_makeaccu (c : code) (q : Z) : bool :=
-  if decode c (Cpos q) is Some (Imakeaccu _, _) then true else false.
+    The conversion test builds closures whose code is a fragment
+    [MAKEACCU n] ([mk_fix_body]): with the positions [F] of these
+    fragments, the boundaries pass the local check when each of them
+    decodes as a MAKEACCU that reads an entry of the atom table. *)
+Definition with_frags (B : Z -> bool) (F : list Z) (q : Z) : bool := B q || existsb (Z.eqb q) F.
 
-Definition with_makeaccu (B : Z -> bool) (c : code) (q : Z) : bool := B q || is_makeaccu c q.
-
-(** Every MAKEACCU of [c] reads an entry below [na]. *)
-Definition makeaccu_ok (c : code) (na : nat) : bool :=
-  forallb (fun k => if decode c (Cpos (Z.of_nat k)) is Some (Imakeaccu n, _) then Nat.ltb n na else true)
-    (seq 0 (length c)).
+(** Every position of [F] holds a MAKEACCU that reads an entry below [na]. *)
+Definition makeaccu_ok (c : code) (F : list Z) (na : nat) : bool :=
+  forallb (fun q => if decode c (Cpos q) is Some (Imakeaccu n, _) then Nat.ltb n na else false) F.
 
 Lemma decode_range c q d : decode c (Cpos q) = Some d -> 0 <= q < Z.of_nat (length c).
 Proof.
@@ -680,24 +677,27 @@ rw /decode /fetch. case: Z.ltb_spec => Hq //. case E: nth_error => [w|] // _.
 have := nth_error_Some c (Z.to_nat q). rw E => -[H _]. have := H ltac:(done). lia.
 Qed.
 
-Lemma with_makeaccu_range (B : Z -> bool) (c : code) :
-  (forall q, B q -> 0 <= q <= Z.of_nat (length c)) ->
-  forall q, with_makeaccu B c q -> 0 <= q <= Z.of_nat (length c).
+Lemma makeaccu_ok_in c F na q : makeaccu_ok c F na -> In q F ->
+  exists n p, decode c (Cpos q) = Some (Imakeaccu n, p) /\ (n < na)%nat.
 Proof.
-move=> HB q /orP [/HB //|]. rw /is_makeaccu. case E: decode => [d|] // _.
-have := decode_range _ _ _ E. lia.
+move=> /forallb_forall H /H. case: decode => [[[] p]|] //= n /Nat.ltb_lt. by exists p, n.
 Qed.
 
-Lemma lcheck_with_makeaccu (B : Z -> bool) na gd (c : code) :
-  makeaccu_ok c na -> (forall q, B q -> lcheck B 0 gd c q) ->
-  forall q, with_makeaccu B c q -> lcheck (with_makeaccu B c) na gd c q.
+Lemma with_frags_range (B : Z -> bool) c F na : makeaccu_ok c F na ->
+  (forall q, B q -> 0 <= q <= Z.of_nat (length c)) ->
+  forall q, with_frags B F q -> 0 <= q <= Z.of_nat (length c).
 Proof.
-move=> Hm Hc q /orP [Hq|Hq].
+move=> Hm HB q /orP [/HB //|/existsb_exists [x [Hx /Z.eqb_eq Ex]]]; subst x.
+have [n [p [E _]]] := makeaccu_ok_in _ _ _ _ Hm Hx. have := decode_range _ _ _ E. lia.
+Qed.
+
+Lemma lcheck_with_frags (B : Z -> bool) F na gd (c : code) :
+  makeaccu_ok c F na -> (forall q, B q -> lcheck B 0 gd c q) ->
+  forall q, with_frags B F q -> lcheck (with_frags B F) na gd c q.
+Proof.
+move=> Hm Hc q /orP [Hq|/existsb_exists [x [Hx /Z.eqb_eq Ex]]].
 { apply: (lcheck_mono B _ 0); last exact: Hc.
-  - by move=> x Hx; rw /with_makeaccu Hx.
+  - by move=> x Hx; rw /with_frags Hx.
   - lia. }
-move: Hq. rw /is_makeaccu /lcheck. case E: decode => [[i p]|] //. case: i E => // n E _.
-have Hr := decode_range _ _ _ E.
-move/forallb_forall: Hm => /(_ (Z.to_nat q)). rw Z2Nat.id; first lia. rw E => H.
-apply/Nat.ltb_lt. apply: H. apply/in_seq. lia.
+subst x. have [n [p [E Hn]]] := makeaccu_ok_in _ _ _ _ Hm Hx. by rw /lcheck E.
 Qed.

@@ -11,7 +11,8 @@
     terms. Besides the hypotheses of [VmSafe.vm_safe_check_open] on each
     side, it needs one computed check per side,
     [ProgCheck.reentry_check] on the instruction boundaries of the image
-    ([Static.image_bounds]) for an atom table of [na] entries, where [na]
+    ([Static.image_bounds]) and the positions of its MAKEACCU fragments
+    ([Emit.makeaccu_bounds]) for an atom table of [na] entries, where [na]
     is at most the length [N] of the atom table that the loader lays out.
 
     [vm_conv_safe_open] is the same for any OCaml side, from [Top.vm_ran],
@@ -150,7 +151,7 @@ have Hwf' : wf_lam #|rel_env #|Γ| | (rs_lam R) by rw length_rel_env.
 have [W' [w [sf [HW [Hgs [Hvw [Hsto' [Ew [Hh _]]]]]]]]] :=
   compile_program_run (UB := ccode_univs_bounded Σ UB) (GG := GG) ge (rs_lam R) (rs_ak R) (ccode Σ) 0 _ v
     [] (Vint 0) envv 0 [] [] (le_n _) Hwf' Hok (cur_inst_rel_env _) Hcs Hsto Hfv.
-have HB0 : rs_B ge R 0 by rw /rs_B /CodeBound.with_makeaccu Static.bset_0.
+have HB0 : rs_B ge R 0 by rw /rs_B /CodeBound.with_frags Static.bset_0.
 have Hb : CodeBound.binv (rs_B ge R) (mkState (Cpos 0) [] (Vint 0) envv 0 []).
   by apply: (CodeBound.binv_nocode _ _ 0) HB0.
 have Hfgd : Forall (fgn_inert (rs_fw R) (Model.st_heap σ0)) (pg_globals P).
@@ -214,11 +215,11 @@ Lemma pre_ok_check cs ids ss us M ge P lam tab vals efuel fuel k gdp na
     (Hlink : link_check_on P efuel fuel (genv cs ids ss us M Σ) tab vals k lam = true)
     (Hwfb : StaticSyn.wf_branches lam = true)
     (Hcode : ProgCheck.code_check (pg_code P) (pg_globals P) = true)
-    (Hre : ProgCheck.reentry_check (pg_code P) (Static.image_bounds ge lam) na = true) :
+    (Hre : ProgCheck.reentry_check (pg_code P) (Static.image_bounds ge lam) (makeaccu_bounds P) na = true) :
   pre_ok ge R na.
 Proof.
 have Hwf := link_check_on_wf _ _ _ _ _ _ _ _ Hlink.
-have HB q : Static.bset ge lam q -> rs_B ge R q by move=> Hq; rw /rs_B /CodeBound.with_makeaccu Hq.
+have HB q : Static.bset ge lam q -> rs_B ge R q by move=> Hq; rw /rs_B /CodeBound.with_frags Hq.
 subst ge; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
 have [Hsm Hst] := ProgCheck.code_check_ok _ _ Hcode.
 split => //.
@@ -254,8 +255,10 @@ Theorem vm_conv_safe_check_open cs ids ss us pb Γ
     (Hwfb1 : StaticSyn.wf_branches lam1 = true) (Hwfb2 : StaticSyn.wf_branches lam2 = true)
     (Hcode1 : ProgCheck.code_check (pg_code P1) (pg_globals P1) = true)
     (Hcode2 : ProgCheck.code_check (pg_code P2) (pg_globals P2) = true)
-    (Hre1 : ProgCheck.reentry_check (pg_code P1) (Static.image_bounds ge1 lam1) na1 = true)
-    (Hre2 : ProgCheck.reentry_check (pg_code P2) (Static.image_bounds ge2 lam2) na2 = true)
+    (Hre1 : ProgCheck.reentry_check (pg_code P1) (Static.image_bounds ge1 lam1) (makeaccu_bounds P1)
+      na1 = true)
+    (Hre2 : ProgCheck.reentry_check (pg_code P2) (Static.image_bounds ge2 lam2) (makeaccu_bounds P2)
+      na2 = true)
     (Hna1 : na1 <= N1) (Hna2 : na2 <= N2)
     (Hran1 : vm_ran Σ ge1 (dec cs ids ss us) Γ t1 R1 σ01 σ11 r1)
     (Hran2 : vm_ran Σ ge2 (dec cs ids ss us) Γ t2 R2 σ02 σ12 r2)
@@ -296,8 +299,10 @@ Corollary vm_conv_safe_check cs ids ss us pb
     (Hwfb1 : StaticSyn.wf_branches lam1 = true) (Hwfb2 : StaticSyn.wf_branches lam2 = true)
     (Hcode1 : ProgCheck.code_check (pg_code P1) (pg_globals P1) = true)
     (Hcode2 : ProgCheck.code_check (pg_code P2) (pg_globals P2) = true)
-    (Hre1 : ProgCheck.reentry_check (pg_code P1) (Static.image_bounds ge1 lam1) na1 = true)
-    (Hre2 : ProgCheck.reentry_check (pg_code P2) (Static.image_bounds ge2 lam2) na2 = true)
+    (Hre1 : ProgCheck.reentry_check (pg_code P1) (Static.image_bounds ge1 lam1) (makeaccu_bounds P1)
+      na1 = true)
+    (Hre2 : ProgCheck.reentry_check (pg_code P2) (Static.image_bounds ge2 lam2) (makeaccu_bounds P2)
+      na2 = true)
     (Hna1 : na1 <= N1) (Hna2 : na2 <= N2)
     (Hran1 : vm_ran Σ ge1 (dec cs ids ss us) [] t1 R1 σ01 σ11 r1)
     (Hran2 : vm_ran Σ ge2 (dec cs ids ss us) [] t2 R2 σ02 σ12 r2)

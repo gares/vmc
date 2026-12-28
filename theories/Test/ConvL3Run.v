@@ -26,6 +26,7 @@ Section Run.
 Context (D : odec) (relw : nat → word) (S : side) (makeaccu : nat → option Z) (fuel : nat).
 Hypothesis relw_dec : ∀ h n, dec_rel D h (relw n) = Some n.
 Hypothesis relw_int : ∀ n, ∃ z, relw n = WInt z.
+Hypothesis makeaccu_ok : ∀ n p, makeaccu n = Some p → sd_makeaccu S n = Some p.
 
 (** [interprete] from [σ]: the heap at STOP and the accumulator. *)
 Definition run_st (σ : state) : option (heap * word) :=
@@ -54,7 +55,7 @@ Fixpoint alloc_fresh (h : heap) (k m : nat) : heap * list word :=
 Lemma alloc_fresh_ok h k m :
   h ⊆ (alloc_fresh h k m).1 ∧ fresh_ok D S (alloc_fresh h k m).1 k (alloc_fresh h k m).2 ∧
   length (alloc_fresh h k m).2 = m.
-Proof using relw_dec relw_int.
+Proof using relw_dec relw_int makeaccu_ok.
   elim: m h k => [|m IH] h k //=.
   set h1 := <[next h := _]> h. set h2 := <[next h1 := _]> h1.
   have [Hs [Hf Hl]] := IH h2 (Datatypes.S k).
@@ -86,7 +87,7 @@ Definition run_ops : sideops heap := {|
   so_makeaccu := makeaccu |}.
 
 Lemma run_ops_ok : oracles_ok D S run_ops.
-Proof using relw_dec relw_int.
+Proof using relw_dec relw_int makeaccu_ok.
   split=> //=.
   - move=> h k m h0 ws [E]. have := alloc_fresh_ok h k m. by rw E.
   - move=> h t ws h' w [<- <-]. exists (next h). split_and! => //. exact: next_fresh.
@@ -155,10 +156,12 @@ Theorem conv3_run_inst_sound (sort_conv : conv_pb → sort → sort → Prop) D 
   (∀ pb s1 s2, sort_leb pb s1 s2 = true → sort_conv pb s1 s2) →
   (∀ h h' p n, h ⊆ h' → dec_rel D h p = Some n → dec_rel D h' p = Some n) →
   (∀ h n, dec_rel D h (relw n) = Some n) → (∀ n, ∃ z, relw n = WInt z) →
+  (∀ n p, ma1 n = Some p → sd_makeaccu S1 n = Some p) →
+  (∀ n p, ma2 n = Some p → sd_makeaccu S2 n = Some p) →
   conv3_run_inst D relw S1 S2 ma1 ma2 poly ipoly n fuel pb k h1 w1 h2 w2 = VConv →
   conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2.
 Proof.
-  move=> Hsort Hmono Hdec Hint. apply: cv_sound => //.
+  move=> Hsort Hmono Hdec Hint Hma1 Hma2. apply: cv_sound => //.
   - by move=> c1 c2; case: ReflectEq.eqb_spec.
   - by move=> i1 i2; case: ReflectEq.eqb_spec.
   - exact: inst_leb_sound.
@@ -171,6 +174,8 @@ Theorem conv3_run_sound (sort_conv : conv_pb → sort → sort → Prop) D relw 
   (∀ pb s1 s2, sort_leb pb s1 s2 = true → sort_conv pb s1 s2) →
   (∀ h h' p n, h ⊆ h' → dec_rel D h p = Some n → dec_rel D h' p = Some n) →
   (∀ h n, dec_rel D h (relw n) = Some n) → (∀ n, ∃ z, relw n = WInt z) →
+  (∀ n p, ma1 n = Some p → sd_makeaccu S1 n = Some p) →
+  (∀ n p, ma2 n = Some p → sd_makeaccu S2 n = Some p) →
   conv3_run D relw S1 S2 ma1 ma2 n fuel pb k h1 w1 h2 w2 = VConv →
   conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2.
 Proof. exact: conv3_run_inst_sound. Qed.

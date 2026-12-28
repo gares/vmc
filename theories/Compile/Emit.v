@@ -468,6 +468,16 @@ Definition makeaccu_pos (P : program) (n : nat) : option Z :=
   if (n <? pg_makeaccu P)%nat
   then Some (accumulate_pos P - 2 * Z.of_nat (pg_makeaccu P) + 2 * Z.of_nat n) else None.
 
+(** The positions of the fragments [MAKEACCU n] in the code image. *)
+Definition makeaccu_bounds (P : program) : list Z :=
+  map (fun n => accumulate_pos P - 2 * Z.of_nat (pg_makeaccu P) + 2 * Z.of_nat n)%Z (seq 0 (pg_makeaccu P)).
+
+Lemma makeaccu_pos_bounds P n p : makeaccu_pos P n = Some p -> In p (makeaccu_bounds P).
+Proof.
+unfold makeaccu_pos, makeaccu_bounds. case: Nat.ltb_spec => // Hn [<-].
+apply: in_map. apply/in_seq. split; [exact: Nat.le_0_l|exact: Hn].
+Qed.
+
 (** The positions of [stop] and of [popstop_code n] in the code image;
     [None] if the image does not have the fragment. *)
 Definition stop_pos (P : program) : Z :=
