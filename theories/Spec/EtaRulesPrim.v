@@ -1,13 +1,18 @@
-(** * Eta: the integer rules satisfy the condition on left-hand sides
+(** * Eta: the primitive rules satisfy the condition on left-hand sides
 
     [rew_rules_eta_prim]: [EtaDefs.rew_rules_eta prim_rules]. A left-hand
-    side of [PrimRed.prim_step] is an operation applied to integer
-    literals, patterns without variable ([re_pattern]: the right-hand
-    side is the closed result), its head is an operation, not a primitive
-    type ([RewPrim.prim_type_no_rule]), and its last argument is a
-    literal, never [tRel 0], so there is no auxiliary rule, iterated or
+    side of [PrimRed.prim_step] on integers is an operation applied to
+    integer literals, patterns without variable ([re_pattern]: the
+    right-hand side is the closed result), its head is an operation, not a
+    primitive type ([RewPrim.prim_type_no_rule]), and its last argument is
+    a literal, never [tRel 0], so there is no auxiliary rule, iterated or
     not ([re_aux_prod]) and no trailing pattern variable ([re_ntrail] is 0:
-    [prim_ntrail]). *)
+    [prim_ntrail]). A rule on arrays ([arr_cover]) has a variable for the
+    type parameter and the element argument of [make] and [set], the
+    integer literal at hand for an integer argument and an array pattern
+    for an array argument; only [make] and [set] end with a variable
+    ([arr_ntrail]), and their auxiliary rule applies at a partial
+    application of product type ([prim_aux_prod]). *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import List Lia.
@@ -15,7 +20,8 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config Primitive Environment.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
      PCUICTyping.
-From VMC.Spec Require Import ArrOps PrimRed RewRules RewTyping RewPrim EtaDefs EtaBasic.
+From VMC.Spec Require Import ArrOps PrimRed RewRules RewEvar RewTyping RewTypingClosed RewPrim
+     RewMetaCumulWs RewMetaInv RewMetaInj RewMetaSubst EtaDefs EtaBasic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -279,10 +285,93 @@ Qed.
 
 (** The auxiliary rules: only [make] and [set] have them, at a partial
     application whose type is a product. *)
+(** A partial application with an auxiliary rule is [make] or [set]
+    missing its element argument: its last argument is an integer
+    literal, never [tRel 0], so the rule is not iterated. *)
+Lemma eta_rule_arr_shape (Σ : global_env) t u : @eta_rule prim_rules Σ t u ->
+  ∑ kn op v pre i, (t = mkApps (tConst kn [v]) (pre ++ [tInt i])) × (pt_arr_op kn = Some op) ×
+    (S #|pre| = arr_nargs op) × (arr_ntrail op = 1).
+Proof.
+  elim=> {t u} na D t r h.
+  - move/prim_step_not_app_rel0: h; move E: (tApp _ _) => t0 h.
+    case: h E => kn op v A args r0 hop hev E.
+    have et : t = subst0 [tRel 0] (lift0 1 t) by rw simpl_subst_k.
+    case: op hop hev; case: args E => [|a1 [|a2 [|a3 [|a4 ?]]]] //= E hop hev.
+    all: case: E => e1 ?; subst.
+    + case E: (term_int a1) hev => [m|] // _; move/term_int_inv: E => ?; subst a1.
+      exists kn, Arraymake, v, [subst0 [tRel 0] A], m; split => //.
+      by rw et e1.
+    + by case: (term_arr a1) hev => [[]|].
+    + by [].
+    + case E1: (term_arr a1) hev => [[l d]|] //; case E2: (term_int a2) => [i|] // _.
+      move/term_int_inv: E2 => ?; subst a2.
+      exists kn, Arrayset, v, [subst0 [tRel 0] A; subst0 [tRel 0] a1], i; split => //.
+      by rw et e1.
+    + by [].
+    + by [].
+  - by move=> [kn [op [v [pre [i [+ _]]]]]]; rw mkApps_app => -[].
+Qed.
+
+(** The type [F] of [f] instantiated by the arguments [args]. *)
+Fixpoint prod_inst (F : term) (args : list term) : option term :=
+  match args with
+  | [] => Some F
+  | a :: args => match F with tProd _ _ B => prod_inst (B {0 := a}) args | _ => None end
+  end.
+
+Lemma typed_prod_inst (Σ : global_env_ext) {wfΣ : wf Σ} Γ f F args P T : prim_table_wf Σ ->
+  (forall T', Σ ;;; Γ |-x f : T' -> ws_cumul_pb_x Cumul Σ Γ F T') ->
+  prod_inst F args = Some P -> Σ ;;; Γ |-x mkApps f args : T -> ws_cumul_pb_x Cumul Σ Γ P T.
+Proof.
+  move=> HE; elim: args f F => [|a args ih] f F hf /=.
+  - by move=> [<-]; exact: hf.
+  - case: F hf => // na A B hf hP; apply: (ih (tApp f a) (B {0 := a})) => // T' hT'.
+    have [na1 [A1 [B1 [h1 h2 h3]]]] := inversion_App_xm prim_rules_ok
+      (rmb_cumul_ws_proof prim_rules_ok) Σ Γ f a T' HE hT'.
+    have [_ _ hB] := Prod_Prod_inv_x prim_rules_ok Σ Γ Cumul na na1 A A1 B B1 HE (hf _ h1).
+    have hs := rmb_substitution_ws_cumul_vass_proof prim_rules_ok Σ Cumul Γ na1 A1 B B1 a HE h2 hB.
+    have [nΓ _ nP] := typing_x_noevar Σ Γ f _ h1.
+    have [_ na0 _] := typing_x_noevar Σ Γ a _ h2.
+    apply: (ws_x_trans_noevar prim_rules_ok Σ Γ Cumul _ (B1 {0 := a}) _ HE nΓ _ (hs wfΣ) h3).
+    apply: noevar_subst; first by rw /= na0.
+    by move: nP => /= /andP [].
+Qed.
+
 Lemma prim_aux_prod (Σ : global_env_ext) Γ t T u : wf Σ -> prim_table_wf Σ ->
   Σ ;;; Γ |-x t : T -> @eta_rule prim_rules Σ t u ->
   ∑ na D B, Σ ;;; Γ |- T ⇝x* tProd na D B.
-Admitted. (* INTERFACE: to prove *)
+Proof.
+  move=> wfΣ HT ht /eta_rule_arr_shape [kn [op [v [pre [i [et [hop [hn h1]]]]]]]]; subst t.
+  case ek: (primitive_constant Σ primInt) => [kint|]; last first.
+  { exfalso; have [kint [cb' [hk _]]] := ptw_arr_op _ HT _ _ hop; by rw ek in hk. }
+  pose P := fun cb => cst_type cb = arr_op_type_n (prod_name 0 (cst_type cb))
+    (prod_name 1 (cst_type cb)) (prod_name 2 (cst_type cb)) (prod_name 3 (cst_type cb)) kint
+    (@pt_array PT) arr_univ op.
+  have [cb [hd eT]] : ∑ cb, declared_constant Σ kn cb × P cb.
+  { apply: declared_constant_sig.
+    have [kint' [cb' [hk [hd' [hb [hu [hty]]]]]]] := ptw_arr_op _ HT _ _ hop.
+    rw ek in hk; case: hk => ?; subst kint'.
+    exists cb'; split => //; exact: arr_op_type_upto. }
+  have hf : forall T', Σ ;;; Γ |-x tConst kn [v] : T' ->
+    ws_cumul_pb_x Cumul Σ Γ (arr_op_type_n (prod_name 0 (cst_type cb)) (prod_name 1 (cst_type cb))
+      (prod_name 2 (cst_type cb)) (prod_name 3 (cst_type cb)) kint (@pt_array PT) v op) T'.
+  { move=> T' hT'.
+    have [decl [_ hd' _ hc]] := inversion_Const_xm prim_rules_ok
+      (rmb_cumul_ws_proof prim_rules_ok) Σ Γ _ _ _ HT hT'.
+    have ecb := PCUICGlobalEnv.declared_constant_inj _ _
+      (declared_constant_to_gen (wfΣ := wfΣ) hd) (declared_constant_to_gen (wfΣ := wfΣ) hd').
+    subst decl; by move: hc; rw {1}eT arr_op_type_n_inst. }
+  move: hf; set n0 := prod_name 0 _; set n1 := prod_name 1 _; set n2 := prod_name 2 _.
+  set n3 := prod_name 3 _ => hf.
+  clear eT P hd; case: op hop hn h1 hf => //= hop hn _ hf;
+    case: pre ht hn => [|A [|a1 [|? ?]]] //= ht _.
+  - have hc := typed_prod_inst Σ Γ _ _ [A; tInt i] _ T HT hf erefl ht.
+    have [na' [A' [B' [hr _ _ _]]]] := Prod_l_inv_x prim_rules_ok Σ Γ Cumul _ _ _ T HT (hc wfΣ).
+    by exists na', A', B'.
+  - have hc := typed_prod_inst Σ Γ _ _ [A; a1; tInt i] _ T HT hf erefl ht.
+    have [na' [A' [B' [hr _ _ _]]]] := Prod_l_inv_x prim_rules_ok Σ Γ Cumul _ _ _ T HT (hc wfΣ).
+    by exists na', A', B'.
+Qed.
 
 Lemma arr_ntrail_max Σ kn op ui ps r : prim_table_wf Σ -> pt_arr_op kn = Some op ->
   @rpat_rule prim_rules Σ kn ui ps r -> rpat_ntrail ps <= arr_ntrail op.
