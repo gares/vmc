@@ -1278,6 +1278,13 @@ Qed.
     motive of [Denote.eval_sound_all]). The second motive of
     [wrong_apply] is the closure of a polymorphic body applied to its
     instance (as the second part on [apply] of [eval_sound_gen]). *)
+Lemma arr_eval_ren_none f op vs :
+  ArrOps.arr_eval L.val_int L.val_arr op vs = None ->
+  ArrOps.arr_eval L.val_int L.val_arr op (map (ren_val f) vs) = None.
+Proof.
+by case: op; case: vs => [|v1 [|v2 [|v3 [|v4 vs]]]] //=; case: v1 => //=; try by case: v2.
+Qed.
+
 (** The pieces of a well-typed array literal and of a well-typed
     operation on arrays, in an instance. *)
 Lemma parray_inst_inv ι t σ args def :
@@ -1383,8 +1390,21 @@ Lemma not_wrong_camlprim_stuck ρ kn u op p args vs :
   forall ι t σ, otr t (Lcamlprim kn u op (p :: args)) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
   wt (subst σ 0 (inst_term ι t)) ->
   closedK #|ρ| (Lcamlprim kn u op (p :: args)) -> forallb codeok ρ -> forallb fixok ρ -> False.
-Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR.
-Admitted. (* INTERFACE: to prove *)
+Proof using wfΣ HPT Γ g Hcc Hmk Hccons MB SR CB.
+move=> Hvs Hnc Hev ι t σ Ht Hρ Hc0 Hwt0 /= /andP [_ /andP [_ Hca]] Hc Hf.
+have [p' [args' [tp [targs [ui [[<- <-] _ Eargs [Hop Hlen] [_ Hcargs] [_ Hwargs] [_ [_ Hwt]]]]]]]] :=
+  camlprim_inst_inv _ _ _ _ _ _ _ Ht Hc0 Hwt0.
+have [[ts' [D [Hargs [Hvs' HD]]]] _] :=
+  ok_margs_facts_gen _ _ _ _ _ _ [] Hvs (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs Hc Hca Hf.
+have Hds : Forall2 denote (map Rv vs) ts'.
+  by apply: dargs_nodead Hvs' _ => i _; case ED: (D i) => //; move: (HD i ED); rw mask_keep_nil.
+have Hl : #|map (fun x => subst0 σ (inst_term ι x)) targs| = ArrOps.arr_nargs op by rw length_map.
+have [_ H] := SimTyped.camlprim_tested Σ wfΣ HPT Γ kn op ui _ _ _ _ Hop Hl Hwt Hargs Hds.
+have Ec : forall l : list value, existsb is_closure_val (map Rv l) = existsb is_closure_val l.
+  by elim=> [|[] ? ? IH] //=; rw IH.
+have [r Hr] := H ltac:(by rw firstn_map Ec).
+by rw (arr_eval_ren_none g _ _ Hev) in Hr.
+Qed.
 
 (* lot E *)
 Lemma not_wrong_camlprim_param sl ρ kn u op p args vs :
