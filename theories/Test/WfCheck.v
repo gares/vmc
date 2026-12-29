@@ -39,7 +39,7 @@ Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Template Require Import All ReflectAst.
 From MetaRocq.Utils Require Import utils.
 From VMC.Test Require Import SetUniv TopApplicable.
-From VMC.Test Require TypesApplicable UnivApplicable PolyIndApplicable ParrayApplicable ParraySound.
+From VMC.Test Require TypesApplicable UnivApplicable PolyIndApplicable ParrayApplicable ParraySound ParrayOpsSound.
 From Stdlib Require Import List ssreflect.
 Set Warnings "already-declared-rewrite-hint-db".
 Import ListNotations MonadNotation.
@@ -499,6 +499,20 @@ Example layout : List.length ds = 6. Proof. by vm_compute. Qed.
 MetaRocq Run (declare_env ds).
 Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
 End Parray.
+
+Module ParrayOps.
+Definition Σa := Eval vm_compute in
+  anon_univs ParrayOpsSound.Ops.arr_kns ParrayOpsSound.Ops.prog_q.1.
+Definition Σ := Eval vm_compute in
+  {| universes := universes Σa; retroknowledge := retroknowledge Σa;
+     declarations := List.filter (fun d => negb (existsb (eqb d.1) Parray.prims)) (declarations Σa) |}.
+MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
+Definition ds := Eval vm_compute in to_declare mp Σ.
+(** [nat], [idn] and the thirteen programs of ParrayOpsSound.v. *)
+Example layout : List.length ds = 15. Proof. by vm_compute. Qed.
+MetaRocq Run (declare_env ds).
+Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
+End ParrayOps.
 
 (** ** Rejected environments
 
