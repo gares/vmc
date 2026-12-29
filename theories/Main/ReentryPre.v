@@ -54,7 +54,7 @@ have Hl2 := Safe.l2_ok_of_bound B prog gd _ Hlc Hr Hsmall Hgdb Hb0 Hsafe
 have Hco := SliceSafe.l2_pi_ok_of_bound B prog gd _ Hlc Hr Hsmall Hgdb Hb0 Hsafe Hdyn.
 have Hinv := CodeBound.inv_entries B (StackCheck.need_table prog) HB s0 cap Hb0 Hcap.
 apply: (SimInt63.vm_safe_pi_of_l2 _ _ acc_pc fw gdp Hacc_pc (Boundary.prog_small_int32 _ Hsmall)
-          Htail cap σ0 _ Hload Hgd Hsafe Hstk Hinv Hl2 _ Hco Hacc).
+          Htail cap σ0 _ Hload Hgd (VMC.Refine.Sim.adopt_free_any _ _ _) Hsafe Hstk Hinv Hl2 _ Hco Hacc).
 move=> s s' Hs Hss' q _.
 have := Dyn.gstar_step_pending _ _ _ _ Hg Hh s s' Hs Hss'.
 rw /Dyn.pending. lia.

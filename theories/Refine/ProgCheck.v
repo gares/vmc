@@ -192,8 +192,10 @@ Proof. by rw /code_check stack_ok_fast_ok => /andb_prop [/prog_smallb_ok H1 H2].
 
 (** The positions [clit c] of the literal handles of [c]: at each [p], a
     MAKEBLOCK1 0 (the handle), after a MAKEBLOCK2 0 at [p - 2] (the kind
-    block), after a MAKEBLOCK1/2/3 0 or a MAKEBLOCK n 0 (the elements). That
-    no instruction jumps to [p] or [p - 2] is not checked here. *)
+    block), after a MAKEBLOCK1/2/3 0 or a MAKEBLOCK n 0 (the elements), and
+    control enters the sequence at its first instruction only
+    ([lit_entries_ok]): no label of the code, no code pointer of the global
+    data and not the entry 0 points inside it ([lit_inner]). *)
 Definition is_word (c : code) (q w : Z) : bool :=
   if fetch c q is Some w' then w' =? w else false.
 
@@ -205,16 +207,65 @@ Definition lit_at_ok (c : code) (p : Z) : bool :=
    (is_word c (p - 5) (op MAKEBLOCK) && (if fetch c (p - 4) is Some n then 1 <=? n else false) &&
     is_word c (p - 3) 0)).
 
-Definition lit_check (c : code) : bool := forallb (lit_at_ok c) (clit c).
+(** The first instruction of the sequence that ends at [p]: a MAKEBLOCK1/2/3
+    at [p - 4] builds a fresh block too, so entering there is harmless. *)
+Definition lit_start (c : code) (p : Z) : Z :=
+  let op o := Z.of_nat (opcode_number o) in
+  if existsb (is_word c (p - 4)) [op MAKEBLOCK1; op MAKEBLOCK2; op MAKEBLOCK3] && is_word c (p - 3) 0
+  then p - 4 else p - 5.
+
+Definition lit_inner (c : code) (q : Z) : bool :=
+  existsb (λ p, (lit_start c p <? q) && (q <=? p)) (clit c).
+
+(** The code positions that the instruction [i] at [q], which ends at
+    [p'], names: those of [CodeBound.lcheck]. *)
+Definition instr_targets (c : code) (i : instr) (p' : Z) : list Z :=
+  match i with
+  | Ipush_retaddr ra => [ra]
+  | Iclosure _ lbl | Ibranch lbl | Icamlcall _ lbl _ => [lbl]
+  | Igrab _ => [p' - 3]
+  | Igrabrec _ => [p' + 1; p' - 3]
+  | Iswitch nc nb =>
+      map (λ j, if fetch c (p' + Z.of_nat j) is Some ofs then p' + ofs else p') (seq 0 (Z.to_nat (nc + nb)))
+  | Iclosurerec _ _ tl lbls | Iclosurecofix _ _ tl lbls => tl ++ lbls
+  | Imakeswitchblock tl sl _ _ => [tl; sl]
+  | _ => []
+  end.
+
+(** The targets of the instructions of [c] decoded one after the other from
+    [q] (a jump table is skipped); [None] if the decoding stops before the
+    end of the code. *)
+Fixpoint code_targets (c : code) (fuel : nat) (q : Z) : option (list Z) :=
+  if Z.of_nat (length c) <=? q then Some [] else
+  match fuel with
+  | O => None
+  | S f =>
+      match decode c (Cpos q) with
+      | Some (i, p') =>
+          let next := if i is Iswitch nc nb then p' + nc + nb else p' in
+          if q <? next then
+            if code_targets c f next is Some ts then Some (instr_targets c i p' ++ ts) else None
+          else None
+      | None => None
+      end
+  end.
+
+Definition lit_entries_ok (c : code) (gd : list value) : bool :=
+  negb (lit_inner c 0) &&
+  (if code_targets c (length c) 0 is Some ts then forallb (λ q, negb (lit_inner c q)) ts else false) &&
+  forallb (vb (λ q, negb (lit_inner c q))) gd.
+
+Definition lit_check (c : code) (gd : list value) : bool :=
+  forallb (lit_at_ok c) (clit c) && (if clit c is [] then true else lit_entries_ok c gd).
 
 Lemma is_word_ok c q w : is_word c q w = true -> fetch c q = Some w.
 Proof. by rw /is_word; case: fetch => // w' /Z.eqb_eq ->. Qed.
 
-Lemma lit_check_ok c p : lit_check c = true -> is_lit c p = true ->
+Lemma lit_check_ok c gd p : lit_check c gd = true -> is_lit c p = true ->
   fetch c p = Some (Z.of_nat (opcode_number MAKEBLOCK1)) /\ fetch c (p + 1) = Some 0 /\
   fetch c (p - 2) = Some (Z.of_nat (opcode_number MAKEBLOCK2)) /\ fetch c (p - 1) = Some 0.
 Proof.
-rw /lit_check /is_lit => /forallb_forall H /existsb_exists [q [Hq /Z.eqb_eq ->]].
+rw /lit_check /is_lit => /andb_prop [/forallb_forall H _] /existsb_exists [q [Hq /Z.eqb_eq ->]].
 move: (H _ Hq); rw /lit_at_ok /=.
 by move=> /andb_prop [/andb_prop [/andb_prop [/andb_prop [/is_word_ok -> /is_word_ok ->]
   /is_word_ok ->] /is_word_ok ->] _].

@@ -604,7 +604,7 @@ Section run.
     rw /pc_ok Z.add_simpl_r.
     case: s Hr => pc2 sp accu env extra sto [/= _ Hst _ _ Hx Hsi] [[-> Hf]|[_ E]]; last by subst op.
     move: Hd. rw /dropcase /fetched /=. rw /with_accu /=.
-    case: op Hop Hf => // Hop Hf; try by case.
+    case: op Hop Hf => // Hop Hf.
     1: { move=> [rp [w [Hrp [Hrx [Hw Hacc]]]]]. dec Hf.
       rw (fetch_count_of _ _ _ Hrp); last lia. simpl_exec.
       have -> : (Z.to_nat rp <=? extra)%nat = true by apply Nat.leb_le; lia.
@@ -776,7 +776,7 @@ Section run.
       m s Hr Hgd Hsafe Hacc Hl Hg.
     - exists s, m. split; first exact: M.star_refl. done.
     - case: (step_pi_refine_rel prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd H12
-               (Hsafe s (M.star_refl _ _ _)) (Hacc s (M.star_refl _ _ _)))
+               (VMC.Refine.Sim.no_adopt_any _ _) (Hsafe s (M.star_refl _ _ _)) (Hacc s (M.star_refl _ _ _)))
         => s2 [m2 [Hs2 [Hr2 Hgd2]]].
       case: (live_step _ _ _ _ _ Hr Hgd H12 (M.step_sound _ _ _ _ Hs2) Hl Hg) => Hl2 Hg2.
       case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2) Hl2 Hg2)

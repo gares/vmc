@@ -1150,4 +1150,22 @@ pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_ot
 exact: (compile_program_dyn ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok (denote_cur_inst _ _ Hρ) Hcs Hsto HFV).
 Qed.
 
+(** The same for the condition of CHECKCAMLCALL* ([Dyn.ccall_dyn]). *)
+Theorem compile_program_ccall_typed t σ T lam ρ v sp a envv x W sto :
+  vm_lambda_of_term Σ (ccode Σ) t = Some lam -> eval (ccode Σ) ρ lam v ->
+  Forall2 (denote Σ) ρ σ -> Σ ;;; Γ |- subst σ 0 t : T -> wf_lam #|ρ| lam ->
+  let P := compile_program ge lam in
+  const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W ->
+  store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W sto ->
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W v0 w0) ->
+  forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s1 ->
+    Dyn.ccall_dyn (pg_code P) s1.
+Proof.
+move=> Hl He Hρ HT Hwf P Hcs Hsto HFV.
+pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ HT) Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
+exact: (compile_program_ccall ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok (denote_cur_inst _ _ Hρ) Hcs Hsto HFV).
+Qed.
+
 End TypedProgram.

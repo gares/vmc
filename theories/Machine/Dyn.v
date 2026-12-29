@@ -63,7 +63,7 @@
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Spec Require Import PrimOps.
-From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+From VMC.Machine Require Import Opcodes Values Machine StackCheck PrimArray.
 Import ListNotations.
 
 Open Scope Z_scope.
@@ -123,6 +123,22 @@ Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
 
 Definition dyn (c : code) (s : state) : Prop :=
   forall i p, decode c (st_pc s) = Some (i, p) -> dyn_instr c i p s.
+
+(** The condition of CHECKCAMLCALL*, apart from [dyn] (whose proof on
+    compiled code does not cover it yet): the arguments that the C code
+    tests with [Is_accu] are integers, closures, cells, arrays or blocks
+    with fields, the values whose word it reads. *)
+Definition ccall_tst (v : value) : Prop :=
+  match v with
+  | Vint _ | Vclos _ _ _ | Vref _ | Varray _ _ => True
+  | Vblock _ fs => fs <> []
+  | _ => False
+  end.
+
+Definition ccall_dyn (c : code) (s : state) : Prop :=
+  forall k lbl n p ys sp, decode c (st_pc s) = Some (Icamlcall k lbl n, p) ->
+    pop_vals (camlcall_nargs k - 1) (st_sp s) = Some (ys, sp) ->
+    Forall ccall_tst (firstn (camlcall_ntested k) (st_accu s :: ys)).
 
 (** The instructions without dynamic conditions. *)
 Definition danger (i : instr) : bool :=

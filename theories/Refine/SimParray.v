@@ -19,7 +19,7 @@ From VMC.Machine Require Import Opcodes Values PrimArray.
 From VMC.Machine Require Machine PrimInt.
 From VMC.Repr Require Import Model ParrayWords RulesParraySpec ModelParrayStep.
 From VMC.Util Require Import StdppLists.
-From VMC.Refine Require Import Repr Sim SimFix SimSwitch.
+From VMC.Refine Require Import Repr Sim SimFix SimSwitch SimInt63.
 Local Open Scope Z_scope.
 
 (** ** [arr_eval] on related arguments *)
@@ -426,3 +426,105 @@ Section sim_parray_step.
     - exact: store_inv_weaken Hs Hsi0.
   Qed.
 End sim_parray_step.
+
+(** ** The machine with primitive arrays *)
+
+Section sim_parray_run.
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
+  Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
+  Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
+  Context {na : nat}.
+  Local Abbreviation repr_val := (repr_val acc_pc fw).
+  Local Abbreviation repr_state := (repr_state acc_pc fw).
+  Local Abbreviation repr_gd := (SimSwitch.repr_gd_n gd acc_pc fw gdp na).
+
+  (** One step of [handler_pa] on the state [σ] before its fetch: a step of
+      [handler_pi] off the adoption positions ([SimInt63.step_pi_refine]),
+      an adoption ([adopt_refine]) or a call ([ccall_refine]). *)
+  Theorem handler_pa_refine {m} op σ σ' s o :
+    operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) →
+    handler_pa prog (M.clit prog) acc_pc gdp op (Loop.fetched σ) σ' →
+    repr_state m σ s → repr_gd m (st_heap σ) → M.step prog gd s = Some o → accu_at prog s →
+    ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
+  Proof using prog_acc prog_int32 gd_tailcall.
+    move=> Hop Hh Hr Hgd Hstep Hat. move Ef: (Loop.fetched σ) Hh => σf Hh. case: Hh Hop Ef.
+    - move=> op1 σ0 σ1 Hna Hh Hop E. subst σ0.
+      apply: (step_pi_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd
+                (ex_intro _ op1 (conj Hop Hh)) _ Hstep Hat).
+      move=> op' Hop'. have Eo : op' = op1.
+      { apply: opcode_number_inj. apply: Nat2Z.inj. congruence. }
+      by subst op'.
+    - move=> pc stk env x h k war d l b Hl Ht Hk El Hok Hb Hop E.
+      case: σ Hr Hgd E Hop => pc0 stk0 a0 e0 x0 h0 Hr Hgd /= [E1 E2 E3 E4 E5 E6] Hop.
+      subst pc stk a0 env x h.
+      case: Hr Hstep Hat => /= Hpc' Hst Ha He Hx Hs Hstep Hat.
+      case: s Hpc' Hst Ha He Hx Hs Hstep Hat => pc2 sp accu envv extra sto /= Hpc' Hst Ha He Hx Hs Hstep _.
+      case: pc2 Hpc' Hstep => [p|] /= Hpc' Hstep; last first.
+      { subst pc0. move: Hop. rw prog_acc => -[E]. discriminate E. }
+      subst pc0. have Ep : p = p + 1 - 1 by lia. rw Ep in Hop Hstep.
+      move: Hl Ht Hop Hstep. move: (p + 1) => q Hl Ht Hop Hstep.
+      have [s' [-> [Hr' Hgd']]] := adopt_refine prog gd acc_pc fw gdp (na := na) q _ _ _ _ _ _ _ _ _
+        sp accu envv extra sto o Hl Hop Ht Hk El Hok Hb Hst Ha He Hx Hgd Hs Hstep.
+      by exists s', m.
+    - move=> op1 kk nt σ0 σ1 Hkn Hcc Hop E. subst σ0.
+      case: σ Hr Hgd Hcc Hop => pc0 stk0 a0 e0 x0 h0 Hr Hgd /= Hcc Hop.
+      case: Hr Hstep Hat => /= Hpc' Hst Ha He Hx Hs Hstep Hat.
+      case: s Hpc' Hst Ha He Hx Hs Hstep Hat => pc2 sp accu envv extra sto /= Hpc' Hst Ha He Hx Hs Hstep _.
+      case: pc2 Hpc' Hstep => [p|] /= Hpc' Hstep; last first.
+      { subst pc0. move: Hop. rw prog_acc => -[/Nat2Z.inj E].
+        have Eo : op1 = ACCUMULATE by apply: opcode_number_inj; rw -E.
+        by subst op1. }
+      subst pc0. have Ep : p = p + 1 - 1 by lia. rw Ep in Hop Hstep.
+      rw /Loop.fetched /= in Hcc.
+      exact: (ccall_refine prog gd acc_pc fw gdp (na := na) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                Hkn Hcc Hop Hst Ha He Hx Hgd Hs Hstep).
+  Qed.
+
+  Theorem step_pa_refine {m} σ σ' s o :
+    repr_state m σ s → repr_gd m (st_heap σ) → step_pa prog (M.clit prog) acc_pc gdp σ σ' →
+    M.step prog gd s = Some o → accu_at prog s →
+    ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
+  Proof using prog_acc prog_int32 gd_tailcall.
+    move=> Hr Hgd [op [Hop Hh]]. exact: handler_pa_refine Hop Hh Hr Hgd.
+  Qed.
+
+  Corollary step_pa_refine_rel {m} σ σ' s :
+    repr_state m σ s → repr_gd m (st_heap σ) → step_pa prog (M.clit prog) acc_pc gdp σ σ' →
+    (∃ o, M.step_rel prog gd s o) → accu_at prog s →
+    ∃ s' m', M.step_rel prog gd s (M.Continue s') ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
+  Proof using prog_acc prog_int32 gd_tailcall.
+    move=> Hr Hgd Hs [o /M.step_sound Ho] Hat.
+    case: (step_pa_refine _ _ _ _ Hr Hgd Hs Ho Hat) => s' [m' [? Hr']]; subst.
+    exists s', m'. split=> //. exact: M.step_complete.
+  Qed.
+
+  Theorem vm_star_pa_refine {m} σ σ' s :
+    repr_state m σ s → repr_gd m (st_heap σ) → rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ σ' →
+    safe prog gd s → accu_ok prog gd s →
+    ∃ s' m', M.star prog gd s s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
+  Proof using prog_acc prog_int32 gd_tailcall.
+    move=> Hr Hgd Hrtc.
+    elim: Hrtc m s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] m s Hr Hgd Hsafe Hacc.
+    - exists s, m. split=> //. exact: M.star_refl.
+    - case: (step_pa_refine_rel _ _ _ Hr Hgd H12 (Hsafe s (M.star_refl _ _ _))
+               (Hacc s (M.star_refl _ _ _)))
+        => s2 [m2 [Hs2 [Hr2 Hgd2]]].
+      case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
+        => s3 [m3 [Hs3 Hr3]].
+      exists s3, m3. split=> //. exact: M.star_step Hs2 Hs3.
+    - case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd H12) => m2 [_ [Hr2 Hgd2]].
+      exact: IH Hr2 Hgd2 Hsafe Hacc.
+  Qed.
+
+  Theorem vm_run_pa_refine {m} σ σ' s r :
+    repr_state m σ s → repr_gd m (st_heap σ) → rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ σ' →
+    final prog σ' r → safe prog gd s → accu_ok prog gd s →
+    ∃ s' m', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
+          repr_state m' σ' s' ∧ repr_val m' (st_heap σ') (M.st_accu s') r.
+  Proof using prog_acc prog_int32 gd_tailcall.
+    move=> Hr Hgd Hrtc Hfin Hsafe Hacc.
+    case: (vm_star_pa_refine _ _ _ Hr Hgd Hrtc Hsafe Hacc) => s' [m' [Hs' [Hr' _]]].
+    case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr' Hfin) => Hh Hv. by exists s', m'.
+  Qed.
+End sim_parray_run.
