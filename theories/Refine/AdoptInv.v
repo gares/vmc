@@ -23,7 +23,7 @@ From VMC.Repr Require GC.
 From VMC.Spec Require Import ArrOps.
 From VMC.Repr Require Import ParrayWords RulesParraySpec.
 From VMC.Refine Require Import Repr Sim SimSwitch SimCofix ProgCheck.
-From VMC.Refine Require Load.
+From VMC.Refine Require Load Exec.
 Local Open Scope Z_scope.
 
 Module M := VMC.Machine.Machine.
@@ -645,10 +645,101 @@ Proof.
   - exact: ccall_step_wf Hc.
 Qed.
 
-Lemma load_mem_wf_ptrs acc_pc fw gd N envv gdp σ0 :
+Section LoadWf.
+Context (acc_pc : Z) (fw : nat → word).
+
+Definition alloc_wf (v : value) : Prop :=
+  ∀ h, GC.heap_ptrs h → let r := Load.alloc_val acc_pc fw v h in
+    h ⊆ r.1 ∧ GC.heap_ptrs r.1 ∧ okw r.1 r.2.
+
+Lemma alloc_list_wf vs : Forall alloc_wf vs →
+  ∀ h, GC.heap_ptrs h → let r := Load.alloc_list (Load.alloc_val acc_pc fw) vs h in
+    h ⊆ r.1 ∧ GC.heap_ptrs r.1 ∧ ∀ w, w ∈ r.2 → okw r.1 w.
+Proof using.
+  elim=> {vs} [|v vs Hv _ IH] h Hh /=; first by split=> //; split=> // ? /elem_of_nil.
+  case: (Load.alloc_val _ _ v h) (Hv h Hh) => h1 w /= [H1 [Hh1 Hw]].
+  case: (Load.alloc_list _ vs h1) (IH h1 Hh1) => h2 ws /= [H2 [Hh2 Hws]].
+  split; first by transitivity h1. split=> //.
+  move=> w' /elem_of_cons [->|Hw']; [exact: okw_weaken H2 Hw|exact: Hws].
+Qed.
+
+Lemma alloc_fields_wf vs : list_all value (λ v, Load.plain fw v = true → alloc_wf v) vs →
+  forallb (Load.plain fw) vs = true → Forall alloc_wf vs.
+Proof using.
+  elim=> {vs} [|v Hv vs _ IH] /=; first by constructor.
+  move/andb_prop=> [/Hv H /IH Hs]. by constructor.
+Qed.
+
+Lemma alloc_new_wf h bl : GC.heap_ptrs h → (∀ w, w ∈ blk_fields bl → okw h w) →
+  let h' := <[Exec.next h := bl]> h in h ⊆ h' ∧ GC.heap_ptrs h' ∧ ∀ k, okw h' (ptr_word (Exec.next h) k).
+Proof using.
+  move=> Hh Hf h'. have Hs : h ⊆ h' by apply: insert_subseteq; exact: Exec.next_fresh.
+  split=> //. split.
+  - apply: heap_ptrs_insert' => //; first exact: Exec.next_fresh.
+    move=> w Hw. exact: okw_weaken Hs (Hf w Hw).
+  - move=> k. apply: okw_ptr_word. exact: lookup_insert_eq.
+Qed.
+
+Lemma alloc_val_wf v : Load.plain fw v = true → alloc_wf v.
+Proof using.
+  elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l|n|es IHes d IHd|op] /= Hp h Hh.
+  all: cbv zeta; cbn [Load.alloc_val fst snd].
+  all: try (split=> //; split=> //; exact: okw_nonptr).
+  - move: Hp => /andb_prop [_ Hp].
+    have [Hs [Hh1 Hw]] := alloc_list_wf _ (alloc_fields_wf _ IH Hp) h Hh.
+    have [Hs' [Hh' Hk]] := alloc_new_wf _ (Block t (Load.alloc_list (Load.alloc_val acc_pc fw) fs h).2) Hh1 Hw.
+    split; first by etransitivity. split=> //. apply: okw_ptr; exact: lookup_insert_eq.
+  - have [Hs [Hh1 Hw]] := alloc_list_wf _ (alloc_fields_wf _ IH Hp) h Hh.
+    have [Hs' [Hh' Hk]] := alloc_new_wf _ (Block Closure_tag (WCode (Load.cp_word acc_pc cp) ::
+      WInt (imm_of_int (int_of_imm info)) :: (Load.alloc_list (Load.alloc_val acc_pc fw) env h).2)) Hh1
+      ltac:(move=> w /= /elem_of_cons [->|/elem_of_cons [->|Hw']]; [exact: okw_nonptr|exact: okw_nonptr|exact: Hw]).
+    split; first by etransitivity. split=> //. apply: okw_ptr; exact: lookup_insert_eq.
+  - have [Hs [Hh' Hk]] := alloc_new_wf h (Block abstract_tag [WCode (Load.cp_word acc_pc cp)]) Hh
+      ltac:(move=> w /= /list_elem_of_singleton ->; exact: okw_nonptr).
+    split=> //. split=> //. apply: okw_ptr; exact: lookup_insert_eq.
+  - split=> //. split=> //. case: (fw k) Hp => // *; exact: okw_nonptr.
+  - move: Hp => /andb_prop [_ Hp].
+    have [Hs [Hh1 Hw]] := alloc_list_wf _ (alloc_fields_wf _ IH Hp) h Hh.
+    have [Hs' [Hh' Hk]] := alloc_new_wf _ (Block Closure_tag (rec_funs (Load.cp_word acc_pc <$> cps) ++
+      (Load.alloc_list (Load.alloc_val acc_pc fw) env h).2)) Hh1
+      ltac:(move=> w /= /elem_of_app [/rec_funs_in Hw'|Hw']; [exact: okw_nonptr|exact: Hw]).
+    split; first by etransitivity. split=> //; exact: Hk.
+  - have [Hs [Hh' Hk]] := alloc_new_wf h (Block abstract_tag (WCode <$> (Load.cp_word acc_pc <$> cps))) Hh
+      ltac:(move=> w /= /list_elem_of_fmap [? [-> _]]; exact: okw_nonptr).
+    split=> //. split=> //. apply: okw_ptr; exact: lookup_insert_eq.
+  - move: Hp => /andb_prop [Hpe Hpd].
+    have [Hs1 [Hh1 Hws]] := alloc_list_wf _ (alloc_fields_wf _ IHes Hpe) h Hh.
+    case E: (Load.alloc_val _ _ d (Load.alloc_list (Load.alloc_val acc_pc fw) es h).1)
+      (IHd Hpd (Load.alloc_list (Load.alloc_val acc_pc fw) es h).1 Hh1) => [h2 wd] /= [Hs2 [Hh2 Hwd]].
+    have [Hs' [Hh' Hk]] := alloc_new_wf h2 (Block parray_tag (wd :: (Load.alloc_list (Load.alloc_val acc_pc fw) es h).2)) Hh2
+      ltac:(move=> w /= /elem_of_cons [->//|Hw']; exact: okw_weaken Hs2 (Hws _ Hw')).
+    split; first by etransitivity; [exact: Hs1|etransitivity; [exact: Hs2|exact: Hs']].
+    split=> //. apply: okw_ptr; exact: lookup_insert_eq.
+  - have [Hs [Hh' Hk]] := alloc_new_wf h (Block camlprim_tag [WInt (Z.of_nat (arr_index op))]) Hh
+      ltac:(move=> w /= /list_elem_of_singleton ->; exact: okw_nonptr).
+    split=> //. split=> //. apply: okw_ptr; exact: lookup_insert_eq.
+Qed.
+
+Lemma load_mem_wf_ptrs gd N envv gdp σ0 :
   forallb (Load.plain fw) gd = true → Load.plain fw envv = true →
   Load.load_mem acc_pc fw gd N envv = (gdp, σ0) → GC.wf_ptrs σ0 (ir_list gdp).
-Proof using. Admitted. (* INTERFACE: to prove *)
+Proof using.
+  move=> Hgd He. rw /Load.load_mem.
+  have He0 : GC.heap_ptrs (∅ : gmap blk block) by move=> ? ?; rw lookup_empty.
+  have Pa : Load.plain fw (Vblock default_tag (map rel_atom (seq 0 N))) = true by rw /= Load.plain_rel_atoms.
+  have Pg : Load.plain fw (Vblock default_tag gd) = true by rw /= Hgd.
+  case E1: (Load.alloc_val _ _ _ ∅) (alloc_val_wf _ Pa ∅ He0) => [h1 wa] [_ [Hh1 Hwa]].
+  case E2: (Load.alloc_val _ _ _ h1) (alloc_val_wf _ Pg h1 Hh1) => [h2 wg] [H2 [Hh2 Hwg]].
+  case E3: (Load.alloc_val _ _ _ h2) (alloc_val_wf _ He h2 Hh2) => [h3 we] [H3 [Hh3 Hwe]] [<- <-].
+  cbn [fst snd] in *.
+  apply: wf_ptrs_intro => // w. rw /ir_list /= !elem_of_cons elem_of_nil.
+  move=> [->|[->|[->|[->|[]]]]].
+  - exact: okw_nonptr.
+  - exact: Hwe.
+  - apply: okw_weaken H3 _. exact: Hwg.
+  - apply: okw_weaken H3 _. apply: okw_weaken H2 _. exact: Hwa.
+Qed.
+End LoadWf.
 
 (** ** Adoption *)
 
