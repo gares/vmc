@@ -175,7 +175,7 @@ lines above it.
 | `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_pa`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints, that never adopt an array literal (hypothesis `Sim.adopt_free`). |
 | `vm_safe_pi_compiled`, `side_pre_pi` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_pa` (`vm_safe_co` with the handlers of primitive integers and arrays) holds for compiled well-typed terms, so the loop can be called on them. It takes the computed check `ProgCheck.lit_check` of the array literals, and a heap without dangling pointer (`GC.wf_ptrs`), its one hypothesis on the arbitrary initial state. |
 | `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_pa` for a concrete closed program, on the state that the loader builds, from computed checks of the code (`ProgCheck.code_check`, `ProgCheck.lit_check`). `vm_safe_check_open` is the same for a term in a context. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
-| `vm_conv_safe_check` | [Main/VmSafeConv.v](theories/Main/VmSafeConv.v) | The precondition at every **re-entry of the conversion test**: for the two loaded programs, a comparison `conv3` of the two returned words is a `conv3_with run3_safe`, whose every run starts from a state satisfying `vm_safe_pi` (`ConvL3Pre.run3_pre`). Besides the hypotheses of `vm_safe_check` on each side, one computed check, `ProgCheck.reentry_check`, for an atom table of `na ≤ N` entries. `vm_conv_safe_check_open` is the same for terms in a context, `vm_conv_safe_open` for any OCaml side. [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v) applies them. |
+| `vm_conv_safe_check` | [Main/VmSafeConv.v](theories/Main/VmSafeConv.v) | The precondition at every **re-entry of the conversion test**: for the two loaded programs, a comparison `conv3` of the two returned words is a `conv3_with run3_safe`, whose every run starts from a state satisfying `vm_safe_pa` (`ConvL3Pre.run3_pre`). Besides the hypotheses of `vm_safe_check` on each side, the computed checks `ProgCheck.reentry_check`, for an atom table of `na ≤ N` entries, `ProgCheck.lit_check` and `ProgCheck.reentry_lit_check` (the boundaries of the re-entries are instruction starts, not inside the sequence of a literal). `vm_conv_safe_check_open` is the same for terms in a context, `vm_conv_safe_open` for any OCaml side. [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v) applies them. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
@@ -660,13 +660,15 @@ re-entries of the conversion test of `Fix`, `types_sound` and
   `VmSafe.vm_safe_check_open` on both sides (typing, the checks of the
   linker, of the loader and of the code, the run), `Hconv` gives a derivation
   `conv3_with run3_safe` of the same comparison, whose every run is a run of
-  the machine from a state satisfying `vm_safe_pi`, for every stack capacity
+  the machine from a state satisfying `vm_safe_pa`, for every stack capacity
   that leaves 256 free words (`ConvL3Pre.run3_pre`). It needs, on each side,
   one more computed check, `ProgCheck.reentry_check` on the instruction
   boundaries of the image (`Static.image_bounds`) and the positions of its
   `MAKEACCU n` fragments (`Emit.makeaccu_bounds`) for an atom table of `na`
   entries, with `na ≤ N`, the number of entries that the loader lays out
-  (`Load.load_mem`). [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v)
+  (`Load.load_mem`), and two checks on the array literals of the code:
+  `ProgCheck.lit_check` and `ProgCheck.reentry_lit_check`, which says that every
+  boundary of a re-entry is an instruction start, not inside the sequence of a literal. [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v)
   applies it to `Fix`, `Types` and `PolyInd.partial_sound`, with the
   hypotheses `wf Σ` and `rew_guard prim_rules` only. Known limits:
   - The fragments `MAKEACCU n` read the entry `n` of the atom table, so
