@@ -474,14 +474,14 @@ Section sim_switch.
   (** ** One step of the full machine *)
 
   Theorem step_full_refine {m} σ σ' s o :
-    repr_state m σ s → repr_gd m (st_heap σ) → step_full prog acc_pc gdp σ σ' →
+    repr_state m σ s → repr_gd m (st_heap σ) → step_full prog acc_pc gdp σ σ' → no_adopt prog σ →
     M.step prog gd s = Some o → accu_at prog s →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
-    move=> Hr Hgd [op [Hop Hh]] Hstep Hat.
+    move=> Hr Hgd [op [Hop Hh]] Hna Hstep Hat.
     case: Hh => [Hh|Hh].
     - case: (step_all_refine prog gd acc_pc fw prog_acc prog_int32 σ σ' s o Hr
-               (ex_intro _ op (conj Hop Hh)) Hstep Hat) => s' [m' [? [? He]]].
+               (ex_intro _ op (conj Hop Hh)) Hna Hstep Hat) => s' [m' [? [? He]]].
       exists s', m'. split=> //. split=> //.
       apply: repr_gd_ext Hgd => v r _. exact: He.
     - case: s Hr Hstep {Hat} => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] Hstep.
@@ -490,12 +490,12 @@ Section sim_switch.
   Qed.
 
   Corollary step_full_refine_rel {m} σ σ' s :
-    repr_state m σ s → repr_gd m (st_heap σ) → step_full prog acc_pc gdp σ σ' →
+    repr_state m σ s → repr_gd m (st_heap σ) → step_full prog acc_pc gdp σ σ' → no_adopt prog σ →
     (∃ o, M.step_rel prog gd s o) → accu_at prog s →
     ∃ s' m', M.step_rel prog gd s (M.Continue s') ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
-    move=> Hr Hgd Hs [o /M.step_sound Ho] Hat.
-    case: (step_full_refine _ _ _ _ Hr Hgd Hs Ho Hat) => s' [m' [? Hr']]; subst.
+    move=> Hr Hgd Hs Hna [o /M.step_sound Ho] Hat.
+    case: (step_full_refine _ _ _ _ Hr Hgd Hs Hna Ho Hat) => s' [m' [? Hr']]; subst.
     exists s', m'. split=> //. exact: M.step_complete.
   Qed.
 
@@ -521,30 +521,32 @@ Section sim_switch.
 
   Theorem vm_star_full_refine {m} σ σ' s :
     repr_state m σ s → repr_gd m (st_heap σ) → rtc (vm_step_full prog acc_pc gdp) σ σ' →
-    safe prog gd s → accu_ok prog gd s →
+    adopt_free prog (vm_step_full prog acc_pc gdp) σ → safe prog gd s → accu_ok prog gd s →
     ∃ s' m', M.star prog gd s s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
     move=> Hr Hgd Hrtc.
-    elim: Hrtc m s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] m s Hr Hgd Hsafe Hacc.
+    elim: Hrtc m s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] m s Hr Hgd Hna Hsafe Hacc.
     - exists s, m. split=> //. exact: M.star_refl.
-    - case: (step_full_refine_rel _ _ _ Hr Hgd H12 (Hsafe s (M.star_refl _ _ _))
+    - have Hna' := adopt_free_step _ _ _ _ (or_introl H12) Hna.
+      case: (step_full_refine_rel _ _ _ Hr Hgd H12 (adopt_free_here _ _ _ Hna) (Hsafe s (M.star_refl _ _ _))
                (Hacc s (M.star_refl _ _ _)))
         => s2 [m2 [Hs2 [Hr2 Hgd2]]].
-      case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
+      case: (IH m2 s2 Hr2 Hgd2 Hna' (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
         => s3 [m3 [Hs3 Hr3]].
       exists s3, m3. split=> //. exact: M.star_step Hs2 Hs3.
-    - case: (gc_step_full_refine _ _ _ Hr Hgd H12) => m2 [_ [Hr2 Hgd2]].
-      exact: IH Hr2 Hgd2 Hsafe Hacc.
+    - have Hna' := adopt_free_step _ _ _ _ (or_intror H12) Hna.
+      case: (gc_step_full_refine _ _ _ Hr Hgd H12) => m2 [_ [Hr2 Hgd2]].
+      exact: IH Hr2 Hgd2 Hna' Hsafe Hacc.
   Qed.
 
   Theorem vm_run_full_refine {m} σ σ' s r :
     repr_state m σ s → repr_gd m (st_heap σ) → rtc (vm_step_full prog acc_pc gdp) σ σ' →
-    final prog σ' r → safe prog gd s → accu_ok prog gd s →
+    adopt_free prog (vm_step_full prog acc_pc gdp) σ → final prog σ' r → safe prog gd s → accu_ok prog gd s →
     ∃ s' m', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
           repr_state m' σ' s' ∧ repr_val m' (st_heap σ') (M.st_accu s') r.
   Proof.
-    move=> Hr Hgd Hrtc Hfin Hsafe Hacc.
-    case: (vm_star_full_refine _ _ _ Hr Hgd Hrtc Hsafe Hacc) => s' [m' [Hs' [Hr' _]]].
+    move=> Hr Hgd Hrtc Hna Hfin Hsafe Hacc.
+    case: (vm_star_full_refine _ _ _ Hr Hgd Hrtc Hna Hsafe Hacc) => s' [m' [Hs' [Hr' _]]].
     case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr' Hfin) => Hh Hv. by exists s', m'.
   Qed.
 End sim_switch.

@@ -19,14 +19,11 @@
 
     - [Lits]: an environment with the literals built by MAKEBLOCK only.
       Every check holds ([lits_ok]), and the machine runs them.
-    - [All]: an environment with all of them. [lit_check],
-      [link_check_on], [prog_smallb] and [stack_ok_fast] hold;
-      [load_check] does not ([all_checks]), and the machine computes the
-      expected values ([all_runs]). [load_check] fails on the global data
-      [Vcamlprim op] of the OCaml functions (every program has the one of
-      [copy], through the linked body of [l_blob]) and on [Varray]
-      values ([Load.plain] is [false] on both: the loader does not lay
-      them out yet). *)
+    - [All]: an environment with all of them. Every check holds
+      ([all_checks]), and the machine computes the expected values
+      ([all_runs]). The loader lays out the global data [Vcamlprim op] of
+      the OCaml functions (every program has the one of [copy], through
+      the linked body of [l_blob]) and the [Varray] values ([Load.plain]). *)
 
 (** The program, defined before the imports of MetaRocq and VMC, whose
     notations hide the syntax of array literals. *)
@@ -125,7 +122,7 @@ Definition checks (t : term) : option (list bool) :=
   | Some lam =>
       let vals := load_vals fuel ge0 tab lam in
       let P := P_of lam vals in
-      Some [ProgCheck.lit_check (pg_code P);
+      Some [ProgCheck.lit_check (pg_code P) (pg_globals P);
             Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) (Vint 0);
             link_check_on P 200 fuel ge0 tab vals 0 lam;
             ProgCheck.prog_smallb (pg_code P);
@@ -220,10 +217,9 @@ Definition ts : list term := Eval vm_compute in
   List.map (body_of Σ) [q_mk1; q_mk2; q_mk3; q_mk5; q_nest; q_fun; q_blob; q_empty;
                         q_ops; q_len; q_lenc; q_dget].
 
-(** [lit_check], [link_check_on], [prog_smallb] and [stack_ok_fast]
-    hold; [load_check] does not (see the header). *)
+(** Every check holds. *)
 Example all_checks :
-  List.map (checks Σ tab) ts = List.repeat (Some [true; false; true; true; true]) 12%nat.
+  List.map (checks Σ tab) ts = List.repeat (Some [true; true; true; true; true]) 12%nat.
 Proof. vm_compute. reflexivity. Qed.
 
 (** The machine computes the operations: [l_ops] and [d_get] are [O],

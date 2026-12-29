@@ -388,7 +388,7 @@ Lemma vm_step_runs_refine (prog : code) gd :
 Proof.
 move=> Hacc H32 m σ0 σ1 s r Hr _ Hrun Hfin Hsafe Hok.
 have [s' [m' [Hs [Hh [Hr' Hv]]]]] :=
-  SimExt.vm_run_refine prog gd acc_pc fw Hacc H32 σ0 σ1 s r Hr Hrun Hfin Hsafe Hok.
+  SimExt.vm_run_refine prog gd acc_pc fw Hacc H32 σ0 σ1 s r Hr Hrun (VMC.Refine.Sim.adopt_free_any _ _ _) Hfin Hsafe Hok.
 by exists s', m'.
 Qed.
 
@@ -568,7 +568,7 @@ Lemma vm_step_pi_runs_refine (prog : code) gd gdp :
 Proof.
 move=> Hacc H32 Htc m σ0 σ1 s r Hr Hgd Hrun Hfin Hsafe Hok.
 have [s' [m' [Hs [Hr' Hgd']]]] :=
-  SimInt63.vm_star_pi_refine prog gd acc_pc fw gdp Hacc H32 Htc σ0 σ1 s Hr Hgd Hrun Hsafe Hok.
+  SimInt63.vm_star_pi_refine prog gd acc_pc fw gdp Hacc H32 Htc σ0 σ1 s Hr Hgd Hrun (VMC.Refine.Sim.adopt_free_any _ _ _) Hsafe Hok.
 have [Hh Hv] := VMC.Refine.Sim.final_refine prog gd acc_pc fw Hacc _ _ _ Hr' Hfin.
 by exists s', m'.
 Qed.

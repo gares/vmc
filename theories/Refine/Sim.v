@@ -166,23 +166,41 @@ Section sim.
   Local Ltac grow Hsub :=
     eexists _, _; split; first done; split; last (apply: repr_ext_weaken; exact: Hsub).
 
-  (** [MAKEBLOCK1 0] at a position of the table of the literal handles
-      ([Imkparray]): the handle becomes OCaml's. A placeholder of the
-      interface: the L3 model of the adoption of the handle replaces
-      the plain block of the C by an array handle. *)
-  (* lot F *)
-  Lemma mkparray_refine {m} pc stk accu3 env3 x h b sp accu env extra sto o :
-    M.is_lit prog (pc - 1) = true → operand prog pc = Some 0 →
-    Forall2 (repr_item m h) sp stk → repr_val m h accu accu3 → repr_val m h env env3 →
-    x = Z.of_nat extra → store_inv m h sto → h !! b = None →
-    M.exec prog gd M.Imkparray (pc + 1) (M.mkState (Cpos (pc - 1)) sp accu env extra sto) = Some o →
-    ∃ s' m', o = M.Continue s' ∧
-      repr_state m' (St (pc + 1) stk (WPtr b) env3 x (<[b := Block 0 [accu3]]> h)) s' ∧
-      repr_ext m h m' (<[b := Block 0 [accu3]]> h).
-  Proof using.
-  Admitted. (* INTERFACE: to prove *)
+  (** [MAKEBLOCK1 0] at a position of the table [clit] of the literal
+      handles, where L2 adopts the literal ([Imkparray]); [pc] is the
+      position after the opcode. The handlers of this file build a plain
+      block there, which does not refine L2: the machine with arrays
+      adopts instead ([ModelParrayStep.hpa_adopt], whose [adopt_at] is
+      this condition). *)
+  Definition adopt_pos (op : opcode) (pc : Z) : Prop :=
+    op = MAKEBLOCK1 ∧ pc - 1 ∈ M.clit prog ∧ operand prog pc = Some 0.
 
-  Theorem handler_refine {m} op σ0 σ' : handler prog op σ0 σ' →
+  (** The instruction at [σ] (before its fetch) is not such a [MAKEBLOCK1]. *)
+  Definition no_adopt (σ : state) : Prop :=
+    ∀ op, operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) → ¬ adopt_pos op (st_pc σ + 1).
+
+  (** No state of a run of [R] from [σ0] is at such a position. *)
+  Definition adopt_free (R : state → state → Prop) (σ0 : state) : Prop :=
+    ∀ σ, rtc R σ0 σ → no_adopt σ.
+
+  Lemma adopt_free_here R σ : adopt_free R σ → no_adopt σ.
+  Proof using. move=> H. exact: H (rtc_refl _ _). Qed.
+
+  Lemma adopt_free_step R σ σ' : R σ σ' → adopt_free R σ → adopt_free R σ'.
+  Proof using. move=> Hs H σ'' Hr. exact: H (rtc_l _ _ _ _ Hs Hr). Qed.
+
+  (* TRANSITIONAL: false on code with literals; used only by the callers
+     that have not yet moved to [ModelParrayStep.vm_step_pa]. *)
+  Lemma adopt_free_any R σ : adopt_free R σ.
+  Proof using. Admitted. (* INTERFACE: to remove *)
+
+  Lemma no_adopt_any σ : no_adopt σ.
+  Proof using. exact: adopt_free_here (adopt_free_any (λ _ _, True) σ). Qed.
+
+  Lemma is_lit_elem p : M.is_lit prog p = true → p ∈ M.clit prog.
+  Proof using. rw /M.is_lit => /existsb_exists [q [/list_elem_of_In Hq /Z.eqb_eq ->]]. done. Qed.
+
+  Theorem handler_refine {m} op σ0 σ' : handler prog op σ0 σ' → ¬ adopt_pos op (st_pc σ0) →
     ∀ pc2 sp accu env extra sto o,
     pc_ok op pc2 (st_pc σ0) →
     Forall2 (repr_item m (st_heap σ0)) sp (st_stack σ0) →
@@ -213,7 +231,7 @@ Section sim.
       |pc stk accu3 env3 x h sizes tag idx ofs Hsz Hsz0 -> -> Hofs
       |pc stk accu3 env3 x h sizes n ofs Hsz -> Hofs
       |pc stk accu3 env3 x h be benv b c e x' rest -> Hbe Hbo Hx0 Hdrop Hb]
-      pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep Hacc; subst x.
+      Hnad pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep Hacc; cbn [st_pc] in Hnad; subst x.
     (* ACC0..ACC7 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
@@ -237,7 +255,7 @@ Section sim.
       split_mem Hmem; move: Hstep; dec Hf; rw fetch_operand Htag; simpl_exec;
       [ case Elit: (M.is_lit prog (pc - 1) && (tag =? 0));
         [ apply andb_prop in Elit as [Hlit Et]; apply Z.eqb_eq in Et; subst tag; rw drop_0 /=;
-          exact: (mkparray_refine _ _ _ _ _ _ _ _ _ _ _ _ _ Hlit Htag Hst Ha He eq_refl Hsi Hb)
+          exfalso; apply: Hnad; split=> //; split; [exact: is_lit_elem|done]
         | ]
       | | | ];
       (case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp']|] // [<-];
@@ -463,24 +481,24 @@ Section sim.
   Qed.
 
   Theorem step_refine {m} σ σ' s o :
-    repr_state m σ s → step prog σ σ' → M.step prog gd s = Some o → accu_at s →
+    repr_state m σ s → step prog σ σ' → no_adopt σ → M.step prog gd s = Some o → accu_at s →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧
              repr_ext m (st_heap σ) m' (st_heap σ').
   Proof.
     case: s => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] [op [Hop Hh]].
-    move=> Hstep Hat.
-    apply: (handler_refine _ _ _ Hh _ _ _ _ _ _ _ (pc_ok_repr _ _ _ Hpc Hop) Hst Ha He Hx Hs Hstep).
+    move=> Hna Hstep Hat.
+    apply: (handler_refine _ _ _ Hh (Hna _ Hop) _ _ _ _ _ _ _ (pc_ok_repr _ _ _ Hpc Hop) Hst Ha He Hx Hs Hstep).
     move=> Eop. subst op. have [p Hd] := pc_ok_accumulate _ _ (pc_ok_repr _ _ _ Hpc Hop).
     exact: (Hat p Hd).
   Qed.
 
   Corollary step_refine_rel {m} σ σ' s :
-    repr_state m σ s → step prog σ σ' → (∃ o, M.step_rel prog gd s o) → accu_at s →
+    repr_state m σ s → step prog σ σ' → no_adopt σ → (∃ o, M.step_rel prog gd s o) → accu_at s →
     ∃ s' m', M.step_rel prog gd s (M.Continue s') ∧ repr_state m' σ' s' ∧
              repr_ext m (st_heap σ) m' (st_heap σ').
   Proof.
-    move=> Hr Hs [o /M.step_sound Ho] Hat.
-    case: (step_refine _ _ _ _ Hr Hs Ho Hat) => s' [m' [? [Hr' He]]]; subst.
+    move=> Hr Hs Hna [o /M.step_sound Ho] Hat.
+    case: (step_refine _ _ _ _ Hr Hs Hna Ho Hat) => s' [m' [? [Hr' He]]]; subst.
     exists s', m'. split=> //. exact: M.step_complete.
   Qed.
 
@@ -510,25 +528,4 @@ Section sim.
   Lemma safe_step s s' : safe s → M.step_rel prog gd s (M.Continue s') → safe s'.
   Proof. move=> H Hs s'' Hs'. apply: H. exact: M.star_step Hs Hs'. Qed.
 
-  Theorem star_refine {m} σ σ' s :
-    repr_state m σ s → rtc (step prog) σ σ' → safe s → accu_ok s →
-    ∃ s' m', M.star prog gd s s' ∧ repr_state m' σ' s'.
-  Proof.
-    move=> Hr Hrtc. elim: Hrtc m s Hr => {σ σ'} [σ|σ1 σ2 σ3 H12 _ IH] m s Hr Hsafe Hacc.
-    - exists s, m. split=> //. exact: M.star_refl.
-    - case: (step_refine_rel _ _ _ Hr H12 (Hsafe s (M.star_refl _ _ _))
-               (Hacc s (M.star_refl _ _ _))) => s2 [m2 [Hs2 [Hr2 _]]].
-      case: (IH m2 s2 Hr2 (safe_step _ _ Hsafe Hs2) (accu_ok_step _ _ Hacc Hs2)) => s3 [m3 [Hs3 Hr3]].
-      exists s3, m3. split=> //. exact: M.star_step Hs2 Hs3.
-  Qed.
-
-  Theorem run_refine {m} σ σ' s r :
-    repr_state m σ s → rtc (step prog) σ σ' → final prog σ' r → safe s → accu_ok s →
-    ∃ s' m', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
-          repr_state m' σ' s' ∧ repr_val m' (st_heap σ') (M.st_accu s') r.
-  Proof.
-    move=> Hr Hrtc Hfin Hsafe Hacc.
-    case: (star_refine _ _ _ Hr Hrtc Hsafe Hacc) => s' [m' [Hs' Hr']].
-    case: (final_refine _ _ _ Hr' Hfin) => Hh Hv. by exists s', m'.
-  Qed.
 End sim.

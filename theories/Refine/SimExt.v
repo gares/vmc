@@ -283,30 +283,30 @@ Section sim_ext.
   (** ** One step, slice and further handlers *)
 
   Theorem step_all_refine {m} σ σ' s o :
-    repr_state m σ s → step_all prog σ σ' → M.step prog gd s = Some o → accu_at prog s →
+    repr_state m σ s → step_all prog σ σ' → no_adopt prog σ → M.step prog gd s = Some o → accu_at prog s →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧
              repr_ext m (st_heap σ) m' (st_heap σ').
   Proof.
     case: s => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] [op [Hop [Hh|Hh]]].
-    - move=> Hstep Hat.
-      apply: (handler_refine prog gd acc_pc fw prog_int32 _ _ _ Hh _ _ _ _ _ _ _
+    - move=> Hna Hstep Hat.
+      apply: (handler_refine prog gd acc_pc fw prog_int32 _ _ _ Hh (Hna _ Hop) _ _ _ _ _ _ _
                 (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop) Hst Ha He Hx Hs Hstep).
       move=> Eop. subst op.
       have [p Hd] := pc_ok_accumulate _ _ _ (pc_ok_repr _ _ prog_acc _ _ _ Hpc Hop).
       exact: (Hat p Hd).
-    - move=> Hstep _.
+    - move=> _ Hstep _.
       case: (handler_x_refine _ _ _ Hh _ _ _ _ _ _ _ (pc_ok_repr _ _ prog_acc _ _ _ Hpc Hop)
                Hst Ha He Hx Hs Hstep) => s' [? [Hr' Eh]].
       exists s', m. split=> //. split=> //. rw Eh. exact: repr_ext_refl.
   Qed.
 
   Corollary step_all_refine_rel {m} σ σ' s :
-    repr_state m σ s → step_all prog σ σ' → (∃ o, M.step_rel prog gd s o) → accu_at prog s →
+    repr_state m σ s → step_all prog σ σ' → no_adopt prog σ → (∃ o, M.step_rel prog gd s o) → accu_at prog s →
     ∃ s' m', M.step_rel prog gd s (M.Continue s') ∧ repr_state m' σ' s' ∧
              repr_ext m (st_heap σ) m' (st_heap σ').
   Proof.
-    move=> Hr Hs [o /M.step_sound Ho] Hat.
-    case: (step_all_refine _ _ _ _ Hr Hs Ho Hat) => s' [m' [? [Hr' He]]]; subst.
+    move=> Hr Hs Hna [o /M.step_sound Ho] Hat.
+    case: (step_all_refine _ _ _ _ Hr Hs Hna Ho Hat) => s' [m' [? [Hr' He]]]; subst.
     exists s', m'. split=> //. exact: M.step_complete.
   Qed.
 
@@ -329,27 +329,30 @@ Section sim_ext.
   (** ** Runs of the interpreter (handlers and collections) *)
 
   Theorem vm_star_refine {m} σ σ' s :
-    repr_state m σ s → rtc (vm_step prog) σ σ' → safe prog gd s → accu_ok prog gd s →
+    repr_state m σ s → rtc (vm_step prog) σ σ' → adopt_free prog (vm_step prog) σ →
+    safe prog gd s → accu_ok prog gd s →
     ∃ s' m', M.star prog gd s s' ∧ repr_state m' σ' s'.
   Proof.
-    move=> Hr Hrtc. elim: Hrtc m s Hr => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] m s Hr Hsafe Hacc.
+    move=> Hr Hrtc. elim: Hrtc m s Hr => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] m s Hr Hna Hsafe Hacc.
     - exists s, m. split=> //. exact: M.star_refl.
-    - case: (step_all_refine_rel _ _ _ Hr H12 (Hsafe s (M.star_refl _ _ _))
+    - have Hna' := adopt_free_step _ _ _ _ (or_introl H12) Hna.
+      case: (step_all_refine_rel _ _ _ Hr H12 (adopt_free_here _ _ _ Hna) (Hsafe s (M.star_refl _ _ _))
                (Hacc s (M.star_refl _ _ _))) => s2 [m2 [Hs2 [Hr2 _]]].
-      case: (IH m2 s2 Hr2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
+      case: (IH m2 s2 Hr2 Hna' (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
         => s3 [m3 [Hs3 Hr3]].
       exists s3, m3. split=> //. exact: M.star_step Hs2 Hs3.
-    - case: (gc_step_refine _ _ _ Hr H12) => m2 [_ Hr2]. exact: IH Hr2 Hsafe Hacc.
+    - have Hna' := adopt_free_step _ _ _ _ (or_intror H12) Hna.
+      case: (gc_step_refine _ _ _ Hr H12) => m2 [_ Hr2]. exact: IH Hr2 Hna' Hsafe Hacc.
   Qed.
 
   Theorem vm_run_refine {m} σ σ' s r :
-    repr_state m σ s → rtc (vm_step prog) σ σ' → final prog σ' r → safe prog gd s →
-    accu_ok prog gd s →
+    repr_state m σ s → rtc (vm_step prog) σ σ' → adopt_free prog (vm_step prog) σ →
+    final prog σ' r → safe prog gd s → accu_ok prog gd s →
     ∃ s' m', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
           repr_state m' σ' s' ∧ repr_val m' (st_heap σ') (M.st_accu s') r.
   Proof.
-    move=> Hr Hrtc Hfin Hsafe Hacc.
-    case: (vm_star_refine _ _ _ Hr Hrtc Hsafe Hacc) => s' [m' [Hs' Hr']].
+    move=> Hr Hrtc Hna Hfin Hsafe Hacc.
+    case: (vm_star_refine _ _ _ Hr Hrtc Hna Hsafe Hacc) => s' [m' [Hs' Hr']].
     case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr' Hfin) => Hh Hv. by exists s', m'.
   Qed.
 End sim_ext.

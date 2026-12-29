@@ -38,7 +38,8 @@ From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine CodeBound Dyn.
-From VMC.Repr Require Import Model ModelCofix ModelInt63.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import Model ModelCofix ModelInt63 ParrayWords.
 From VMC.Repr Require Loop.
 From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix SimInt63 Exec.
@@ -51,7 +52,7 @@ Section load.
 
   (** Every value but the cofixpoint cells [Vref] (their blocks are given by
       a store), the pointers [Vinfix cps env i] past the last function of
-      the block or into a block of [2 ^ 31] functions or more, the OCaml data whose word is not an integer, the OCaml arrays and closures of [Vmvalues.parray_*], which the OCaml side allocates, and the blocks of a tag [parray_tag] or more (a loaded block must be an ordinary block of the memory model, [ordinary_block]). *)
+      the block or into a block of [2 ^ 31] functions or more, the OCaml data whose word is not an integer, and the blocks of a tag [parray_tag] or more (a loaded block must be an ordinary block of the memory model, [ordinary_block]). *)
   Fixpoint plain (v : value) : bool :=
     match v with
     | Vblock t fs => (t <? parray_tag) && forallb plain fs
@@ -60,7 +61,8 @@ Section load.
     | Vforeign k => match fw k with WInt _ => true | _ => false end
     | Vref _ => false
     | Vint _ | Vcode _ | Vretaddr _ | Vcodes _ | Vextra _ => true
-    | Varray _ _ | Vcamlprim _ => false
+    | Varray es d => forallb plain es && plain d
+    | Vcamlprim _ => true
     end.
 
   Lemma plain_rel_atoms N : forallb plain (map rel_atom (seq 0 N)) = true.
@@ -100,7 +102,16 @@ Section load.
     | Vcodes cps => (<[next h := Block abstract_tag (WCode <$> (cp_word <$> cps))]> h, WPtr (next h))
     | Vref _ => (h, WInt 0)
     | Vextra n => (h, WInt (Z.of_nat n))
-    | Varray _ _ | Vcamlprim _ => (h, WInt 0)
+    (* an array of the global data, a constant of the program: the block
+       of [parray_tag] that the memory model reads as a handle (the C side
+       reads it as [parray_at]: an assumption on the global data that the
+       OCaml side hands to the VM) *)
+    | Varray es d =>
+        let r := alloc_list alloc_val es h in
+        let '(h2, wd) := alloc_val d r.1 in
+        (<[next h2 := Block parray_tag (wd :: r.2)]> h2, WPtr (next h2))
+    (* the closure of [Vmvalues.parray_*], a block of [camlprim_tag] *)
+    | Vcamlprim op => (<[next h := Block camlprim_tag [WInt (Z.of_nat (arr_index op))]]> h, WPtr (next h))
     end.
 
   Local Abbreviation repr_val := (repr_val acc_pc fw no_cells).
@@ -166,8 +177,17 @@ Section load.
       apply: RCodes; [exact: lookup_insert_eq|exact: repr_cp_words|exact: not_cell_empty].
     - done.
     - split=> //. exact: RExtra.
-    - done.
-    - done.
+    - move: Hp => /andb_prop [Hpe Hpd].
+      have [Hs1 Hws] := alloc_list_ok _ (allocs_fields _ IHes Hpe) h.
+      case E: (alloc_val d (alloc_list alloc_val es h).1) (IHd Hpd (alloc_list alloc_val es h).1)
+        => [h2 wd] /= [Hs2 Hwd].
+      rw E /=.
+      have Hn := next_subseteq h2 (Block parray_tag (wd :: (alloc_list alloc_val es h).2)).
+      split; first by etransitivity; [exact: Hs1|etransitivity; [exact: Hs2|exact: Hn]].
+      apply: RArray; [exact: lookup_insert_eq| |exact: repr_val_weaken Hn Hwd|exact: not_cell_empty].
+      apply: repr_vals_weaken Hn _. exact: repr_vals_weaken Hs2 Hws.
+    - split; first exact: next_subseteq.
+      apply: RCamlprim; [exact: lookup_insert_eq|exact: not_cell_empty].
   Qed.
 
   (** [rocq_atom_tbl] with [N] entries ([repr_atbl] says that there is
@@ -247,7 +267,7 @@ Section run.
           (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Hstep.
       have Hs : step_pi prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
       have [t [m2 [[?] [Hr2 Hgd2]]]] :=
-        step_pi_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs Hstep Hat.
+        step_pi_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs (VMC.Refine.Sim.no_adopt_any _ _) Hstep Hat.
       subst t.
       have [σ1 [r [m' [Hrun H]]]] :=
         IH m2 σ' Hr2 Hgd2 Hhalt (λ t Ht, Hok t (M.star_step _ _ _ _ _ H12 Ht)).
@@ -325,6 +345,9 @@ Definition l2_statb (prog : M.code) (gd : list value) (op : opcode) (p : Z) : bo
   | CHECKCOMPAREINT63 | CHECKCOMPARESINT63 | CHECKADDCINT63 | CHECKSUBCINT63 | CHECKADDCARRYCINT63
   | CHECKSUBCARRYCINT63 | CHECKMULCINT63 | CHECKDIVEUCLINT63 | CHECKDIV21INT63 | CHECKHEAD0INT63
   | CHECKTAIL0INT63 | CHECKADDMULDIVINT63 => false
+  (* the calls of primitive arrays, whose handlers are not those of
+     [l2_instr_pi] (Repr/ModelParrayStep.v) *)
+  | CHECKCAMLCALL1 | CHECKCAMLCALL2 | CHECKCAMLCALL2_1 | CHECKCAMLCALL3_1 => false
   | _ => true
   end.
 

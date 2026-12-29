@@ -83,7 +83,7 @@ move=> Hr Hgd Hrun; elim: Hrun m s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] 
 - case Es: (step prog gd s) => [o|]; last first.
     by exists s; split; [apply: star_refl|apply: final_stuck].
   have [s2 [m2 [Hs2 [Hr2 Hgd2]]]] := SimInt63.step_pi_refine_rel prog gd acc_pc fw gdp Hacc H32 Htc
-    _ _ _ Hr Hgd H12 (ex_intro _ o (step_complete _ _ _ _ Es)) (Hok s (star_refl _ _ _)).
+    _ _ _ Hr Hgd H12 (VMC.Refine.Sim.no_adopt_any _ _) (ex_intro _ o (step_complete _ _ _ _ Es)) (Hok s (star_refl _ _ _)).
   have [s' [Hs' Hf']] := IH m2 s2 Hr2 Hgd2 Hfin (VMC.Refine.Sim.accu_ok_step _ _ _ _ Hok Hs2).
   by exists s'; split => //; apply: star_step Hs2 Hs'.
 - have [m2 [_ [Hr2 Hgd2]]] := SimSwitch.gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd H12.

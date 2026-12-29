@@ -51,7 +51,7 @@ From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrIns
   Ctable CtableSound.
 From VMC.Repr Require Model.
 From VMC.Repr Require LoopCofix ModelInt63.
-From VMC.Refine Require Repr Safe SafeCofix SimInt63 Boundary.
+From VMC.Refine Require Repr Safe SafeCofix SimInt63 SimParray SafeParray Boundary.
 From VMC.Main Require Import Slice.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
@@ -112,15 +112,17 @@ Qed.
     ([fetch_count]), is then non-negative. The dynamic one, of MAKESWITCHBLOCK and PROJ,
     is [co_args_ok], from [Dyn.dyn] on the run ([Hdyn], [co_args_of_dyn]);
     so is the one of a check ([SimInt63Ret.l2_noret]). *)
-Lemma l2_pi_ok_of_bound (B : Z -> bool) {na} (prog : code) gd s0 :
+Lemma l2_instr_pi_of_bound (B : Z -> bool) {na} (prog : code) gd s0 :
   (forall q, B q = true -> CodeBound.lcheck B na gd prog q) ->
   (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
   Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
   VMC.Refine.Sim.safe prog gd s0 ->
   (forall s, star prog gd s0 s -> Dyn.dyn prog s) ->
-  forall s, star prog gd s0 s -> SimInt63.l2_pi_ok prog s.
+  forall s, star prog gd s0 s -> forall op p, st_pc s = Cpos p ->
+    Model.operand prog p = Some (Z.of_nat (Opcodes.opcode_number op)) ->
+    PrimArray.camlcall_of_opcode op = None -> SimInt63.l2_instr_pi prog op p s.
 Proof.
-move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop.
+move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop Ecc.
 have Hb := CodeBound.binv_star B na prog gd Hc Hgd _ _ Hb0 Hst.
 have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
 have Ha : op = Opcodes.MAKESWITCHBLOCK \/ op = Opcodes.PROJ -> co_args_ok s.
@@ -128,8 +130,8 @@ have Ha : op = Opcodes.MAKESWITCHBLOCK \/ op = Opcodes.PROJ -> co_args_ok s.
   apply: (co_args_of_dyn _ _ _ _ _ _ Hs Ho (Hdyn s Hst) Hpc).
   by rw VMC.Refine.Sim.fetch_operand.
 rw /SimInt63.l2_instr_pi.
-case: op Hop Ha => Hop Ha /=; rw /SafeCofix.l2_instr_co //; try (apply: Ha; by [left|right]);
-  last first.
+case: op Hop Ha Ecc => Hop Ha /= Ecc; rw /SafeCofix.l2_instr_co //; try discriminate Ecc;
+  try (apply: Ha; by [left|right]); last first.
 (* CHECK<OP>INT63: the instruction decodes, so its operand is a count;
    the arguments of the twenty binary ones are not return addresses
    ([Dyn.dyn]) *)
@@ -165,6 +167,50 @@ have Hb2 : B (p + 1 + 3 + Z.of_nat nf + o2)%Z = true.
 { move/forallb_forall: Hls. apply. apply/stdpp.base.list_elem_of_In.
   exact: list_basics.list.list_elem_of_lookup_2 L2. }
 have := Hr _ Hb1. have := Hr _ Hb2. lia.
+Qed.
+
+(* TRANSITIONAL: false on code with calls of primitive arrays; used only by
+   [l2_pi_ok_of_bound], until its callers move to [l2_pa_ok_of_bound]. *)
+Lemma l2_nocamlcall_any (prog : code) gd s0 s : star prog gd s0 s -> forall op p, st_pc s = Cpos p ->
+  Model.operand prog p = Some (Z.of_nat (Opcodes.opcode_number op)) ->
+  PrimArray.camlcall_of_opcode op = None.
+Proof using. Admitted. (* INTERFACE: to remove *)
+
+Lemma l2_pi_ok_of_bound (B : Z -> bool) {na} (prog : code) gd s0 :
+  (forall q, B q = true -> CodeBound.lcheck B na gd prog q) ->
+  (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
+  Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
+  VMC.Refine.Sim.safe prog gd s0 ->
+  (forall s, star prog gd s0 s -> Dyn.dyn prog s) ->
+  forall s, star prog gd s0 s -> SimInt63.l2_pi_ok prog s.
+Proof.
+move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop.
+exact: (l2_instr_pi_of_bound B prog gd s0 Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop
+          (l2_nocamlcall_any prog gd s0 s Hst op p Hpc Hop)).
+Qed.
+
+(** The same with the calls of primitive arrays ([SafeParray.l2_pa_ok]),
+    whose condition is [Dyn.ccall_dyn]. *)
+Lemma l2_pa_ok_of_bound (B : Z -> bool) {na} (prog : code) gd s0 :
+  (forall q, B q = true -> CodeBound.lcheck B na gd prog q) ->
+  (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
+  Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
+  VMC.Refine.Sim.safe prog gd s0 ->
+  (forall s, star prog gd s0 s -> Dyn.dyn prog s) ->
+  (forall s, star prog gd s0 s -> Dyn.ccall_dyn prog s) ->
+  forall s, star prog gd s0 s -> SafeParray.l2_pa_ok prog s.
+Proof.
+move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn Hcc s Hst op p Hpc Hop.
+rw /SafeParray.l2_instr_pa.
+case Ek: (PrimArray.camlcall_of_opcode op) => [k|]; last first.
+  exact: (l2_instr_pi_of_bound B prog gd s0 Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop Ek).
+move=> ys sp' Hpop.
+have [o Ho] := Hsafe s Hst.
+have Hd := VMC.Refine.SimParray.decode_camlcall_pos _ _ _ _ Hop Ek.
+move: (step_sound _ _ _ _ Ho); rw /step Hpc Hd.
+case Ef: fetch => [ofs|] //=. case Ec: fetch_count => [n|] //= _.
+apply: (Hcc s Hst k (p + 1 + ofs)%Z n (p + 1 + 2)%Z _ _ _ Hpop).
+by rw Hpc Hd Ef Ec.
 Qed.
 
 Section SliceSafe.
@@ -232,7 +278,7 @@ have Hco := l2_pi_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.globals_vb ge lam _ Hvb)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
 exact: (SimInt63.vm_safe_pi_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
+          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd (VMC.Refine.Sim.adopt_free_any _ _ _) Hsafe'
           Hstk Hinit Hl2 (fun s _ Hs _ => Hpend s Hs) Hco Hacc).
 Qed.
 
@@ -291,7 +337,7 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
   move=> s Hs q _.
   exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hx0 Hwf_lam Hok (denote_cur_inst Σ _ _ Hsubst) Hcs Hsto Hfv s Hs).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
+          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd (VMC.Refine.Sim.adopt_free_any _ _ _) Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).
 Qed.
 

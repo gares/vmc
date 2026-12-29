@@ -717,6 +717,22 @@ exact: compile_program_dyn_ext ρ v sp a envv x _ _ prog_lpos W σ Hwf Hev Hρ
   (prefix_refl _) erefl (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
 Qed.
 
+(** The condition of CHECKCAMLCALL* ([Dyn.ccall_dyn]) on every state of
+    the run. Its proof follows [ok_camlprim] (the operation evaluates, so
+    the tested arguments are arrays and integers) and [ok_camlprim_accu]
+    (no tested argument is an inner function of a fixpoint block). *)
+Theorem compile_program_ccall ρ v sp a envv x W σ :
+  wf_lam #|ρ| lam -> eval_ok G ρ lam v -> Sim.L.cur_inst ρ = None ->
+  let P := compile_program ge lam in
+  const_slotsW ge (pg_code P) (pg_globals P) prog_lpos ak noslot G W ->
+  store_invW ge (pg_code P) (pg_globals P) prog_lpos ak noslot G W σ ->
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrelW ge (pg_code P) (pg_globals P) prog_lpos ak noslot W v0 w0) ->
+  forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x σ) s1 ->
+    Dyn.ccall_dyn (pg_code P) s1.
+Proof using. Admitted. (* INTERFACE: to prove *)
+
 (** The pending arguments are on the stack in every state of the run, when
     they are on it at the start. *)
 Theorem compile_program_pending_ext ρ v sp a envv x (c : Machine.code) gd lpos W σ :

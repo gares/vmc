@@ -167,7 +167,8 @@ Abbreviation l2_instr prog gd := (l2_instr_n prog gd 0).
     cofixpoint is a cell) is a cofixpoint atom, and does not execute
     CLOSURECOFIX or SETFIELD; nor, for the same reason, an instruction
     CHECK<OP>INT63 of primitive integers (L2 executes them; their handlers
-    are those of Repr/ModelInt63.v), nor SUBSTINSTANCE (Repr/ModelInst.v). The statements of this file about
+    are those of Repr/ModelInt63.v), nor SUBSTINSTANCE (Repr/ModelInst.v), nor
+    CHECKCAMLCALL* (Repr/ModelParrayStep.v). The statements of this file about
     [handler_full] assume it; Refine/SafeCofix.v states progress for the
     machine with cofixpoints without it. *)
 Definition l2_nocofix (op : opcode) (s : M.state) : Prop :=
@@ -184,6 +185,8 @@ Definition l2_nocofix (op : opcode) (s : M.state) : Prop :=
   | CHECKDIVEUCLINT63 | CHECKDIV21INT63 | CHECKHEAD0INT63 | CHECKTAIL0INT63 | CHECKADDMULDIVINT63 => False
   (* the handler of Repr/ModelInst.v *)
   | SUBSTINSTANCE => False
+  (* the handlers of primitive arrays (Repr/ModelParrayStep.v) *)
+  | CHECKCAMLCALL1 | CHECKCAMLCALL2 | CHECKCAMLCALL2_1 | CHECKCAMLCALL3_1 => False
   | _ => True
   end.
 
@@ -567,20 +570,6 @@ Section progress.
     | _ => false
     end.
 
-  (* lot F *)
-  Lemma progress_camlcall {m} op p sp accu env extra sto stk a e h o :
-    is_camlcall op = true →
-    operand prog p = Some (Z.of_nat (opcode_number op)) →
-    store_inv acc_pc fw m h sto →
-    Forall2 (repr_item m h) sp stk → repr_val m h accu a → repr_val m h env e → repr_gd m h →
-    M.step prog gd (M.mkState (Cpos p) sp accu env extra sto) = Some o →
-    match o with
-    | M.Halt _ => False
-    | M.Continue _ => ∃ σ', handler_full prog acc_pc gdp op (St (p + 1) stk a e (Z.of_nat extra) h) σ'
-    end.
-  Proof using.
-  Admitted. (* INTERFACE: to prove *)
-
   (** One instruction at position [p]: if L2 steps, L3 makes the handler
       step of the same opcode (L2 halts only on STOP). *)
   Lemma progress_pos {m} op p sp accu env extra sto stk a e h o :
@@ -597,8 +586,7 @@ Section progress.
   Proof.
     move=> Hf Hsi Hst Ha He Hgd0 Hl Hnc.
     case Ecc: (is_camlcall op).
-    { move=> Hs; have := progress_camlcall _ _ _ _ _ _ _ _ _ _ _ _ Ecc Hf Hsi Hst Ha He Hgd0 Hs.
-      by case: o {Hs}. }
+    { by case: op Hf Hl Hnc Ecc => //= _ _ []. }
     have [Hgd _] := Hgd0. dec Hf.
     case: op Hf Hl Hnc Ecc => Hf Hl Hnc Ecc.
     - (* ACC0 *) clr; simpl_exec; case Ev: M.nth_val => [v|] //; fin; have [w Hw] := nth_val_inv _ _ _ _ _ Hst Ev; eexists; hA; apply: (h_acc_n _ ACC0 0%nat); [mem|exact Hw].
@@ -962,7 +950,7 @@ Section progress.
         have Hpc : pc_ok prog SWITCH (Cpos p) (p + 1) by left; rw /= Z.add_simpl_r.
         have HR : ∃ s'' m', M.Continue s' = M.Continue s'' ∧ repr_state m' σ' s'' ∧
                     repr_ext acc_pc fw m h m' (st_heap σ').
-        { exact: (handler_refine prog gd acc_pc fw prog_int32 (m:=m) _ _ _ Hh (Cpos p) sp accu env
+        { exact: (handler_refine prog gd acc_pc fw prog_int32 (m:=m) _ _ _ Hh (λ '(conj E _), ltac:(discriminate E)) (Cpos p) sp accu env
                     extra sto _ Hpc Hst Ha He eq_refl Hsi Hstep' ltac:(done)). }
         case: HR => s'' [m' [[<-] [Hr _]]].
         case: Hnext => o' Ho'. have := step_pc_range _ _ _ Ho' (rs_pc _ _ _ _ Hr). lia.

@@ -102,6 +102,7 @@ elim/Values.value_ind: x Hx => //=.
 all: try (by move=> t fs IH; apply: Hl).
 all: try (by move=> t fs IH /andP [_ H]; apply: Hl).
 all: try (by move=> k; case E: (fw k) => // [n] _ k' [<-|//]; exists n).
+all: try (by move=> es IHes d IHd /andP [He Hd] k /in_app_iff [/(Hl _ IHes He k)|/(IHd Hd k)]).
 all: by move=> cps fs IH i /andP [_ H]; apply: Hl.
 Qed.
 
