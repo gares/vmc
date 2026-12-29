@@ -237,8 +237,9 @@ Definition instr_targets (c : code) (i : instr) (p' : Z) : list Z :=
   end.
 
 (** The targets of the instructions of [c] decoded one after the other from
-    [q] (a jump table is skipped); [None] if the decoding stops before the
-    end of the code. *)
+    [q] (a jump table and the operand of MAKEACCU, which [decode] does not
+    count since control never falls through it, are skipped); [None] if
+    the decoding stops before the end of the code. *)
 Fixpoint code_targets (c : code) (fuel : nat) (q : Z) : option (list Z) :=
   if Z.of_nat (length c) <=? q then Some [] else
   match fuel with
@@ -246,7 +247,7 @@ Fixpoint code_targets (c : code) (fuel : nat) (q : Z) : option (list Z) :=
   | S f =>
       match decode c (Cpos q) with
       | Some (i, p') =>
-          let next := if i is Iswitch nc nb then p' + nc + nb else p' in
+          let next := match i with Iswitch nc nb => p' + nc + nb | Imakeaccu _ => p' + 1 | _ => p' end in
           if q <? next then
             if code_targets c f next is Some ts then Some (instr_targets c i p' ++ ts) else None
           else None
@@ -263,7 +264,7 @@ Fixpoint code_bounds (c : code) (fuel : nat) (q : Z) : option (list Z) :=
   | S f =>
       match decode c (Cpos q) with
       | Some (i, p') =>
-          let next := if i is Iswitch nc nb then p' + nc + nb else p' in
+          let next := match i with Iswitch nc nb => p' + nc + nb | Imakeaccu _ => p' + 1 | _ => p' end in
           if q <? next then
             if code_bounds c f next is Some bs then Some (q :: bs) else None
           else None
@@ -361,14 +362,10 @@ split; first exact: Hm.
 move=> q /orb_prop [|] /existsb_exists [x [Hx /Z.eqb_eq ->]]; apply: Hb; apply/in_app_iff; by [left|right].
 Qed.
 
-(** The code positions where the conversion test re-enters the machine
-    are good. *)
-Definition reentry_lit_check (c : code) (bounds frags : list Z) : bool :=
-  forallb (lit_goodB c) (bounds ++ frags).
+(** The code positions [ps] where the conversion test re-enters the
+    machine are good. *)
+Definition reentry_lit_check (c : code) (ps : list Z) : bool := forallb (lit_goodB c) ps.
 
-Theorem reentry_lit_check_ok c bounds frags : reentry_lit_check c bounds frags = true ->
-  forall q, with_frags (fun q => existsb (Z.eqb q) bounds) frags q = true -> lit_goodB c q = true.
-Proof.
-rw /reentry_lit_check => /forallb_forall Hb q /orb_prop [|] /existsb_exists [x [Hx /Z.eqb_eq ->]];
-  apply: Hb; apply/in_app_iff; by [left|right].
-Qed.
+Theorem reentry_lit_check_ok c ps : reentry_lit_check c ps = true ->
+  forall q, In q ps -> lit_goodB c q = true.
+Proof. by move=> /forallb_forall. Qed.

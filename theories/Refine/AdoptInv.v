@@ -4,7 +4,8 @@
     block [k] in [accu] and the block of its elements are reached from
     nothing else. [adopt_inv_reentry] states it on every state of a run of
     [vm_step_pa] that refines a safe L2 run, from a state whose code
-    pointers are good entries of the code ([ProgCheck.lit_goodB]) and
+    pointers are good entries of the code ([CodeBound.binv] for
+    [ProgCheck.lit_goodB]) and
     whose heap has no dangling pointer ([GC.wf_ptrs], the hypothesis of
     the collector's glue lemma); [adopt_inv_run] from an initial state.
 
@@ -946,7 +947,7 @@ Lemma lit_seq c gd p : lit_check c gd = true → M.clit c ≠ [] → In p (M.cli
   M.fetch c (p - 2) = Some (Z.of_nat (opcode_number MAKEBLOCK2)) ∧ M.fetch c (p - 1) = Some 0 ∧
   M.fetch c p = Some (Z.of_nat (opcode_number MAKEBLOCK1)) ∧
   lit_start c p ∈ lit_bounds c ∧ lit_start c p < p - 2 ∧ mb_start c (lit_start c p) ∧
-  ∃ i, M.decode c (Cpos (lit_start c p)) = Some (i, p - 2) ∧ ∀ nc nb, i ≠ M.Iswitch nc nb.
+  ∃ i, M.decode c (Cpos (lit_start c p)) = Some (i, p - 2) ∧ falls i = true.
 Proof.
   move=> Hc Hne Hp. have [Ha He] := lit_entries _ _ Hc Hne.
   have Hb : lit_start c p ∈ lit_bounds c.
@@ -964,7 +965,7 @@ Proof.
     all: rw F5'; cbn beta iota; have -> : p - 4 + 1 + 1 = p - 2 by lia.
     1: case: (M.is_lit c (p - 4) && (0 =? 0)).
     all: eexists; split; first reflexivity.
-    all: by move=> ? ?.
+    all: by [].
   - rw Bool.orb_false_l in Hst. case/andb_prop: Hst => /andb_prop [/is_word_ok Fo Hn] /is_word_ok F5.
     case Fn: (M.fetch c (p - 4)) Hn => [n|] // /Z.leb_le Hn.
     split; first lia. split.
@@ -974,7 +975,7 @@ Proof.
     have -> : p - 5 + 1 = p - 4 by lia. rw /M.fetch_count Fn; cbn beta iota.
     case: Z.ltb_spec => Hn0; first lia. cbn beta iota.
     have -> : p - 4 + 1 = p - 3 by lia. rw F5; cbn beta iota. have -> : p - 4 + 2 = p - 2 by lia.
-    eexists; split; [reflexivity|by move=> ? ?].
+    eexists; split; [reflexivity|by []].
 Qed.
 
 Lemma lit_inner_in c p q : In p (M.clit c) → lit_start c p < q → q ≤ p → lit_inner c q = true.
@@ -1022,8 +1023,7 @@ Proof using prog_acc Hlit Hne.
   have [F1 [F2 [F3 [Hb [Hlt [_ [i0 [Hd0 Hi0]]]]]]]] := lit_seq _ _ _ Hlit Hne (proj1 (list_elem_of_In _ _) Hp).
   have [_ Hj] := linv_step _ _ _ _ Hlit Hne Hli Hs.
   have Hfall : ∀ z, st_pc σ2 = z → (z = p - 2 ∨ z = p) →
-      ∃ q i, st_pc σ = q ∧ q ∈ lit_bounds prog ∧ M.decode prog (Cpos q) = Some (i, z) ∧
-             ∀ nc nb, i ≠ M.Iswitch nc nb.
+      ∃ q i, st_pc σ = q ∧ q ∈ lit_bounds prog ∧ M.decode prog (Cpos q) = Some (i, z) ∧ falls i = true.
   { move=> z Ez Hz. have Hp2 := rs_pc _ _ _ _ Hr2. rw Ez in Hp2.
     case Ec: (M.st_pc s2) Hp2 => [q'|] /= Hq'.
     - subst q'. case: (Hj z Ec) => [Hg|[q [i [Eq [Hq [Hd Hi]]]]]].
@@ -1032,7 +1032,7 @@ Proof using prog_acc Hlit Hne.
       + exists q, i. split; last done. have := rs_pc _ _ _ _ Hr. by rw Eq.
     - exfalso. have [N1 N2] := not_lit_pos p Caccumulate z Hp Hq' (λ q E, ltac:(discriminate E)).
       case: Hz; [exact: N1|exact: N2]. }
-  have Hni : ∀ nc nb, M.Imakeblock 2 0 ≠ M.Iswitch nc nb by [].
+  have Hni : falls (M.Imakeblock 2 0) = true by [].
   have Hd2 := decode_mb2 _ _ F1 F2.
   have Hb2 : p - 2 ∈ lit_bounds prog.
   { case: (bound_next _ _ _ _ Hb Hd0 Hi0) => // H. have := CodeBound.decode_range _ _ _ Hd2. lia. }
@@ -1073,24 +1073,24 @@ Proof using prog_acc prog_int32 gd_tailcall Hlit Hne.
 Qed.
 End run.
 
-Lemma adopt_inv_reentry {na m} (B : Z → bool) (prog : M.code) gd acc_pc fw gdp σ0 s0 :
+Lemma adopt_inv_reentry {na m} (prog : M.code) gd acc_pc fw gdp σ0 s0 :
   operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)) →
   Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog →
   (∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k)) →
-  lit_check prog gd = true → (∀ q, B q = true → lit_goodB prog q = true) →
+  lit_check prog gd = true →
   repr_state acc_pc fw m σ0 s0 → SimSwitch.repr_gd_n gd acc_pc fw gdp na m (st_heap σ0) →
-  CodeBound.binv B s0 → GC.wf_ptrs σ0 (ir_list gdp) →
+  CodeBound.binv (lit_goodB prog) s0 → GC.wf_ptrs σ0 (ir_list gdp) →
   safe prog gd s0 → accu_ok prog gd s0 →
   ∀ σ, rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ → adopt_inv prog (M.clit prog) gdp σ.
 Proof using.
-  move=> Hacc Hint Htail Hlit HB Hr Hgd Hb0 Hwf Hsafe Haok σ Hrun.
+  move=> Hacc Hint Htail Hlit Hr Hgd Hb0 Hwf Hsafe Haok σ Hrun.
   case: (decide (M.clit prog = [])) => [Ec|Hne].
   { rw /adopt_inv /adopt_at Ec => -[_ [H _]]. by apply not_elem_of_nil in H. }
   apply: lit_inv_adopt.
   apply: (lit_run prog gd acc_pc fw gdp Hacc Hint Htail Hlit Hne σ0 s0 Hr Hgd _ _ Hwf Hsafe Haok σ Hrun).
-  - exact: linv_init Hlit Hne HB Hb0.
+  - exact: linv_init Hlit Hne (λ q H, H) Hb0.
   - have Hg : ∀ q, M.st_pc s0 = Cpos q → lit_good prog (lit_bounds prog) q = true.
-    { move=> q Eq. have := CodeBound.bi_pc _ _ Hb0. rw Eq /= => /HB. rw /lit_goodB.
+    { move=> q Eq. have := CodeBound.bi_pc _ _ Hb0. rw Eq /= /lit_goodB.
       by case: (M.clit prog) Hne. }
     split=> p Hp E; exfalso;
       have [N1 N2] := not_lit_pos prog gd acc_pc Hacc Hlit Hne p _ _ Hp (rs_pc _ _ _ _ Hr) Hg;
@@ -1108,7 +1108,7 @@ Lemma adopt_inv_run {na m} (prog : M.code) gd acc_pc fw gdp σ0 s0 :
   ∀ σ, rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ → adopt_inv prog (M.clit prog) gdp σ.
 Proof using.
   move=> Hacc Hint Htail Hlit Hr Hgd Hpc Hnc Hwf Hsafe Haok.
-  apply: (adopt_inv_reentry (lit_goodB prog)) Hr Hgd _ Hwf Hsafe Haok => //.
+  apply: adopt_inv_reentry Hr Hgd _ Hwf Hsafe Haok => //.
   apply: CodeBound.binv_nocode Hnc Hpc _. rw /lit_goodB.
   case E: (M.clit prog) => [|? ?] //. have [_ He] := lit_entries _ _ Hlit ltac:(by rw E).
   by move: He; rw /lit_entries_ok => /andb_prop [/andb_prop [/andb_prop [H _] _] _].

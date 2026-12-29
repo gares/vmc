@@ -9,17 +9,17 @@
       body of the function [mk := fun n => [| idn n; idn 2 | 0 |]].
     [Top.vm_conv_sound_same_type] gives their conversion, and
     [VmSafe.vm_safe_check] the precondition of the C loop on the three runs
-    ([safe_b1], [safe_b2], [safe_b3]).
+    ([safe_b1], [safe_b2], [safe_b3]), [VmSafeConv.vm_conv_safe_check] at
+    every re-entry of the two comparisons ([b12_reentries_safe],
+    [b13_reentries_safe]).
 
-    Limits found by these tests:
+    A limit found by these tests:
     - The elements of these literals are not values, so the compiler
       builds the arrays with MAKEBLOCK and the machine adopts them. A
       literal of values is the copy of a blob, a call of the OCaml function
       [copy], like the six operations: neither [Exec.exec_run] nor
       [Load.run_check] runs the calls, so the run of the main theorems
       cannot be computed for a program with such a literal or an operation.
-    - [VmSafeConv.vm_conv_safe_check] does not apply: its computed premise
-      [reentry_lit_check] is false ([reentry_lit_false]).
 
     The runs are those of the abstract machine ([Load.run_check]): the
     results are represented by words of an unknown heap, and the
@@ -435,24 +435,60 @@ Qed.
 
 (** ** The re-entries of the test
 
-    [VmSafeConv.vm_conv_safe_check] does not apply: its computed premise
-    [reentry_lit_check] is false (here on [b1]; the same holds of [b2] and
-    [b3]). Its positions
-    [image_bounds] are all the instruction starts of the image, among them
-    the MAKEBLOCK2 and MAKEBLOCK1 of each literal sequence ([13], [15] for
-    the first literal of [b1]), which [lit_good] excludes; and the
-    sequential decoding of [lit_bounds] reads the words of the MAKEACCU
-    fragments one by one, so that some of their starts ([115], ...) are
-    not instruction starts for it. *)
-Lemma reentry_lit_false :
-  ProgCheck.reentry_lit_check (pg_code (P_of lam_b1 vals_b1)) (image_bounds (ge_of vals_b1) lam_b1)
-    (makeaccu_bounds (P_of lam_b1 vals_b1)) = false.
-Proof. vm_eq. Qed.
-
-Lemma reentry_lit_positions :
+    [VmSafeConv.vm_conv_safe_check] on the comparisons of [b1] with [b2]
+    and with [b3]: every re-entry of the test starts from a state
+    satisfying the precondition of the C loop. Its computed premise
+    [reentry_lit_check] is not vacuous: on the instruction starts of the
+    image, it rejects exactly the MAKEBLOCK2 and MAKEBLOCK1 of the four
+    literal sequences of [b1] ([reentry_lit_inner]). *)
+Lemma reentry_lit_inner :
   List.filter (fun q => negb (ProgCheck.lit_goodB (pg_code (P_of lam_b1 vals_b1)) q))
     (image_bounds (ge_of vals_b1) lam_b1 ++ makeaccu_bounds (P_of lam_b1 vals_b1)) =
-  [13; 15; 38; 40; 63; 65; 84; 86; 177; 115; 133; 135; 147; 157; 159; 163; 173]%Z.
+  [13; 15; 38; 40; 63; 65; 84; 86]%Z.
 Proof. vm_eq. Qed.
+
+Theorem b12_reentries_safe : wf Σ -> rew_guard prim_rules ->
+  exists σ1 r1 σ2 r2,
+    vm_ran Σ (ge_of vals_b1) D [] t_b1 (R_of lam_b1 vals_b1 mem_b1) mem_b1.2 σ1 r1 /\
+    vm_ran Σ (ge_of vals_b2) D [] t_b2 (R_of lam_b2 vals_b2 mem_b2) mem_b2.2 σ2 r2 /\
+    conv3_with run3_safe (compare_sort Σ) D (rs_side (ge_of vals_b1) (R_of lam_b1 vals_b1 mem_b1))
+      (rs_side (ge_of vals_b2) (R_of lam_b2 vals_b2 mem_b2)) Conv 0
+      (Model.st_heap σ1) r1 (Model.st_heap σ2) r2.
+Proof.
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+have [σ1 [r1 [m1 [Hran1 Hr1]]]] := ran_b1.
+have [σ2 [r2 [m2 [Hran2 Hr2]]]] := ran_b2.
+rw acc_b1 in Hr1; rw acc_b2 in Hr2.
+exists σ1, r1, σ2, r2; split => //; split => //.
+refine (vm_conv_safe_check Σ wfΣ masks table (CB := ctors) (UB := univs) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids [] [] Conv
+  M (ge_of vals_b1) (P_of lam_b1 vals_b1) t_b1 arr_T lam_b1 tab vals_b1 200 fuel M 40 mem_b1.1 mem_b1.2 σ1 r1
+  M (ge_of vals_b2) (P_of lam_b2 vals_b2) t_b2 arr_T lam_b2 tab vals_b2 200 fuel M 40 mem_b2.1 mem_b2.2 σ2 r2
+  (typed_b1 wfΣ) (typed_b2 wfΣ) eq_refl _ eq_refl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hran1 Hran2
+  (conv_plain _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ plain_b Hr1 Hr2)).
+all: first [exact: compile_program_fast_ok | exact: le_n | vm_eq].
+Qed.
+
+Theorem b13_reentries_safe : wf Σ -> rew_guard prim_rules ->
+  exists σ1 r1 σ2 r2,
+    vm_ran Σ (ge_of vals_b1) D [] t_b1 (R_of lam_b1 vals_b1 mem_b1) mem_b1.2 σ1 r1 /\
+    vm_ran Σ (ge_of vals_b3) D [] t_b3 (R_of lam_b3 vals_b3 mem_b3) mem_b3.2 σ2 r2 /\
+    conv3_with run3_safe (compare_sort Σ) D (rs_side (ge_of vals_b1) (R_of lam_b1 vals_b1 mem_b1))
+      (rs_side (ge_of vals_b3) (R_of lam_b3 vals_b3 mem_b3)) Conv 0
+      (Model.st_heap σ1) r1 (Model.st_heap σ2) r2.
+Proof.
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+have [σ1 [r1 [m1 [Hran1 Hr1]]]] := ran_b1.
+have [σ2 [r2 [m2 [Hran2 Hr2]]]] := ran_b3.
+rw acc_b1 in Hr1; rw acc_b3 in Hr2.
+exists σ1, r1, σ2, r2; split => //; split => //.
+refine (vm_conv_safe_check Σ wfΣ masks table (CB := ctors) (UB := univs) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids [] [] Conv
+  M (ge_of vals_b1) (P_of lam_b1 vals_b1) t_b1 arr_T lam_b1 tab vals_b1 200 fuel M 40 mem_b1.1 mem_b1.2 σ1 r1
+  M (ge_of vals_b3) (P_of lam_b3 vals_b3) t_b3 arr_T lam_b3 tab vals_b3 200 fuel M 40 mem_b3.1 mem_b3.2 σ2 r2
+  (typed_b1 wfΣ) (typed_b3 wfΣ) eq_refl _ eq_refl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hran1 Hran2
+  (conv_plain _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ plain_b Hr1 Hr2)).
+all: first [exact: compile_program_fast_ok | exact: le_n | vm_eq].
+Qed.
 
 End Arrays.

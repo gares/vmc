@@ -88,6 +88,8 @@ Test.ParraySound      Arrays.b13_sound
 Test.ParraySound      Arrays.safe_b1
 Test.ParraySound      Arrays.safe_b2
 Test.ParraySound      Arrays.safe_b3
+Test.ParraySound      Arrays.b12_reentries_safe
+Test.ParraySound      Arrays.b13_reentries_safe
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).

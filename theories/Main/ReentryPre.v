@@ -7,8 +7,9 @@
     [ModelParrayStep.vm_safe_pa] of such a run holds when its L2 start
     state halts by a run of the simulation ([Dyn.gstar]), when its code
     pointers are boundaries [B] of the code ([CodeBound.binv]) that pass
-    the local check with an atom table of [na] entries and are good
-    entries for the array literals ([ProgCheck.lit_goodB]), when every
+    the local check with an atom table of [na] entries, and good entries
+    for the array literals ([CodeBound.binv] for [ProgCheck.lit_goodB]),
+    when every
     boundary is an entry of the stack table ([StackCheck.entry_ok]), with
     [stack_threshold] free words above the stack ([CHECK_STACK(0)] at the
     entry of [rocq_interprete]), and when the blocks of the heap point
@@ -81,7 +82,7 @@ Theorem vm_safe_pa_reentry (B : Z -> bool) {na} (prog : code) gd gdp m cap σ0 s
   (forall q, B q = true -> 0 <= q <= Z.of_nat (length prog)) ->
   (forall q, B q = true -> StackCheck.entry_ok (StackCheck.need_table prog) q = true) ->
   StackCheck.stack_ok prog gd = true -> forallb (CodeBound.vb B) gd = true ->
-  ProgCheck.lit_check prog gd = true -> (forall q, B q = true -> ProgCheck.lit_goodB prog q = true) ->
+  ProgCheck.lit_check prog gd = true -> CodeBound.binv (ProgCheck.lit_goodB prog) s0 ->
   CodeBound.binv B s0 ->
   Repr.repr_state acc_pc fw m σ0 s0 ->
   SimSwitch.repr_gd_n gd acc_pc fw gdp na m (Model.st_heap σ0) ->
@@ -103,7 +104,7 @@ have Hinv := CodeBound.inv_entries B (StackCheck.need_table prog) HB s0 cap Hb0 
 have Hwf := repr_state_wf_ptrs gd gdp m σ0 s0 Hload Hgd Hhp.
 apply: (SafeParray.vm_safe_pa_of_l2 _ _ acc_pc fw gdp Hacc_pc H32 Htail cap σ0 _ Hload Hgd Hsafe
           Hstk Hinv Hl2 _ Hco
-          (AdoptInv.adopt_inv_reentry B _ _ _ _ _ _ _ Hacc_pc H32 Htail Hlit Hlg Hload Hgd Hb0 Hwf
+          (AdoptInv.adopt_inv_reentry _ _ _ _ _ _ _ Hacc_pc H32 Htail Hlit Hload Hgd Hlg Hwf
              Hsafe Hacc)
           Hacc).
 move=> s s' Hs Hss' q _.

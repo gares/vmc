@@ -68,19 +68,40 @@ Context {UB : ctable_univs_bounded G} {GG : ge_global ge}.
 
 (** The checks of [pre_ok] give the hypotheses of the local check. *)
 Lemma pre_lcheck (R : rside) na : pre_ok ge R na ->
-  forall q, rs_B ge R q -> CodeBound.lcheck (rs_B ge R) na (pg_globals (rs_P ge R)) (rs_prog ge R) q.
+  forall q, rs_Bc ge R q -> CodeBound.lcheck (rs_Bc ge R) na (pg_globals (rs_P ge R)) (rs_prog ge R) q.
 Proof.
 move=> Hp; have [[n Hwf] Hbr Hlk _ _ _ Hre _ _ _ _ _] := Hp.
 apply: CodeBound.lcheck_with_frags; first exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).1.
 exact: Static.compiled_lcheck Hwf Hbr Hlk.
 Qed.
 
-Lemma pre_gd_vb (R : rside) na : pre_ok ge R na ->
-  forallb (CodeBound.vb (rs_B ge R)) (pg_globals (rs_P ge R)).
+Lemma pre_gd_vbc (R : rside) na : pre_ok ge R na ->
+  forallb (CodeBound.vb (rs_Bc ge R)) (pg_globals (rs_P ge R)).
 Proof.
 move=> Hp; apply: Static.globals_vb => kn.
 apply: (vb_monoB (Static.bset ge (rs_lam R))); last by case: Hp.
-by move=> q Hq; rw /rs_B /CodeBound.with_frags Hq.
+by move=> q Hq; rw /rs_Bc /CodeBound.with_frags Hq.
+Qed.
+
+Lemma pre_gd_vb (R : rside) na : pre_ok ge R na ->
+  forallb (CodeBound.vb (rs_B ge R)) (pg_globals (rs_P ge R)).
+Proof.
+move=> Hp; apply: LitBound.gd_and; [exact: po_lit Hp|exact: pre_gd_vbc Hp].
+Qed.
+
+Lemma binv_Bc (R : rside) s : CodeBound.binv (rs_B ge R) s -> CodeBound.binv (rs_Bc ge R) s.
+Proof. by apply: LitBound.binv_sub => q /andP []. Qed.
+
+Lemma binv_lit (R : rside) s :
+  CodeBound.binv (rs_B ge R) s -> CodeBound.binv (ProgCheck.lit_goodB (rs_prog ge R)) s.
+Proof. by apply: LitBound.binv_sub => q /andP []. Qed.
+
+(** A boundary where the test re-enters the code is good. *)
+Lemma pre_entry (R : rside) na : pre_ok ge R na -> forall q, rs_Bc ge R q ->
+  In q (label_starts ge (rs_lam R) ++ makeaccu_bounds (rs_P ge R)) -> rs_B ge R q.
+Proof.
+move=> Hp q Hq Hin; rw /rs_B Hq /=.
+exact: ProgCheck.reentry_lit_check_ok (po_reentry_lit _ _ _ Hp) _ Hin.
 Qed.
 
 (** A start state with its code pointers at boundaries, from which the
@@ -95,16 +116,16 @@ Lemma reentry_pre (R : rside) na m σ0 s0 sf :
   run3_pre (rs_side ge R) σ0.
 Proof.
 move=> Hok Hp Hgd Hhp Hr Hb Hs Hh cap Hcap.
-have [_ _ _ _ Hsm Hst Hre Hlit Hrl _ _ _] := Hp.
-have Hlg : forall q, rs_B ge R q = true -> ProgCheck.lit_goodB (rs_prog ge R) q = true
-  by exact: ProgCheck.reentry_lit_check_ok Hrl.
-apply: (vm_safe_pa_reentry (rs_acc R) (rs_fw R) (rs_B ge R) (na := na)) Hgd Hhp Hs Hh _ => //.
+have [_ _ _ _ Hsm Hst Hre Hlit _ _ _ _] := Hp.
+apply: (vm_safe_pa_reentry (rs_acc R) (rs_fw R) (rs_Bc ge R) (na := na)) Hgd Hhp Hs Hh _ => //.
 - exact: so_acc Hok.
 - exact: (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)).
 - exact: (pre_lcheck R na Hp).
 - apply: CodeBound.with_frags_range; [exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).1|exact: Static.bset_range].
 - exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).2.
-- exact: (pre_gd_vb R na Hp).
+- exact: (pre_gd_vbc R na Hp).
+- exact: binv_lit Hb.
+- exact: binv_Bc Hb.
 - by rw (Forall2_length (Repr.rs_stack _ _ _ _ Hr)).
 Qed.
 
@@ -150,7 +171,10 @@ have [s' [m' [Hs' [Hr' [Hgd' [Hdom [Hlive Hfg]]]]]]] := fgn_star prog gd (rs_acc
 have [Hh' Hv1] := VMC.Refine.Sim.final_refine prog gd (rs_acc R) fw (so_acc _ _ _ _ HR)
   _ _ _ Hr' Hfin.
 have E := halt_unique _ _ _ _ _ Hs' Hh' Hst Hh; subst s'.
-have Hb' := CodeBound.binv_star _ _ _ _ (pre_lcheck R na Hpre) (pre_gd_vb R na Hpre) _ _ Hb Hst.
+have Hbc := CodeBound.binv_star _ _ _ _ (pre_lcheck R na Hpre) (pre_gd_vbc R na Hpre) _ _ (binv_Bc R _ Hb) Hst.
+have Hb' : CodeBound.binv B (LitBound.vals_of sf).
+  apply: (LitBound.lit_vals_star _ _ _ s0) (po_lit _ _ _ Hpre) (binv_lit R _ Hb) Hst _.
+  by case: Hbc => *; constructor.
 have Hfa : fgn_inert fw (Model.st_heap σ1) (Machine.st_accu sf) by apply: (proj1 Hlive); left.
 have Hfc : fgn_store fw m' (Model.st_heap σ1) (Machine.st_store sf).
   by move=> l c Hl Hc; exact: (proj2 Hlive) l c (Hdom l Hl) Hc.

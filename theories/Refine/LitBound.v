@@ -7,7 +7,9 @@
     the L2 state [s] is such a start (or past the end of the code), and every
     code pointer of its values is good ([ProgCheck.lit_good]). It holds along
     the runs ([linv_init], [linv_step]), and a step either falls through to
-    the end of the instruction or jumps to a good position. *)
+    the end of the instruction or jumps to a good position. [lit_vals_star]:
+    from a state whose code pointers are good, those of the values stay
+    good along a run. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From stdpp Require Import base gmap.
@@ -17,10 +19,16 @@ From VMC.Refine Require Import ProgCheck.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Definition nxt (i : instr) (p' : Z) : Z := if i is Iswitch nc nb then p' + nc + nb else p'.
+Definition nxt (i : instr) (p' : Z) : Z :=
+  match i with Iswitch nc nb => p' + nc + nb | Imakeaccu _ => p' + 1 | _ => p' end.
 
-Lemma nxt_nsw i p' : (∀ nc nb, i ≠ Iswitch nc nb) → nxt i p' = p'.
-Proof. by case: i => // nc nb /(_ nc nb). Qed.
+(** The instructions after which the next instruction starts at the end
+    [p'] that [decode] returns. *)
+Definition falls (i : instr) : bool :=
+  match i with Iswitch _ _ | Imakeaccu _ => false | _ => true end.
+
+Lemma nxt_nsw i p' : falls i → nxt i p' = p'.
+Proof. by case: i. Qed.
 
 (** [code_bounds c fuel q]: a strictly increasing chain from [q], each start
     followed by the end of its instruction. *)
@@ -197,7 +205,7 @@ case: accu Ha => // l _. case: n => [|[|[|n]]] //. case: sp Hs => [|[a|ra|?] sp]
 case E: set_atom => [σ'|] // [<-]. split=> //. constructor=> //=. exact: set_atom_cb Hst Hva E.
 Qed.
 
-Local Ltac fall := let q := fresh in move=> q [<-]; right; split=> // ? ? //.
+Local Ltac fall := let q := fresh in move=> q [<-]; right; by split.
 
 (** A variant of [CodeBound.binv_step] where the [pc] need not be in [B]:
     the positions the instruction names are. *)
@@ -206,7 +214,7 @@ Lemma post_step q i p sp accu env extra σ s' :
   decode c (Cpos q) = Some (i, p) →
   forallb B (instr_targets c i p ++ ret_target i p) = true →
   exec c gd i p (mkState (Cpos q) sp accu env extra σ) = Some (Continue s') →
-  post (λ q0, q0 = p ∧ ∀ nc nb, i ≠ Iswitch nc nb) s'.
+  post (λ q0, q0 = p ∧ falls i) s'.
 Proof.
 move=> Hinv Hd Ht Hex. case: (Hinv) => /= _ Ha He Hs Hst. clear Hinv.
 case: i Hd Hex Ht => /=.
@@ -469,7 +477,7 @@ Section lit_bound.
 Context (c : code).
 
 Lemma bound_next q i p' :
-  q ∈ lit_bounds c → decode c (Cpos q) = Some (i, p') → (∀ nc nb, i ≠ Iswitch nc nb) →
+  q ∈ lit_bounds c → decode c (Cpos q) = Some (i, p') → falls i →
   p' ∈ lit_bounds c ∨ Z.of_nat (length c) ≤ p'.
 Proof.
 move=> /lit_bounds_in [bs [E Hq]] Hd /nxt_nsw Hn.
@@ -481,7 +489,7 @@ Qed.
 Lemma bound_next_inj q1 q2 i1 i2 p' :
   q1 ∈ lit_bounds c → q2 ∈ lit_bounds c →
   decode c (Cpos q1) = Some (i1, p') → decode c (Cpos q2) = Some (i2, p') →
-  (∀ nc nb, i1 ≠ Iswitch nc nb) → (∀ nc nb, i2 ≠ Iswitch nc nb) → q1 = q2.
+  falls i1 → falls i2 → q1 = q2.
 Proof.
 move=> /lit_bounds_in [bs [E H1]] /lit_bounds_in [bs' [E' H2]] Hd1 Hd2 /nxt_nsw Hn1 /nxt_nsw Hn2.
 move: E'. rw E => -[?]; subst bs'.
@@ -518,8 +526,7 @@ Lemma linv_step gd s s' :
   lit_check c gd = true → clit c ≠ [] → linv s → step c gd s = Some (Continue s') →
   linv s' ∧
   ∀ q', st_pc s' = Cpos q' → lit_good c (lit_bounds c) q' = true ∨
-    ∃ q i, st_pc s = Cpos q ∧ q ∈ lit_bounds c ∧ decode c (Cpos q) = Some (i, q') ∧
-           ∀ nc nb, i ≠ Iswitch nc nb.
+    ∃ q i, st_pc s = Cpos q ∧ q ∈ lit_bounds c ∧ decode c (Cpos q) = Some (i, q') ∧ falls i.
 Proof.
 move=> Hl Hn [Hpc Hv].
 have Hgd := lit_gd_good _ _ Hl Hn.
@@ -543,3 +550,81 @@ case: pc Hpc Hd Hex => [q|] Hpc Hd Hex.
   move=> q' /Hg /lit_good_in. by left.
 Qed.
 End lit_bound.
+
+Lemma vb_and (B B' : Z → bool) v :
+  vb B v = true → vb B' v = true → vb (λ q, B q && B' q) v = true.
+Proof.
+have Hcp cp : cp_ok B cp = true → cp_ok B' cp = true → cp_ok (λ q, B q && B' q) cp = true.
+{ by case: cp => //= ? -> ->. }
+have Hcps cps : forallb (cp_ok B) cps = true → forallb (cp_ok B') cps = true →
+    forallb (cp_ok (λ q, B q && B' q)) cps = true.
+{ by elim: cps => //= ? ? IH /andP [H1 /IH {}IH] /andP [H2 /IH ->]; rw (Hcp _ H1 H2). }
+have Hl fs : list_all value (λ v, vb B v = true → vb B' v = true → vb (λ q, B q && B' q) v = true) fs →
+    forallb (vb B) fs = true → forallb (vb B') fs = true → forallb (vb (λ q, B q && B' q)) fs = true.
+{ by elim=> {fs} [|w Hw fs _ IH] //= /andP [H1 /IH {}IH] /andP [H2 /IH ->]; rw (Hw H1 H2). }
+elim/value_ind: v => //=;
+  first [ exact: Hcp | exact: Hcps
+        | move=> ? ? IH; exact: Hl IH
+        | move=> ? ? ? IH /andP [H1 H2] /andP [H1' H2']; by rw (Hcp _ H1 H1') (Hl _ IH H2 H2')
+        | move=> ? ? IH ? /andP [H1 H2] /andP [H1' H2']; by rw (Hcps _ H1 H1') (Hl _ IH H2 H2')
+        | move=> ? IH ? IHd /andP [H1 H2] /andP [H1' H2']; by rw (Hl _ IH H1 H1') (IHd H2 H2') ].
+Qed.
+
+Lemma binv_and (B B' : Z → bool) s : binv B s → binv B' s → binv (λ q, B q && B' q) s.
+Proof.
+move=> [Hpc Ha He Hs Hst] [Hpc' Ha' He' Hs' Hst'].
+constructor; try exact: vb_and.
+- by case: (st_pc s) Hpc Hpc' => //= ? -> ->.
+- elim: (st_sp s) Hs Hs' => //= -[v|[?|]|?] sp IH /andP [H1 /IH {}IH] /andP [H1' /IH ->] //=;
+    rw ?andbT //=; [exact: vb_and|by move: H1 H1' => /= -> ->].
+- elim: (st_store s) Hst Hst' => //= cl σ IH /andP [/andP [H1 H2] /IH {}IH] /andP [/andP [H1' H2'] /IH ->].
+  rw /cb (vb_and _ _ _ H1 H1') /= andbT.
+  by elim: (cell_args cl) H2 H2' => //= w ws IHw /andP [Hw /IHw {}IHw] /andP [Hw' /IHw ->]; rw (vb_and _ _ _ Hw Hw').
+Qed.
+
+(** The values of the state [s] with its [pc] at [accumulate]. *)
+Definition vals_of (s : state) : state :=
+  mkState Caccumulate (st_sp s) (st_accu s) (st_env s) (st_extra s) (st_store s).
+
+(** From a state whose code pointers are good, the code pointers of the
+    values stay good along a run. *)
+Lemma lit_vals_star (B : Z → bool) (c : code) gd s0 s :
+  lit_check c gd = true → binv (lit_goodB c) s0 → star c gd s0 s → binv B (vals_of s) →
+  binv (λ q, B q && lit_goodB c q) (vals_of s).
+Proof.
+move=> Hl Hb0 Hst Hb. case E: (clit c) => [|p ps].
+{ apply: binv_sub Hb => q ->. by rw /lit_goodB E. }
+have Hn : clit c ≠ [] by rw E.
+have Hg q : lit_goodB c q = lit_good c (lit_bounds c) q by rw /lit_goodB E.
+apply: binv_and => //.
+apply: (binv_sub (lit_good c (lit_bounds c))); first by move=> q; rw Hg.
+have Hli0 : linv c s0 := linv_init c gd (lit_goodB c) s0 Hl Hn (λ q H, H) Hb0.
+suff : linv c s by case.
+clear Hb; elim: Hst Hli0 => [//|s1 s2 s3 Hs _ IH] Hli; apply: IH.
+exact: (proj1 (linv_step _ _ _ _ Hl Hn Hli (step_sound _ _ _ _ Hs))).
+Qed.
+
+Lemma gd_and (B : Z → bool) (c : code) gd : lit_check c gd = true → forallb (vb B) gd = true →
+  forallb (vb (λ q, B q && lit_goodB c q)) gd = true.
+Proof.
+move=> Hl Hb. case E: (clit c) => [|p ps].
+{ elim: gd Hb {Hl} => //= v gd IH /andP [Hv /IH ->]; rw andbT.
+  by apply: vb_sub Hv => q ->; rw /lit_goodB E. }
+have Hn : clit c ≠ [] by rw E.
+have Hg := lit_gd_good c gd Hl Hn.
+have -> : (λ q, B q && lit_goodB c q) = (λ q, B q && lit_good c (lit_bounds c) q) by rw /lit_goodB E.
+elim: gd Hb Hg {Hl} => //= v gd IH /andP [Hv /IH {}IH] /andP [Hv' /IH ->]; by rw (vb_and _ _ _ Hv Hv').
+Qed.
+
+Lemma target_goodB (c : code) gd q i p' t : lit_check c gd = true → lit_goodB c q = true →
+  decode c (Cpos q) = Some (i, p') → In t (instr_targets c i p') → lit_goodB c t = true.
+Proof.
+rw /lit_goodB. case E: (clit c) => [|? ?] // Hl Hq Hd Ht.
+apply: (lit_targets_good c gd q i p') => //; [by rw E|exact: lit_good_in].
+Qed.
+
+Lemma lit_goodB_0 (c : code) gd : lit_check c gd = true → lit_goodB c 0 = true.
+Proof.
+rw /lit_goodB. case E: (clit c) => [|? ?] // Hl. have He := lit_entries c gd Hl ltac:(by rw E).
+by move: He; rw /lit_entries_ok => /andP [/andP [/andP [H _] _] _].
+Qed.

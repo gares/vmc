@@ -9,8 +9,11 @@
     start from a state satisfying [run3_pre] ([conv3_with run3_safe]).
 
     The boundaries of a side are those of its compiled image and the
-    positions of its MAKEACCU fragments ([rs_B]), which the closures of
-    [mk_fix_body3] run;
+    positions of its MAKEACCU fragments ([rs_Bc]), which the closures of
+    [mk_fix_body3] run, and the code pointers of the values compared are
+    among those that are good entries for the array literals ([rs_B]):
+    the re-entry positions the test takes from the code (labels,
+    fragments) pass [ProgCheck.reentry_lit_check];
     the words compared are [ReprGood.wok] for them, in a heap whose cells
     are [cells_ok], whose blocks point into it ([GC.heap_ptrs]) and whose
     atom table has at least [na] entries ([rgood]); the foreign words of
@@ -58,8 +61,25 @@ Hypotheses (HR1 : side_ok ge1 D (ccode Σ) R1) (HR2 : side_ok ge2 D (ccode Σ) R
 Hypothesis (Hpay : pay_inert D).
 
 (** The boundaries of a side: its image and its MAKEACCU fragments. *)
-Definition rs_B (ge : glob_env) (R : rside) : Z -> bool :=
+Definition rs_Bc (ge : glob_env) (R : rside) : Z -> bool :=
   CodeBound.with_frags (Static.bset ge (rs_lam R)) (makeaccu_bounds (rs_P ge R)).
+
+(** The boundaries that are good entries for the array literals: those
+    of the code pointers of the values compared. *)
+Definition rs_B (ge : glob_env) (R : rside) (q : Z) : bool :=
+  rs_Bc ge R q && ProgCheck.lit_goodB (rs_prog ge R) q.
+
+(** The positions of the labels of the image (and 0, that of a label
+    the image does not define). *)
+Definition label_starts (ge : glob_env) (lam : lambda) : list Z :=
+  0%Z :: map snd (label_positions 0 (prog_items ge lam)).
+
+Lemma label_starts_lpos ge lam l : In (prog_lpos ge lam l) (label_starts ge lam).
+Proof using.
+rw /prog_lpos /label_starts.
+case: (Static.assoc_label_in l (label_positions 0 (prog_items ge lam))) => [->|[l' H]]; first by left.
+by right; apply: (in_map snd _ (l', _) H).
+Qed.
 
 (** The checks of the code of a side, for an atom table of [na] entries. *)
 Record pre_ok (ge : glob_env) (R : rside) (na : nat) : Prop := {
@@ -72,8 +92,8 @@ Record pre_ok (ge : glob_env) (R : rside) (na : nat) : Prop := {
   po_reentry : ProgCheck.reentry_check (rs_prog ge R) (Static.image_bounds ge (rs_lam R))
     (makeaccu_bounds (rs_P ge R)) na = true;
   po_lit : ProgCheck.lit_check (rs_prog ge R) (pg_globals (rs_P ge R)) = true;
-  po_reentry_lit : ProgCheck.reentry_lit_check (rs_prog ge R) (Static.image_bounds ge (rs_lam R))
-    (makeaccu_bounds (rs_P ge R)) = true;
+  po_reentry_lit : ProgCheck.reentry_lit_check (rs_prog ge R)
+    (label_starts ge (rs_lam R) ++ makeaccu_bounds (rs_P ge R)) = true;
   po_acc : rs_B ge R (rs_acc R) = true;
   po_stop : rs_B ge R (rs_stop R) = true;
   po_popstop : forall n p, rs_popstop R n = Some p -> rs_B ge R p = true }.

@@ -602,7 +602,8 @@ have Hvr := vbs_of_wok_gen (rs_B ge R) (rs_acc R) (rs_fw R) m0 h0 xs rels Hxs
 have Hb : CodeBound.binv (rs_B ge R) s0.
 { apply: binv_cofix_body_state => //.
   all: try exact: (po_stop _ _ _ Hp).
-  all: by rw /rs_B /CodeBound.with_frags Static.bset_lpos. }
+  all: apply: (pre_entry ge R na Hp); last by apply/in_app_iff; left; exact: label_starts_lpos.
+  all: by rw /rs_Bc /CodeBound.with_frags Static.bset_lpos. }
 have Hfcl : fgn_inert (rs_fw R) h0
     (Values.Vclos (Values.Cpos (lpos lbj)) Values.closure_info (xs ++ fvs ++ [Values.Vcodes tcs])).
 { apply/fgn_inert_list => y /list_basics.list.elem_of_app [/Hfxs //|/list_basics.list.elem_of_app [Hy|]].

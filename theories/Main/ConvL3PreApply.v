@@ -319,8 +319,8 @@ Hypothesis (Hpay : pay_inert D).
 #[local] Abbreviation gd := (pg_globals (rs_P ge R)).
 #[local] Abbreviation fw := (rs_fw R).
 
-Lemma B_lcheck q : B q -> CodeBound.lcheck B na gd prog q.
-Proof. exact: pre_lcheck. Qed.
+Lemma B_lcheck q : B q -> CodeBound.lcheck (rs_Bc ge R) na gd prog q.
+Proof. by move=> /andP [Hq _]; exact: pre_lcheck. Qed.
 
 Lemma live_of_store m σ s :
   Repr.repr_state (rs_acc R) fw m σ s -> SimSwitch.repr_gd_n gd (rs_acc R) fw (rs_gdp R) na m (Model.st_heap σ) ->
@@ -553,7 +553,8 @@ have [_ [_ [_ [md [lbls [FVT [fvs [ws [Hfc [_ [Hwfl [_ [_ [Ecs _]]]]]]]]]]]]]] :
 have [Hfs [Hcfs [Hcs _]]] := read_fix_wok B (sn_m X) h f b i' fs cs tcs inf (proj1 Hg) Hwf Hrf.
 have HM : forall p n, makeaccu_at (rs_side ge R) p n -> B p.
   move=> p n Hp.
-  case: Hp => Hp _; rw /rs_B /CodeBound.with_frags; apply/orP; right; apply/existsb_exists.
+  case: Hp => Hp _; apply: (pre_entry ge R na Hpre); last by apply/in_app_iff; right; exact: makeaccu_pos_bounds Hp.
+  rw /rs_Bc /CodeBound.with_frags; apply/orP; right; apply/existsb_exists.
   by exists p; split; [exact: makeaccu_pos_bounds Hp|exact: Z.eqb_refl].
 have Hc2 : forall c, base.elem_of c cs -> B (c + 2).
 { move=> c Hc; have HBc := Hcs _ Hc.
@@ -565,8 +566,9 @@ have Hc2 : forall c, base.elem_of c cs -> B (c + 2).
   have [ids [b0 [l' [_ [Hl' [Hdec _]]]]]] := fix_layout ge prog gd (prog_lpos ge (rs_lam R)) id
     (fun _ => False) _ _ _ _ _ _ Hfc Hd _ (wf_fix_other _ _ _ _ Hwfl Hjd).
   rw Hj in Hl'; case: Hl' => ?; subst l'.
-  have := B_lcheck _ HBc; rw /CodeBound.lcheck Hdec.
-  by case=> _ []. }
+  have := B_lcheck _ HBc; rw /CodeBound.lcheck Hdec => -[_ [Hc _]].
+  rw /rs_B Hc /=; apply: LitBound.target_goodB (po_lit _ _ _ Hpre) (proj2 (andP HBc)) Hdec _.
+  by rw /=; tauto. }
 have [Hsub Hbs] := mk_fix_body_wok B _ (sn_m X) h k fs cs inf h' bs HM Hc2 Hfs Hcfs Hmb.
 have Hhp : GC.heap_ptrs h' by case: Hmb.
 split; [exact: rgood_weaken Hsub Hhp Hg|exact: Hbs].
