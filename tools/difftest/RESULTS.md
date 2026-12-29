@@ -395,7 +395,9 @@ the switch's Rocq 9.3.1 (2026-12-21). Every pair `t1 with t2` is tested for
 both conversion problems: CONV (`Vconv.vm_conv_gen CONV` against the model
 with `Conv`) and CUMUL (`t1 <= t2`: `Vconv.vm_conv_gen CUMUL` against the
 model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems
-(`UnivPairs.v`: 2026-12-23; `PolyIndPairs.v`: 2026-12-24).
+(`UnivPairs.v`: 2026-12-23; `PolyIndPairs.v`: 2026-12-24; `ParrayPairs.v`:
+2026-12-29, when the whole corpus was re-run with the same counts for the
+other files).
 
 CONV:
 
@@ -412,7 +414,8 @@ CONV:
 | `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
 | `UnivPairs.v` | 67 | 67 (42, 25; 2) | 0 | 0 | **0** |
 | `PolyIndPairs.v` | 67 | 64 (40, 24; 5) | 0 | 3 | **0** |
-| **Total** | **616** | **611** (339, 272; 22) | **1** | **4** | **0** |
+| `ParrayPairs.v` | 64 | 64 (46, 18; 4) | 0 | 0 | **0** |
+| **Total** | **680** | **675** (385, 290; 26) | **1** | **4** | **0** |
 
 CUMUL:
 
@@ -429,7 +432,42 @@ CUMUL:
 | `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
 | `UnivPairs.v` | 67 | 67 (51, 16; 2) | 0 | 0 | **0** |
 | `PolyIndPairs.v` | 67 | 64 (41, 23; 5) | 0 | 3 | **0** |
-| **Total** | **616** | **611** (379, 232; 22) | **1** | **4** | **0** |
+| `ParrayPairs.v` | 64 | 64 (46, 18; 4) | 0 | 0 | **0** |
+| **Total** | **680** | **675** (425, 250; 26) | **1** | **4** | **0** |
+
+- `ParrayPairs.v` (2026-12-29): primitive arrays. The plugin quotes a
+  literal as `tPrim` and the six operations as axioms entered in
+  `pt_arr_op`. Pairs: literals (blobs, built, empty, nested on three
+  levels, ten elements, sorts and types as elements), the operations
+  computing (in and out of bounds, `make 0`, chains, an operation in an
+  element), stuck on axioms and variables, partially applied against
+  their eta-expansion, polymorphic constants over `array@{u}`, matches
+  and a fixpoint over arrays, and an ill-typed pair of an array and a
+  product (the other value of tag 0). The 4 flagged pairs, for each
+  problem:
+  - `lit_sorts` (`[| Set | Set |]` against itself): `Vconv` and the
+    model: convertible; the standard conversion: not, and the two sides
+    do not have the same type. Each side is elaborated apart, so each has
+    its own universe in `array@{u} Type@{v}`; the VM drops the universe
+    and the type of a literal (genlambda.ml:766-768) and `Vconv` compares
+    neither, the kernel compares both.
+  - `poly_inst` (`pget@{w} nat ax 0` against `pget@{Set} nat ax 0`) and
+    `get_unapplied` (`@get` against its eta-expansion, whose binder `A`
+    has a fresh universe; ill typed): `Vconv` and the model: not
+    convertible; the standard conversion: convertible. The operation is
+    stuck on an axiom, an accumulator of the constant at its instance on
+    the VM side, and `Vconv` compares the instances (vconv.ml:155-165);
+    the kernel compares a stuck primitive by its operation and its
+    arguments only, not its instance (`Zlprimitive`,
+    conversion.ml:875-879). The VM is the less complete one, and the
+    model mirrors it.
+  - `array_vs_prod_ill` (`[| O | O |]` against `nat -> nat`, ill typed):
+    all three answer not convertible.
+
+  `scripts/convdiff.sh tools/difftest/conv3/ArrayPairs.v` (the pairs of
+  the word-level test): 42 pairs, 41 `AGREE` (22 convertible, 19 not) and
+  1 `SKIP` (`lit_empty_default`, a literal with a type annotation, a cast)
+  for each problem; `lit_sorts` there gives the same flag as above.
 
 - `PolyIndPairs.v` (2026-12-24): non-cumulative universe-polymorphic
   inductive types. The plugin quotes them with their instances (`tInd`,

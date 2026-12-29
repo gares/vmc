@@ -965,8 +965,8 @@ What is trusted rather than proved is checked mechanically where possible:
 - **The conversion models.** [scripts/convdiff.sh](scripts/convdiff.sh)
   compares an executable version of the L1 test
   ([Lambda/ConvFun.v](theories/Lambda/ConvFun.v), proved sound with respect
-  to `conv_val`) with Rocq's `Vconv` on 616 pairs of terms, for conversion
-  and for cumulativity.
+  to `conv_val`) with Rocq's `Vconv` on 680 pairs of terms, for conversion
+  and for cumulativity, 64 of them on primitive arrays.
   [scripts/conv3diff.sh](scripts/conv3diff.sh) does the same for the
   word-level test `conv3`, through its executable version
   [Test/ConvL3Check.v](theories/Test/ConvL3Check.v), against the real

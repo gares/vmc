@@ -119,9 +119,9 @@ let model_env q : M.PCUICEnvironment.global_env_ext =
    quoted when the constant is first met, so that the constants it names
    come before it, with the number of its universe variables (the levels
    [Var i] of the body are quoted to [lvar i]). A primitive operation
-   ([Primitive op], one of the 30 of [PrimOps.prim_op]) is quoted as
-   TemplateRocq quotes it, an axiom (no body), and entered in the table of
-   primitive operations ([prim_table]). Constants polymorphic in sort
+   ([Primitive op], one of the 30 of [PrimOps.prim_op] or of the six of
+   [ArrOps.arr_op]) is quoted as TemplateRocq quotes it, an axiom (no
+   body), and entered in the table of primitive operations ([prim_table]). Constants polymorphic in sort
    qualities, symbols and the other primitive operations are outside the
    model. *)
 let cofix_rarg (ty : Constr.t) : int =
@@ -225,8 +225,8 @@ let prim_table q : M.prim_table =
   M.vm_prim_table q.qprims q.qaprims b c (const rk.Retroknowledge.retro_int63) ca pa
     (const rk.Retroknowledge.retro_array)
 
-(* Whether a term names a primitive integer (a literal or a primitive
-   operation): such a term is also translated by the model itself
+(* Whether a term names a primitive integer or array (a literal or a
+   primitive operation): such a term is also translated by the model itself
    (trdiff.ml). *)
 let rec has_prim env (c : Constr.t) : bool =
   (match Constr.kind c with
