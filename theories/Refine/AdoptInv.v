@@ -30,18 +30,15 @@ Module M := VMC.Machine.Machine.
 
 (** ** No dangling pointer *)
 
-(** The fields of the blocks of [h] point into [h]. [GC.wf_ptrs σ lw] is
-    [GC.ptrs_in (st_heap σ) (GC.roots σ lw) ∧ heap_ptrs (st_heap σ)]. *)
-Definition heap_ptrs (h : gmap blk block) : Prop :=
-  ∀ b bl, h !! b = Some bl → GC.ptrs_in h (blk_fields bl).
-
+(** [GC.wf_ptrs σ lw] is
+    [GC.ptrs_in (st_heap σ) (GC.roots σ lw) ∧ GC.heap_ptrs (st_heap σ)]. *)
 Lemma ptrs_in_weaken h h' ws : h ⊆ h' → GC.ptrs_in h ws → GC.ptrs_in h' ws.
 Proof.
   move=> Hs H w b Hw Hb. case: (H w b Hw Hb) => bl Hbl. exists bl. exact: lookup_weaken Hbl Hs.
 Qed.
 
 Lemma heap_ptrs_insert h b bl :
-  heap_ptrs h → h !! b = None → GC.ptrs_in (<[b := bl]> h) (blk_fields bl) → heap_ptrs (<[b := bl]> h).
+  GC.heap_ptrs h → h !! b = None → GC.ptrs_in (<[b := bl]> h) (blk_fields bl) → GC.heap_ptrs (<[b := bl]> h).
 Proof.
   move=> H Hb Hbl b' bl'. case: (decide (b' = b)) => [->|Ne].
   - rw lookup_insert_eq => -[<-]. exact: Hbl.
@@ -81,19 +78,19 @@ Lemma wf_ptrs_words pc stk a e x h lw :
 Proof. move=> [Hr Hh]. split; first by move=> w Hw b; exact: Hr. move=> b bl w Hb Hw b'. exact: Hh. Qed.
 
 Lemma wf_ptrs_intro pc stk a e x h lw :
-  (∀ w, w ∈ a :: e :: stk ++ lw → okw h w) → heap_ptrs h → GC.wf_ptrs (St pc stk a e x h) lw.
+  (∀ w, w ∈ a :: e :: stk ++ lw → okw h w) → GC.heap_ptrs h → GC.wf_ptrs (St pc stk a e x h) lw.
 Proof. move=> Hr Hh. split=> //. move=> w b Hw. exact: Hr. Qed.
 
 Lemma heap_ptrs_insert' h b bl :
-  heap_ptrs h → h !! b = None → (∀ w, w ∈ blk_fields bl → okw (<[b := bl]> h) w) →
-  heap_ptrs (<[b := bl]> h).
+  GC.heap_ptrs h → h !! b = None → (∀ w, w ∈ blk_fields bl → okw (<[b := bl]> h) w) →
+  GC.heap_ptrs (<[b := bl]> h).
 Proof. move=> H Hb Hf. apply: heap_ptrs_insert => //. exact/ptrs_in_okw. Qed.
 
-Lemma heap_ptrs_okw h b bl w : heap_ptrs h → h !! b = Some bl → w ∈ blk_fields bl → okw h w.
+Lemma heap_ptrs_okw h b bl w : GC.heap_ptrs h → h !! b = Some bl → w ∈ blk_fields bl → okw h w.
 Proof. move=> H Hb Hw b'. exact: H. Qed.
 
 (** A collection keeps a tight heap tight. *)
-Lemma heap_ptrs_collect ws h h' : heap_ptrs h → collect ws h h' → heap_ptrs h' ∧
+Lemma heap_ptrs_collect ws h h' : GC.heap_ptrs h → collect ws h h' → GC.heap_ptrs h' ∧
   ∀ w, w ∈ ws → okw h w → okw h' w.
 Proof.
   move=> H [R [HR [Hc ->]]]. split.
@@ -120,8 +117,8 @@ Lemma map_WInt_in w ns : w ∈ map WInt ns → ∃ n, w = WInt n.
 Proof. move=> /list_elem_of_In /in_map_iff [n [<- _]]. by exists n. Qed.
 
 Lemma collect_wf ws H H1 :
-  (∀ w, w ∈ ws → okw H w) → heap_ptrs H → collect ws H H1 →
-  (∀ w, w ∈ ws → okw H1 w) ∧ heap_ptrs H1 ∧ (∀ b bl w, H1 !! b = Some bl → w ∈ blk_fields bl → okw H1 w).
+  (∀ w, w ∈ ws → okw H w) → GC.heap_ptrs H → collect ws H H1 →
+  (∀ w, w ∈ ws → okw H1 w) ∧ GC.heap_ptrs H1 ∧ (∀ b bl w, H1 !! b = Some bl → w ∈ blk_fields bl → okw H1 w).
 Proof.
   move=> Hw Hh Hc. have [Hh1 Hk] := heap_ptrs_collect _ _ _ Hh Hc.
   split; first by move=> w Hin; apply: Hk Hin (Hw _ Hin).
@@ -129,12 +126,12 @@ Proof.
 Qed.
 
 Lemma save_stack_wf L h a stk n sv h1 :
-  (∀ w, w ∈ L → okw h w) → heap_ptrs h → okw h a → (∀ w, w ∈ stk → okw h w) →
+  (∀ w, w ∈ L → okw h w) → GC.heap_ptrs h → okw h a → (∀ w, w ∈ stk → okw h w) →
   save_stack h a stk n sv h1 →
-  (∀ w, w ∈ a :: sv :: L → okw h1 w) ∧ heap_ptrs h1 ∧ (∀ b bl w, h1 !! b = Some bl → w ∈ blk_fields bl → okw h1 w).
+  (∀ w, w ∈ a :: sv :: L → okw h1 w) ∧ GC.heap_ptrs h1 ∧ (∀ b bl w, h1 !! b = Some bl → w ∈ blk_fields bl → okw h1 w).
 Proof.
   move=> HL Hh Ha Hs Hss. have Hsub := save_stack_sub _ _ _ _ _ _ Hss.
-  have Hh1 : heap_ptrs h1.
+  have Hh1 : GC.heap_ptrs h1.
   { case: Hss Hsub => [|sz ba abl f1 bs _ _ _ _ _ _ Hbs] Hsub //.
     apply: heap_ptrs_insert' => // w /= Hw.
     apply: okw_weaken Hsub _. apply: Hs. exact: subseteq_drop _ _ _ (subseteq_take _ _ _ Hw). }
@@ -228,13 +225,13 @@ Local Ltac okw_mem :=
 Local Ltac do_collects :=
   repeat match goal with
   | Hs : save_stack ?h ?a ?stk ?n ?sv ?h1, Hr : ∀ w, w ∈ ?L → okw ?h w,
-    Hf : ∀ b bl w, ?h !! b = Some bl → _ → okw ?h w, Hh : heap_ptrs ?h |- _ =>
+    Hf : ∀ b bl w, ?h !! b = Some bl → _ → okw ?h w, Hh : GC.heap_ptrs ?h |- _ =>
       let Hr1 := fresh "Hr" in let Hh1 := fresh "Hh" in let Hf1 := fresh "Hf" in
       have [Hr1 [Hh1 Hf1]] := save_stack_wf L h a stk n sv h1 Hr Hh ltac:(okw_any)
         ltac:(let w := fresh in let Hw := fresh in intros w Hw; okw_old) Hs;
       clear Hs Hr Hf Hh
   | Hc : collect ?ws ?H ?H1, Hr : ∀ w, w ∈ _ → okw ?h w, Hf : ∀ b bl w, ?h !! b = Some bl → _ → okw ?h w,
-    Hh : heap_ptrs ?h |- _ =>
+    Hh : GC.heap_ptrs ?h |- _ =>
       let Hr1 := fresh "Hr" in let Hh1 := fresh "Hh" in let Hf1 := fresh "Hf" in
       have [Hr1 [Hh1 Hf1]] := collect_wf ws H H1 ltac:(okw_mem)
         ltac:(repeat (apply: heap_ptrs_insert'; [| by simplify_map_eq | okw_mem]); assumption) Hc;
@@ -249,7 +246,7 @@ Local Ltac wf_goal :=
 Local Ltac wf_start :=
   match goal with H : GC.wf_ptrs _ _ |- _ =>
     let Hr := fresh "Hr" in let Hf := fresh "Hf" in let Hh := fresh "Hh" in
-    have Hh : heap_ptrs _ := proj2 H; cbn [st_heap] in Hh; apply wf_ptrs_words in H as [Hr Hf] end;
+    have Hh : GC.heap_ptrs _ := proj2 H; cbn [st_heap] in Hh; apply wf_ptrs_words in H as [Hr Hf] end;
   repeat match goal with H : ?v = _ |- _ => is_var v; lazymatch type of v with list word => subst v | word => subst v end end;
   repeat match goal with
   | H : Forall _ (_ :: _) |- _ => apply Forall_cons in H as [? H]
@@ -293,9 +290,9 @@ Proof.
 Qed.
 
 Lemma cofix_heap_wf acc cs fvs bt bas bfs bxs h1 :
-  heap_ptrs h1 → is_Some (h1 !! bt) → (∀ w, w ∈ fvs → okw h1 w) → NoDup (bas ++ bfs ++ bxs) →
+  GC.heap_ptrs h1 → is_Some (h1 !! bt) → (∀ w, w ∈ fvs → okw h1 w) → NoDup (bas ++ bfs ++ bxs) →
   length bas = length cs → length bfs = length cs → length bxs = length cs →
-  heap_ptrs (cofix_heap acc cs fvs bt bas bfs bxs h1) ∧
+  GC.heap_ptrs (cofix_heap acc cs fvs bt bas bfs bxs h1) ∧
   (∀ w, okw h1 w → okw (cofix_heap acc cs fvs bt bas bfs bxs h1) w) ∧
   (∀ b, b ∈ bas → is_Some (cofix_heap acc cs fvs bt bas bfs bxs h1 !! b)).
 Proof.
@@ -341,7 +338,7 @@ Proof.
 Qed.
 
 Lemma heap_ptrs_update h b bl bl' :
-  heap_ptrs h → h !! b = Some bl → (∀ w, w ∈ blk_fields bl' → okw h w) → heap_ptrs (<[b := bl']> h).
+  GC.heap_ptrs h → h !! b = Some bl → (∀ w, w ∈ blk_fields bl' → okw h w) → GC.heap_ptrs (<[b := bl']> h).
 Proof.
   move=> Hh Hb Hf. have Hs : ∀ w, okw h w → okw (<[b := bl']> h) w.
   { move=> w Hw b' Hb'. case: (decide (b' = b)) => [->|Ne]; first by rw lookup_insert_eq.
@@ -360,7 +357,7 @@ Qed.
 Local Ltac cofix_case :=
   match goal with |- GC.wf_ptrs (St _ _ (WPtr ?ba) _ _ (cofix_heap ?acc ?cs ?fvs ?bt ?bas ?bfs ?bxs ?h1)) _ =>
   match goal with
-  | Hr0 : ∀ w, w ∈ _ → okw h1 w, Hh0 : heap_ptrs h1, Hn : NoDup (bas ++ bfs ++ bxs),
+  | Hr0 : ∀ w, w ∈ _ → okw h1 w, Hh0 : GC.heap_ptrs h1, Hn : NoDup (bas ++ bfs ++ bxs),
     Hba : bas !! _ = Some ba, L1 : length bas = ?N, L2 : length bfs = ?N, L3 : length bxs = ?N |- _ =>
     let Lc := fresh "Lc" in let Hbt := fresh "Hbt" in
     (have Lc : length cs = N by (subst cs; rw /lbls_at length_fmap length_seq));
@@ -379,7 +376,7 @@ Local Ltac cofix_case :=
 Local Ltac setfield_case :=
   match goal with |- GC.wf_ptrs (St _ _ _ _ _ (<[?b := ?bl']> ?h)) _ =>
   match goal with
-  | Hb : h !! b = Some ?bl, Hr : ∀ w, w ∈ _ → okw h w, Hh : heap_ptrs h,
+  | Hb : h !! b = Some ?bl, Hr : ∀ w, w ∈ _ → okw h w, Hh : GC.heap_ptrs h,
     Hf : ∀ b bl w, h !! b = Some bl → _ → okw h w |- _ =>
     apply: wf_ptrs_intro;
     [ let w := fresh in let Hw := fresh in
@@ -506,7 +503,7 @@ Proof.
 Qed.
 End ArrEval.
 
-Lemma arr_handle_ok h t l d : heap_ptrs h → arr_handle h t = Some (l, d) →
+Lemma arr_handle_ok h t l d : GC.heap_ptrs h → arr_handle h t = Some (l, d) →
   okw h d ∧ ∀ w, w ∈ l → okw h w.
 Proof.
   move=> Hh. rw /arr_handle. repeat case_match => //. case=> <- <-. subst.
@@ -514,7 +511,7 @@ Proof.
   move=> v Hv. apply: heap_ptrs_okw; [exact: Hh|eassumption|exact: list_elem_of_further].
 Qed.
 
-Lemma arr_plain_ok h t l d : heap_ptrs h → arr_plain h t = Some (l, d) →
+Lemma arr_plain_ok h t l d : GC.heap_ptrs h → arr_plain h t = Some (l, d) →
   okw h d ∧ ∀ w, w ∈ l → okw h w.
 Proof.
   move=> Hh. rw /arr_plain. repeat case_match => //. subst.
@@ -526,7 +523,7 @@ Proof.
   - move=> z _. case: z => // [[<-]] ? /elem_of_nil //.
 Qed.
 
-Lemma arr_view_ok op h t l d : heap_ptrs h → arr_view op h t = Some (l, d) →
+Lemma arr_view_ok op h t l d : GC.heap_ptrs h → arr_view op h t = Some (l, d) →
   okw h d ∧ ∀ w, w ∈ l → okw h w.
 Proof.
   move=> Hh. case: op; rw /arr_view; try exact: arr_handle_ok Hh.
@@ -534,8 +531,8 @@ Proof.
 Qed.
 
 Lemma arr_call_result_wf op h1 ws w h2 :
-  heap_ptrs h1 → (∀ v, v ∈ ws → okw h1 v) → arr_call_result op h1 ws w h2 →
-  heap_ptrs h2 ∧ okw h2 w ∧ ∀ v, okw h1 v → okw h2 v.
+  GC.heap_ptrs h1 → (∀ v, v ∈ ws → okw h1 v) → arr_call_result op h1 ws w h2 →
+  GC.heap_ptrs h2 ∧ okw h2 w ∧ ∀ v, okw h1 v → okw h2 v.
 Proof.
   move=> Hh Hws. rw arr_call_result_unseal /arr_call_result_def /arr_eval_words.
   case E: (arr_eval _ _ _ _) => [r|] //.
@@ -554,7 +551,7 @@ Proof.
 Qed.
 
 Lemma heap_ptrs_of_fields h :
-  (∀ b bl w, h !! b = Some bl → w ∈ blk_fields bl → okw h w) → heap_ptrs h.
+  (∀ b bl w, h !! b = Some bl → w ∈ blk_fields bl → okw h w) → GC.heap_ptrs h.
 Proof. move=> Hf b bl Hb. apply/ptrs_in_okw => w. exact: Hf Hb. Qed.
 
 Lemma ccall_step_wf prog gdp k nt σ σ' : ccall_step prog gdp k nt σ σ' →
@@ -575,9 +572,9 @@ Qed.
 Lemma adopt_wf stk env gdp h k war d l b :
   h !! k = Some (Block 0 [war; d]) → arr_elems h war = Some l →
   adopt_ok (stk ++ env :: ir_list gdp) h k war d → h !! b = None →
-  (∀ w, w ∈ WPtr k :: env :: stk ++ ir_list gdp → okw h w) → heap_ptrs h →
+  (∀ w, w ∈ WPtr k :: env :: stk ++ ir_list gdp → okw h w) → GC.heap_ptrs h →
   let h' := <[b := Block parray_tag (d :: l)]> (delete k (match war with WPtr ar => delete ar h | _ => h end)) in
-  (∀ w, w ∈ WPtr b :: env :: stk ++ ir_list gdp → okw h' w) ∧ heap_ptrs h'.
+  (∀ w, w ∈ WPtr b :: env :: stk ++ ir_list gdp → okw h' w) ∧ GC.heap_ptrs h'.
 Proof.
   move=> Hk Hl [[Rk Fk] Har] Hb Hr Hh h'.
   set H := delete k (match war with WPtr ar => delete ar h | _ => h end).
