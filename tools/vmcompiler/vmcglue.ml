@@ -16,7 +16,7 @@
    [stock ()] is Rocq's own compiler. The environment variable
    VMC_COMPILER chooses what runs:
    - [model] (the default): the model; Rocq's compiler for the terms
-     outside the model's IR (floats, arrays and strings, cumulative
+     outside the model's IR (floats and strings, cumulative
      inductive types, sort qualities, evars, section variables);
    - [strict]: the model only; a term outside its IR is an error;
    - [check]: both; any difference between the two results is an error;
@@ -135,6 +135,8 @@ type ctx = {
   mutable insts : (M.Level.t list * UVars.Instance.t) list;
   mutable consts : Names.Constant.t list;
   mutable vals : (M.sconst * Vmvalues.structured_values) list;
+  mutable blobs : (M.sconst list * Vmvalues.structured_values) list;
+    (* the elements of the constant array literals, and their blob *)
 }
 
 let index eq ctx_get ctx_set x =
@@ -268,7 +270,21 @@ let model_prim_op (op : CPrimitives.t) : M.prim_op =
   | Int63addCarryC -> M.Int63addCarryC | Int63subCarryC -> M.Int63subCarryC
   | Int63mulc -> M.Int63mulc | Int63diveucl -> M.Int63diveucl | Int63div21 -> M.Int63div21
   | Int63head0 -> M.Int63head0 | Int63tail0 -> M.Int63tail0 | Int63addMulDiv -> M.Int63addMulDiv
-  | _ -> raise (Outside "primitive operation on floats, arrays or strings")
+  | _ -> raise (Outside "primitive operation on floats or strings")
+
+(* The operations on arrays ([ArrOps.arr_op]) and their OCaml functions. *)
+let model_arr_op (op : CPrimitives.t) : M.arr_op option =
+  match op with
+  | CPrimitives.Arraymake -> Some M.Arraymake | Arrayget -> Some M.Arrayget
+  | Arraydefault -> Some M.Arraydefault | Arrayset -> Some M.Arrayset
+  | Arraycopy -> Some M.Arraycopy | Arraylength -> Some M.Arraylength
+  | _ -> None
+
+let caml_prim_of (op : M.arr_op) : Vmbytecodes.caml_prim =
+  match op with
+  | M.Arraymake -> Vmbytecodes.CAML_Arraymake | M.Arrayget -> CAML_Arrayget
+  | M.Arraydefault -> CAML_Arraydefault | M.Arrayset -> CAML_Arrayset
+  | M.Arraycopy -> CAML_Arraycopy | M.Arraylength -> CAML_Arraylength
 
 let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   let tm = to_model ctx in
@@ -309,6 +325,8 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lproj ({ M.proj_ind = model_ind ctx (Names.Projection.Repr.inductive p);
                M.proj_npars = nat_of_int (Names.Projection.Repr.npars p);
                M.proj_arg = nat_of_int (Names.Projection.Repr.arg p) }, tm c)
+  | Genlambda.Lprim ((kn, u), op, args) when model_arr_op op <> None ->
+    M.Lcamlprim (model_const ctx kn, model_instance ctx u, Option.get (model_arr_op op), tms args)
   | Genlambda.Lprim ((kn, u), op, args) ->
     (* the constant genlambda keeps is the one of the term, before
        [get_alias] (genlambda.ml:772-776) *)
@@ -323,7 +341,19 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Lcofix (init, (_names, types, bodies)) ->
     M.Lcofix (nat_of_int init,
               List.init (Array.length bodies) (fun i -> (tm types.(i), tm bodies.(i))))
-  | Genlambda.Lparray _ -> raise (Outside "primitive array")
+  | Genlambda.Lparray (args, def) ->
+    let margs = tms args in
+    (* the blob of a constant literal, as [Vmbytegen] builds it
+       ([Vmlambda.as_value 0], hash-consed) *)
+    (match Vmlambda.as_value 0 args with
+     | Some lv ->
+       let v = Vmlambda.get_lval lv in
+       let es = List.map (function
+           | M.Lint t -> M.SCint t | M.Luint i -> M.SCuint i | M.Lval c -> c
+           | _ -> raise (Outside "array literal: a value the model does not read as one")) margs in
+       if not (List.mem_assoc es ctx.blobs) then ctx.blobs <- ctx.blobs @ [es, v]
+     | None -> ());
+    M.Lparray (margs, tm def)
   | Genlambda.Luint i -> M.Luint i
   | Genlambda.Lfloat _ -> raise (Outside "primitive float")
   | Genlambda.Lstring _ -> raise (Outside "primitive string")
@@ -416,6 +446,8 @@ let model_compile ctx univs (lam : M.lambda) =
     | M.Reloc_const (M.Const_uint i) -> Vmemitcodes.Reloc_const (Vmvalues.Const_uint i)
     | M.Reloc_const (M.Const_univ_instance u) ->
       Vmemitcodes.Reloc_const (Vmvalues.Const_univ_instance (List.assoc u ctx.insts))
+    | M.Reloc_const (M.Const_blob es) -> Vmemitcodes.Reloc_const (Vmvalues.Const_val (List.assoc es ctx.blobs))
+    | M.Reloc_caml_prim o -> Vmemitcodes.Reloc_caml_prim (caml_prim_of o)
     | M.Reloc_getglobal (_, kn) ->
       Vmemitcodes.Reloc_getglobal (List.nth ctx.consts (int_of_string (string_of_bytestring kn))) in
   let fv = Array.of_list (List.map (function
@@ -429,7 +461,7 @@ let model_compile ctx univs (lam : M.lambda) =
 
 let compile ~univs env lam stock =
   let model () =
-    let ctx = { env; inds = []; sorts = []; levels = []; insts = []; consts = []; vals = [] } in
+    let ctx = { env; inds = []; sorts = []; levels = []; insts = []; consts = []; vals = []; blobs = [] } in
     if (match univs with Some (_, ulen) -> ulen > 0 | None -> false)
     && not (Int.Set.is_empty (Genlambda.free_rels lam)) then
       raise (Outside "universe-polymorphic body with free variables");
