@@ -130,6 +130,10 @@ with conv_whd_with : conv_pb -> nat -> value -> value -> Prop :=
 | cww_cofix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_cofix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
     conv_whd_with pb k (Vcofix ρ1 defs1 i args1) (Vcofix ρ2 defs2 i args2)
+(** [Conv.cw_array]: the elements, then the defaults. *)
+| cww_array pb k es1 d1 es2 d2 :
+    conv_args_with k es1 es2 -> conv_val_with Conv k d1 d2 ->
+    conv_whd_with pb k (Varr es1 d1) (Varr es2 d2)
 
 with conv_fun_with : conv_pb -> nat -> value -> value -> Prop :=
 | cfw_fun pb k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :

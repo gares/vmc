@@ -77,7 +77,7 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import -(coercions) base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model ModelInst.
+From VMC.Repr Require Import Model ModelInst ParrayWords.
 From VMC.Refine Require Import ConvL3.
 Local Open Scope Z_scope.
 
@@ -161,7 +161,7 @@ Definition closure_arity3_c (code : Z → option Z) (h : H) (w : word) : option 
 
 Definition plain_tagb (t : Z) : bool :=
   negb (t =? 0) && negb (t =? Closure_tag) && negb (t =? 249) && negb (t =? 252)
-  && negb (t =? 253) && negb (t =? 255).
+  && negb (t =? 253) && negb (t =? 255) && (t <? parray_tag).
 
 (** [warray] and [inst_words]. *)
 Definition warray_c (h : H) (w : word) : option (list word) :=
@@ -324,6 +324,8 @@ Definition whd_val_c (code : Z → option Z) (n : nat) (h : H) (w : word) : opti
             | _ => None
             end
           else if plain_tagb t then Some (W3block t fs)
+          else if t =? parray_tag then
+            match fs with d :: l => Some (W3array l d) | [] => None end
           else None
       | None => None
       end
@@ -866,6 +868,9 @@ with cwhd (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (d1 : whd3) (h2 : H) (d2 :
       | W3cofix _ cf1 (Some a1), W3cofix _ cf2 (Some a2) =>
           if (length a1 =? length a2)%nat then vseq (ccofix n k h1 cf1 h2 cf2) (λ _, cargs n k h1 a1 h2 a2)
           else VNot
+      | W3array es1 e1, W3array es2 e2 =>
+          if (length es1 =? length es2)%nat then vseq (cargs n k h1 es1 h2 es2) (λ _, cv n Conv k h1 e1 h2 e2)
+          else VNot
       | _, _ => eta_c h1 d1 h2 d2 k (λ h1' r1 h2' r2, cv n Conv (S k) h1' r1 h2' r2)
       end
   end
@@ -1122,7 +1127,8 @@ Hypothesis O2_ok : oracles_ok S2 O2.
 
 Lemma plain_tagb_sound t : plain_tagb t = true → plain_tag t.
 Proof.
-  move=> H; rw /plain_tag; repeat split; move=> E; rw E in H; by vm_compute in H.
+  rw /plain_tagb /plain_tag => /andP [H /Z.ltb_lt Hl].
+  repeat split; try exact: Hl; move=> E; rw E in H; by vm_compute in H.
 Qed.
 
 Lemma inst_words_c_eq h w : inst_words_c lookup_heap h w = inst_words h w.
@@ -1212,7 +1218,10 @@ Proof.
            ++ move=> [<-]. apply: wv_fix; [exact: Hco|exact: Hk].
            ++ case: fs Hb {Hco} => [|f1 [|f args]] Hb //= [<-]. exact: wv_fix_partial Hb Hk.
            ++ apply: relaccu_c_sound; [exact: Hco|exact: Hk].
-      * case Hp: (plain_tagb t) => //=; move=> [<-]. apply: wv_block; [exact: Hb|exact: plain_tagb_sound].
+      * case Hp: (plain_tagb t) => /=.
+        { move=> [<-]. apply: wv_block; [exact: Hb|exact: plain_tagb_sound]. }
+        case: (Z.eqb_spec t parray_tag) => [Et|] //. subst t.
+        case: fs Hb => [|d0 l] Hb //= [<-]. exact: wv_array.
   - move=> [<-]. by constructor.
 Qed.
 
@@ -1399,7 +1408,7 @@ Proof.
   move=> Hc. elim: m j cfs => [|m IH] j cfs /=; first by move=> [<-].
   case E: (fs !! (j + 2)%nat) => [a|] //.
   case R: (cofix_bodies_c _ _ n h fs (S j) m) => [cfs'|] //.
-  case W: (whd_val_c _ _ n h a) => [d|] //. case: d W => [??|?|?|??|???|???|w cfj o] W; try by clear W.
+  case W: (whd_val_c _ _ n h a) => [d|] //. case: d W => [??|?|?|??|???|???|w cfj o|??] W; try by clear W.
   move=> [<-].
   have [Hl Hi] := IH _ _ R. split; first by rw /= Hl.
   case=> [|i] cfi /=.
@@ -1512,7 +1521,7 @@ Qed.
 Lemma apply_whd_c_sound S (O : sideops heap) h k d h' r :
   oracles_ok S O → apply_whd_c lookup_heap O h k d = Some (h', r) → apply_whd3 D S h k d h' r.
 Proof.
-  move=> HO. case: d => [??|f|?|??|w a stk|w f o|w cf o] //= Ha.
+  move=> HO. case: d => [??|f|?|??|w a stk|w f o|w cf o|??] //= Ha.
   - apply: aw_fun. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
   - apply: aw_accu. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
   - apply: aw_fix. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
@@ -1660,8 +1669,8 @@ Proof.
     apply: c3_whd; [exact: whd_val_c_sound Hc1 E1|exact: whd_val_c_sound Hc2 E2|exact: H].
   - (* cwhd *)
     move=> pb k h1 d1 h2 d2 /=.
-    case: d1 => [a1 c1|f1|i1|t1 fs1|w1 a1 s1|w1 f1 [a1|]|w1 f1 [a1|]];
-      case: d2 => [a2 c2|f2|i2|t2 fs2|w2 a2 s2|w2 f2 [a2|]|w2 f2 [a2|]] //=;
+    case: d1 => [a1 c1|f1|i1|t1 fs1|w1 a1 s1|w1 f1 [a1|]|w1 f1 [a1|]|es1 e1];
+      case: d2 => [a2 c2|f2|i2|t2 fs2|w2 a2 s2|w2 f2 [a2|]|w2 f2 [a2|]|es2 e2] //=;
       try (move=> /eta_c_sound-/(_ erefl) [h1' [r1 [h2' [r2 [Hx [A1 [A2 /IHv H]]]]]]];
            exact: cw3_eta Hx A1 A2 H).
     + move=> /vseq_conv /= [/IHv Ha /IHf Hc]. exact: cw3_prod.
@@ -1673,10 +1682,11 @@ Proof.
     + move=> /IHx H. exact: cw3_fix.
     + case: ifP => // /Nat.eqb_spec Hl /vseq_conv [/IHc Hx /IHg Hg]. exact: cw3_cofix_app.
     + move=> /IHc H. exact: cw3_cofix.
+    + case: ifP => // /Nat.eqb_spec Hl /vseq_conv [/IHg Hg /IHv Hv]. exact: cw3_array.
   - (* cfun *)
     move=> pb k h1 f1 h2 f2 /=.
-    case E1: (whd_val_c _ _ n h1 f1) => [[?|g1|?|??|???|???|???]|] //=.
-    case E2: (whd_val_c _ _ n h2 f2) => [[?|g2|?|??|???|???|???]|] //=.
+    case E1: (whd_val_c _ _ n h1 f1) => [[?|g1|?|??|???|???|???|??]|] //=.
+    case E2: (whd_val_c _ _ n h2 f2) => [[?|g2|?|??|???|???|???|??]|] //=.
     have ? := whd_val_c_fun _ _ _ _ _ _ Hc1 E1. have ? := whd_val_c_fun _ _ _ _ _ _ Hc2 E2. subst g1 g2.
     rw (closure_arity3_c_eq _ _ _ _ Hc1) (closure_arity3_c_eq _ _ _ _ Hc2).
     case A1: (closure_arity3 S1 h1 f1) => [a1|] //=.

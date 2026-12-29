@@ -179,6 +179,8 @@ CoInductive conv_ready : nat -> value -> Prop :=
     atom_ready k a -> (forall v, In v (accu_vargs a args) -> conv_ready k v) ->
     (forall w, apply_ok (Vaccu a args) [fresh_var k] w -> conv_ready (S k) w) ->
     conv_ready k (Vaccu a args)
+| cr_arr k es d :
+    (forall v, In v es -> conv_ready k v) -> conv_ready k d -> conv_ready k (Varr es d)
 
 with atom_ready : nat -> atom -> Prop :=
 | ar_rel k n : atom_ready k (Arel n)
@@ -400,7 +402,8 @@ Lemma whd_val3_tag0 S h b q l d :
 Proof.
 move=> Hb Hw; inversion Hw as [|t Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1
   |b1 c1 fs1 a1 stk1 Hb1 Hia Hwa|w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 d1 l1 Hb1]; subst.
+all: try (by move: Hb1; rw Hb /ParrayWords.parray_tag => -[]).
 all: try (by move: Hb1; rw Hb => -[-> ->]).
 all: try (by move: Hb1; rw Hb => -[E1 E2]; subst; case: Hpt).
 all: try (by move: Hb1; rw Hb => -[]).
@@ -409,7 +412,7 @@ Qed.
 
 Lemma whd_val3_warray_fun S h l ws f : warray h l = Some ws -> whd_val3 S h l (W3fun f) -> False.
 Proof.
-move=> Ha Hw; inversion Hw as [| | | |b1 c1 fs1 Hb1 Hia Hk1| | | | |]; subst.
+move=> Ha Hw; inversion Hw as [| | | |b1 c1 fs1 Hb1 Hia Hk1| | | | | |]; subst.
 by move: Ha; rw /= Hb1 decidable.bool_decide_false.
 Qed.
 
@@ -638,6 +641,9 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (d : w
   | W3cofix w cf o =>
       rreads R sl X h w v /\ exists ρ defs i args, v = Vcofix ρ defs i args /\
         match o with None => args = [] | Some ws => Forall2 (rreads R sl X h) ws args end
+  (* An array handle: its elements and its default ([Sim.vr_array]). *)
+  | W3array ws wd =>
+      exists vs vd, v = Varr vs vd /\ Forall2 (rreads R sl X h) ws vs /\ rreads R sl X h wd vd
   end.
 
 (** The table of a switch annotation as [read_annot] decodes it. *)

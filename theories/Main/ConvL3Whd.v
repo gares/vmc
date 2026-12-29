@@ -49,7 +49,7 @@ have Hpush : forall args stk, (forall v, In v args -> conv_ready Σ k v) ->
     Forall (zip_ready Σ k) (match args with [] => stk | _ :: _ => Zapp args :: stk end).
   by move=> [|v args] stk H1 H2 //; constructor.
 fix IH 1 => a args stk Hr Hs.
-inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hr.
+inversion Hr as [| | |k' a' args' Ha Hargs Happ|]; subst; clear Happ Hr.
 case: a Ha Hargs => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hargs /=.
 - exact: Hpush Hargs Hs.
 - move: Hargs => /= Hargs.

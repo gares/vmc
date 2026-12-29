@@ -512,6 +512,7 @@ Definition whd_wok m h (d : whd3) : Prop :=
   | W3accu w a stk => wok m h w ∧ atom_wok m h a ∧ ∀ z, z ∈ stk → zip_wok m h z
   | W3fix w f args => wok m h w ∧ wok m h f ∧ args_wok m h args
   | W3cofix w cf args => wok m h w ∧ wok m h cf ∧ args_wok m h args
+  | W3array es d => (∀ w, w ∈ es → wok m h w) ∧ wok m h d
   end.
 
 Lemma push_args_wok m h args stk :
@@ -597,6 +598,9 @@ Proof.
     + apply: (wok_sub_in _ _ (WPtr ba) _ _ _ _ Hc _ erefl Hba); [apply: Hf|]; set_solver.
     + rw /cofix_args => args'. case: args Hb Hf => [|a args] Hb Hf //= [<-] w' Hw'.
       apply: Hf. set_solver.
+  - move=> b d' l Hb Hw.
+    have Hf w' : w' ∈ d' :: l → wok m h w' := wok_sub_in _ _ _ _ _ _ _ Hc Hw erefl Hb.
+    split=> [w' Hw'|]; apply: Hf; set_solver.
 Qed.
 
 (** A block of cofixpoints read from a [wok] word. *)

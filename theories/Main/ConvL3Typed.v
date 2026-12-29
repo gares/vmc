@@ -612,7 +612,7 @@ Lemma whd_val3_cofix_ok (R : rside) sl X h w v d :
   whd_val3 (rs_side ge R) h w d -> whd_cofix_ok R sl X h d v.
 Proof.
 move=> Hs [x [Hx Hv]] Hw; case: d Hw => // w0 cf0 o Hw ρ defs i args Ev; subst v.
-inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht]; subst.
+inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht|]; subst.
 move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
 inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
 inversion Hx as [| | | | | | | | |l' b' Hlb| | | ]; subst.
@@ -670,7 +670,7 @@ have [lbj Hlbj] : exists lbj, nth_error lbls j = Some lbj.
   by move/nth_error_None: E; lia.
 exists lbj; split => //.
 have [clj [Hclj Hat]] := Hblk _ _ Hlbj.
-inversion Hw as [| | | | | | | | |b0 c f1 ba args3 t cw' fa Hb0 Hia Hba Ht]; subst.
+inversion Hw as [| | | | | | | | |b0 c f1 ba args3 t cw' fa Hb0 Hia Hba Ht|]; subst.
 inversion Hxa as [| | | | | | | | |l' b' Hlb| | | ]; subst.
 have [cl0 [wa [ws0 [Hcl0 [Hb' [Hwat Hws0]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
@@ -1358,6 +1358,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
     (Hc1 _ _ _ _ erefl) (Hc2 _ _ _ _ erefl) Hct1 Hct2.
   subst i2; apply: cww_cofix Hcf _.
   exact: (IHargs sl X1 X2 _ _ Hs1 Hs2 (Forall2_rreads_U ge1 _ _ _ _ _ _ Ea1) (Forall2_rreads_U ge2 _ _ _ _ _ _ Ea2) Hya1 Hya2).
+- (* cw3_array *)
+  move=> pb k h1 es1 d1 h2 es2 d2 _ _ IHa _ IHd sl X1 X2 v1 v2 Hs1 Hs2 [vs1 [vd1 [-> [He1 Hd1]]]]
+    [vs2 [vd2 [-> [He2 Hd2]]]] _ _ Hy1 Hy2.
+  inversion Hy1 as [| | | | | | |? ? Hye1 Hyd1]; inversion Hy2 as [| | | | | | |? ? Hye2 Hyd2]; subst.
+  apply: cww_array; last exact: (IHd sl X1 X2).
+  by apply: (IHa sl X1 X2) => //; apply: Forall2_rreads_U.
 - (* cf3 *)
   move=> pb k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH sl X1 X2 v1 v2
     Hs1 Hs2 Hr1 Hr2 Hy1 Hy2.

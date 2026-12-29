@@ -854,19 +854,95 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   + by constructor.
 Qed.
 
-(* lot H *)
+(** A word pointing to an array handle reads as an array, of the
+    elements and the default of the handle. *)
+Lemma rrepr_handle (R : rside) sl X h x v b d l :
+  rsnap ge G R sl X h -> rrepr R X h x (Model.WPtr b) -> rs_vrel ge R sl (sn_W X) v x ->
+  base.lookup b h = Some (Model.Block ParrayWords.parray_tag (d :: l)) ->
+  exists vs vd xs xd, v = Varr vs vd /\ x = Values.Varray xs xd /\
+    Forall2 (rrepr R X h) xs l /\ rrepr R X h xd d /\
+    Forall2 (rs_vrel ge R sl (sn_W X)) vs xs /\ rs_vrel ge R sl (sn_W X) vd xd.
+Proof using ge G.
+move=> Hs; rw /rrepr /rs_vrel => Hx Hv Hb.
+inversion Hx; subst.
+all: try (match goal with H0 : base.lookup ?b ?h = Some ?x, H1 : base.lookup ?b ?h = Some ?y |- _ =>
+  tryif (unify x y) then fail
+  else (by move: H0; rw H1 /ParrayWords.parray_tag /Model.Closure_tag /Model.Abstract_tag => -[]) end).
+- (* a block: its tag is below 245 *)
+  match goal with Hl : base.lookup b h = Some {| Model.blk_tag := ?t |} |- _ =>
+    move: Hl; rw Hb => -[Et _]; subst t end.
+  inversion Hv; subst.
+  match goal with H : block_val _ _ = _ |- _ => move: H end.
+  rw /block_val /ParrayWords.parray_tag /last_non_constant_constructor_tag.
+  by case: Nat.ltb_spec => ? [] ?; lia.
+- (* a foreign word is no value *)
+  inversion Hv; subst.
+  by match goal with H : block_val _ _ = _ |- _ => move: H end; rw /block_val; case: Nat.ltb.
+- (* an infix pointer *)
+  match goal with H : Model.ptr_word _ _ = _ |- _ => move: H end.
+  rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => // _ [Eb]; subst b0.
+  by match goal with H : base.lookup b h = Some {| Model.blk_tag := Model.Closure_tag |} |- _ =>
+    move: H; rw Hb /ParrayWords.parray_tag /Model.Closure_tag => -[] end.
+- (* a cell: its block is an accumulator *)
+  case: (si_cells _ _ _ _ _ _ _ _ _ _ Hs) => _ Hcell.
+  match goal with H : base.lookup _ (sn_m X) = Some b |- _ =>
+    have [cl [wa [ws [_ [Hb' _]]]]] := Hcell _ _ H end.
+  by move: Hb'; rw Hb /ParrayWords.parray_tag /Model.Closure_tag => -[].
+- move: Hb; match goal with H : base.lookup b h = Some _ |- _ => rw H => -[<- <-] end.
+  inversion Hv as [| | | | | | | | | | | |vs vd ws' w' Hvs Hvd]; subst.
+  + by match goal with H : block_val _ _ = _ |- _ => move: H end; rw /block_val; case: Nat.ltb.
+  + by exists vs, vd, es, d0.
+Qed.
+
+Lemma rreads_handle (R : rside) sl X h w v b d l :
+  rsnap ge G R sl X h -> rreads ge R sl X h w v -> w = Model.WPtr b ->
+  base.lookup b h = Some (Model.Block ParrayWords.parray_tag (d :: l)) ->
+  exists vs vd, v = Varr vs vd /\ Forall2 (rreads ge R sl X h) l vs /\ rreads ge R sl X h d vd.
+Proof using ge G.
+move=> Hs [x [Hx Hv]] Ew Hb; subst w.
+have [vs [vd [xs [xd [-> [_ [Hxs [Hxd [Hvs Hvd]]]]]]]]] := rrepr_handle R sl X h x v b d l Hs Hx Hv Hb.
+exists vs, vd; split => //; split; first exact: reads_of ge R sl X h _ _ _ Hvs Hxs.
+by exists xd.
+Qed.
+
 Lemma whd_val3_reads_arr (R : rside) sl X h w es e d :
   side_ok ge D G R -> rsnap ge G R sl X h -> rreads ge R sl X h w (Varr es e) ->
   whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d (Varr es e).
 Proof using ge D G.
-Admitted. (* INTERFACE: to prove *)
+move=> Hok Hs Hrd Hw; have [x [Hx Hv]] := Hrd.
+move: Hx Hv; rw /rrepr /rs_vrel => Hx Hv.
+inversion Hv as [| | | | | | | | | | | |vs vd ws w' Hvs Hvd]; subst.
+inversion Hx; subst.
+match goal with Hl : base.lookup b h = Some _ |- _ => rename Hl into Hb end.
+inversion Hw; subst.
+all: try (match goal with H0 : base.lookup ?b ?h = Some ?x, H1 : base.lookup ?b ?h = Some ?y |- _ =>
+  tryif (unify x y) then fail
+  else (move: H0; rw H1 /ParrayWords.parray_tag /Model.Closure_tag => -[] //) end).
+- (* not an OCaml tag *)
+  move=> Et; match goal with H : plain_tag _ |- _ => case: H => _ [_ [_ [_ [_ [_]]]]] end.
+  by rw Et /ParrayWords.parray_tag; lia.
+- match goal with H : code_of _ _ = Some _ |- _ => move: H end.
+  rw /code_of Hb. by case: (wd) => //= ?; rw stdpp.decidable.bool_decide_false.
+- match goal with H : code_of _ _ = Some _ |- _ => move: H end.
+  rw /code_of Hb. by case: (wd) => //= ?; rw stdpp.decidable.bool_decide_false.
+- move=> ? ?; subst; exists es, e; split => //.
+  match goal with H : base.lookup b h = Some _ |- _ =>
+    by have [vs [vd [[-> ->] ?]]] := rreads_handle R sl X h _ _ _ _ _ Hs Hrd erefl H end.
+Qed.
 
 Lemma whd_val3_reads_gen (R : rside) sl X h w v d :
   side_ok ge D G R -> rsnap ge G R sl X h -> rreads ge R sl X h w v ->
   (forall la args, v = Vaccu la args -> scrut_ok sl la) -> (forall u, v <> Vuinst u) ->
   whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d v.
 Proof.
-move=> Hok Hs Hrd Hsc Hni Hw; have [x [Hx Hv]] := Hrd.
+move=> Hok Hs Hrd Hsc Hni Hw.
+have [[l0 [d0 Ed]]|Nd] : (exists l0 d0, d = W3array l0 d0) \/ (forall l0 d0, d <> W3array l0 d0)
+  by case: (d) => *; [right..|left; do 2 eexists].
+{ (* an array handle *)
+  subst d; inversion Hw as [| | | | | | | | | |b1 d1 l1 Hb1]; subst.
+  have [vs [vd [-> H]]] := rreads_handle R sl X h _ _ _ _ _ Hs Hrd erefl Hb1.
+  by exists vs, vd. }
+have [x [Hx Hv]] := Hrd.
 have [Kacc Aacc] := fetch_kind_acc _ _ (so_acc _ _ _ _ Hok).
 case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?|? ?] Hv Hsc Hrd Hni.
 - (* a closure *)
@@ -878,7 +954,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   move: Hc => /= ?; subst c.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
   + by move: Hb1; rw Hb => H; inversion H.
   + by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
   + move: Hb1; rw Hb => H; injection H => *; subst; split; first by eexists; split; eassumption.
@@ -904,7 +980,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have Htc : Z.of_nat t <> Model.Closure_tag by rw /Model.Closure_tag; lia.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1];
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl));
       subst; try (move: Hb1; rw Hb => -[*]; subst).
     * have -> : t = 0 by lia.
       inversion Hrd' as [|? vd ? vs1 Hd Hrd1]; subst.
@@ -928,7 +1004,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have Hrd' := reads_of ge R sl X h _ _ _ Hvs Hws'.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1];
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl));
     subst; try (by move: Hb1; rw Hb).
   + move: Hb1; rw Hb => -[*]; subst.
     exists t, vs; split => //; split; first lia.
@@ -947,7 +1023,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     move: Hc => /= ?; subst c.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by move: Hb1; rw Hb => H; inversion H.
     * by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
     * by move: Hb1; rw Hb => H; injection H => *; subst; move: Hia; rw /rs_side /= Aacc.
@@ -989,7 +1065,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw stdpp.decidable.bool_decide_eq_true_2.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by move: (Htag _ _ _ erefl Hb1); rw /Model.Closure_tag.
@@ -1034,7 +1110,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw stdpp.decidable.bool_decide_eq_true_2.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by move: (Htag _ _ _ erefl Hb1); rw /Model.Closure_tag.
@@ -1060,7 +1136,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have [Kp Ap] := fetch_kind_partial _ _ Hr' Hg.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by move: Hb1; rw Hb => H; inversion H.
     * by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
     * by move: Hb1; rw Hb => H; injection H => *; subst; move: Hk1; rw /rs_side /= Kp.
@@ -1095,7 +1171,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   subst wa.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
   + by move: Hb1; rw Hb => H; inversion H.
   + by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
   + by move: Hb1; rw Hb => H; injection H => *; subst; move: Hia; rw /rs_side /= Aacc.

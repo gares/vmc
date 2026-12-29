@@ -79,6 +79,8 @@ Definition whd_reads_f (R : rside) sl X h (d : whd3) (v : value) : Prop :=
   | W3cofix w cf o =>
       rreads_fgn ge R sl X h w v /\ exists ρ defs i args, v = Vcofix ρ defs i args /\
         match o with None => args = [] | Some ws => Forall2 (rreads_fgn ge R sl X h) ws args end
+  | W3array ws wd =>
+      exists vs vd, v = Varr vs vd /\ Forall2 (rreads_fgn ge R sl X h) ws vs /\ rreads_fgn ge R sl X h wd vd
   end.
 
 Lemma rreads_fgn_r (R : rside) sl X h w v : rreads_fgn ge R sl X h w v -> rreads ge R sl X h w v.
@@ -126,6 +128,7 @@ case: d => /=.
 - move=> w cf o [/rreads_fgn_r ? [ρ [defs [i [args [? Ho]]]]]]; split => //.
   exists ρ, defs, i, args; split => //.
   by case: o Ho => // ws /Forall2_rreads_fgn_r.
+- by move=> ws wd [vs [vd [-> [/Forall2_rreads_fgn_r ? /rreads_fgn_r ?]]]]; exists vs, vd.
 Qed.
 
 Lemma fgn_fields_in (fw : nat -> Model.word) h fs y :
@@ -309,7 +312,18 @@ Lemma whd_val3_reads_f_arr (R : rside) sl X h w es e d :
   rreads_fgn ge R sl X h w (Varr es e) ->
   whd_val3 (rs_side ge R) h w d -> whd_reads_f R sl X h d (Varr es e).
 Proof using ge D G.
-Admitted. (* INTERFACE: to prove *)
+move=> Hok Hs _ Hrd Hw.
+have := whd_val3_reads_arr ge D G R sl X h w es e d Hok Hs (rreads_fgn_r _ _ _ _ _ _ Hrd) Hw.
+case: d Hw => //=; try by move=> *; repeat match goal with
+  H : _ /\ _ |- _ => destruct H | H : exists _, _ |- _ => destruct H end; discriminate.
+move=> l wd Hw _; inversion Hw as [| | | | | | | | | |b d1 l1 Hb]; subst.
+have [x [Hx [Hv Hf]]] := Hrd.
+have [vs [vd [xs [xd [Ev [Ex [Hxs [Hxd [Hvs Hvd]]]]]]]]] := rrepr_handle ge G R sl X h x _ b wd l Hs Hx Hv Hb.
+subst x; exists vs, vd; split => //; split.
+- apply: reads_of_f Hvs Hxs _ => y Hy k Hk; apply: Hf; rw /= in_app_iff; left.
+  by apply/in_flat_map; exists y.
+- exists xd; do 2 (split => //); move=> k Hk; apply: Hf; rw /= in_app_iff; by right.
+Qed.
 
 Lemma whd_val3_reads_f (R : rside) sl X h w v d :
   side_ok ge D G R -> rsnap ge G R sl X h -> fgn_store (rs_fw R) (sn_m X) h (sn_sto X) ->
@@ -317,7 +331,15 @@ Lemma whd_val3_reads_f (R : rside) sl X h w v d :
   (forall la args, v = Vaccu la args -> scrut_ok sl la) -> (forall u, v <> Vuinst u) ->
   whd_val3 (rs_side ge R) h w d -> whd_reads_f R sl X h d v.
 Proof.
-move=> Hok Hs Hfs Hrd Hsc Hni Hw; have [x [Hx [Hv Hfx]]] := Hrd.
+move=> Hok Hs Hfs Hrd Hsc Hni Hw.
+have [[l0 [d0 Ed]]|Nd] : (exists l0 d0, d = W3array l0 d0) \/ (forall l0 d0, d <> W3array l0 d0)
+  by case: (d) => *; [right..|left; do 2 eexists].
+{ (* an array handle *)
+  subst d; inversion Hw as [| | | | | | | | | |b1 d1 l1 Hb1]; subst.
+  have [x [Hx [Hv Hfx]]] := Hrd.
+  have [vs [vd [Ev _]]] := rreads_handle ge G R sl X h _ _ _ _ _ Hs (rreads_fgn_r _ _ _ _ _ _ Hrd) erefl Hb1.
+  subst v; exact: whd_val3_reads_f_arr Hok Hs Hfs Hrd Hw. }
+have [x [Hx [Hv Hfx]]] := Hrd.
 have [Kacc Aacc] := fetch_kind_acc _ _ (so_acc _ _ _ _ Hok).
 case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?|? ?] Hv Hsc Hrd Hni.
 - (* a closure *)
@@ -329,7 +351,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   move: Hc => /= ?; subst c.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
   + by move: Hb1; rw Hb => H; inversion H.
   + by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
   + move: Hb1; rw Hb => H; injection H => *; subst; split; first exact: Hrd.
@@ -355,7 +377,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have Htc : Z.of_nat t <> Model.Closure_tag by rw /Model.Closure_tag; lia.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1];
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl));
       subst; try (move: Hb1; rw Hb => -[*]; subst).
     * have -> : t = 0 by lia.
       inversion Hrd' as [|? vd ? vs1 Hd Hrd1]; subst.
@@ -380,7 +402,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     (fun y Hy => fgn_block_fields _ _ _ _ Hfx y (or_intror Hy)).
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1];
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl));
     subst; try (by move: Hb1; rw Hb).
   + move: Hb1; rw Hb => -[*]; subst.
     exists t, vs; split => //; split; first lia.
@@ -399,7 +421,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     move: Hc => /= ?; subst c.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by move: Hb1; rw Hb => H; inversion H.
     * by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
     * by move: Hb1; rw Hb => H; injection H => *; subst; move: Hia; rw /rs_side /= Aacc.
@@ -441,7 +463,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw stdpp.decidable.bool_decide_eq_true_2.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by move: (Htag _ _ _ erefl Hb1); rw /Model.Closure_tag.
@@ -486,7 +508,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw stdpp.decidable.bool_decide_eq_true_2.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by move: (Htag _ _ _ erefl Hb1); rw /Model.Closure_tag.
@@ -512,7 +534,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have [Kp Ap] := fetch_kind_partial _ _ Hr' Hg.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by move: Hb1; rw Hb => H; inversion H.
     * by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
     * by move: Hb1; rw Hb => H; injection H => *; subst; move: Hk1; rw /rs_side /= Kp.
@@ -548,7 +570,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   subst wa.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
   + by move: Hb1; rw Hb => H; inversion H.
   + by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
   + by move: Hb1; rw Hb => H; injection H => *; subst; move: Hia; rw /rs_side /= Aacc.
@@ -594,7 +616,7 @@ Lemma whd_val3_cofix_ok_f (R : rside) sl X h w v d :
   whd_val3 (rs_side ge R) h w d -> whd_cofix_ok_f R sl X h d v.
 Proof.
 move=> Hs Hfs [x [Hx [Hv _]]] Hw; case: d Hw => // w0 cf0 o Hw ρ defs i args Ev; subst v.
-inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht]; subst.
+inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht|]; subst.
 move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
 inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
 inversion Hx as [| | | | | | | | |l' b' Hlb| | | ]; subst.
@@ -936,6 +958,21 @@ apply: cw3_cofix_app => //.
     (Forall2_rreads_fgn_U _ _ _ _ _ _ _ Ea2) Hya1 Hya2 Hg1 Hg2 (Ha1 _ erefl) (Ha2 _ erefl)).
 Qed.
 
+Lemma case_array pb k h1 es1 d1 h2 es2 d2 :
+  length es1 = length es2 -> M_args k h1 es1 h2 es2 -> M_conv Conv k h1 d1 h2 d2 ->
+  M_whd pb k h1 (W3array es1 d1) h2 (W3array es2 d2).
+Proof.
+move=> Hl IHa IHd sl X1 X2 v1 v2 Hs1 Hs2 [vs1 [vd1 [-> [He1 Hd1]]]] [vs2 [vd2 [-> [He2 Hd2]]]] _ _
+  Hy1 Hy2 Hg1 Hg2 [Hwe1 Hwd1] [Hwe2 Hwd2].
+have := rdy_vready _ _ _ Hy1 ltac:(by []); have := rdy_vready _ _ _ Hy2 ltac:(by []).
+move=> Hr2 Hr1; inversion Hr1 as [| | | | | | |? ? Hye1 Hyd1]; inversion Hr2 as [| | | | | | |? ? Hye2 Hyd2];
+  subst.
+apply: cw3_array => //.
+- exact: (IHa sl X1 X2 _ _ Hs1 Hs2 (Forall2_rreads_fgn_U _ _ _ _ _ _ _ He1)
+    (Forall2_rreads_fgn_U _ _ _ _ _ _ _ He2) Hye1 Hye2 Hg1 Hg2 Hwe1 Hwe2).
+- by apply: (IHd sl X1 X2 vd1 vd2) => //; left.
+Qed.
+
 Lemma whd_head_f (ge : glob_env) (R : rside) sl X h d v :
   whd_reads_f ge R sl X h d v -> forall w, whd_head d = Some w -> rreads_fgn ge R sl X h w v.
 Proof.
@@ -958,6 +995,7 @@ case: d => /=.
 - by move=> ? ? ? [_ [? [? [? [? [E _]]]]]].
 - by move=> ? ? ? [_ [? [? [? [? [E _]]]]]].
 - by move=> w cw o [Hw _]; exists w, cw, o.
+- by move=> ? ? [? [? [E _]]].
 Qed.
 
 
@@ -1506,6 +1544,7 @@ apply: (conv3_mut (compare_sort Σ) D S1 S2
 - by move=> pb' k' h1' w1' f1 a1 h2' w2' f2 a2 Hl _ IHf _ IHa; exact: case_fix_app Hl IHf IHa.
 - by move=> pb' k' h1' w1' cf1 h2' w2' cf2 _ IH; exact: case_cofix IH.
 - by move=> pb' k' h1' w1' cf1 a1 h2' w2' cf2 a2 Hl _ IHc _ IHa; exact: case_cofix_app Hl IHc IHa.
+- by move=> pb' k' h1' es1 d1 h2' es2 d2 Hl _ IHa _ IHd; exact: case_array Hl IHa IHd.
 - move=> pb' k' h1' f1 h2' f2 a1 a2 h1'' r1 h2'' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH.
   exact: case_cf3 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 IH.
 - by move=> pb' k' h1' p1 s1 h2' p2 s2 ind Hp1 Hp2 Hc _ IH; exact: case_atom_ind Hp1 Hp2 Hc IH.
