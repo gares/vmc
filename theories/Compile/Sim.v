@@ -8947,7 +8947,9 @@ Lemma vrel_ccall_tst V v w :
   vrelW V v w -> (forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) -> ~ slot sl v -> Dyn.ccall_tst w.
 Proof using.
 case=> //= [t vs ws _ Hne Hf|md ρ' defs [|i] lbls FVT fvs tcs _ _ _ _ _ Hi|n cps env j p q Hn _ _ _ _ []] //.
-- rw /block_val; case: Nat.ltb => //=; by case: Hf Hne.
+- have Hws : ws <> [] by case: Hf Hne.
+  rw /block_val /last_non_constant_constructor_tag.
+  case: Nat.ltb_spec => Ht /=; split => //; lia.
 - by case: (Hi ρ' defs i).
 - by exists n.
 Qed.

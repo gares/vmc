@@ -90,12 +90,12 @@ Definition co_args_code (c : code) (s : state) : Prop :=
 
 (** The condition of CHECKCAMLCALL*: the arguments that the C code
     tests with [Is_accu] are integers, closures (the first function of a
-    block of fixpoints among them), cells, arrays or blocks with fields,
-    the values whose word it reads. *)
+    block of fixpoints among them), cells, arrays or blocks with fields
+    (of a tag that fits the header byte), the values whose word it reads. *)
 Definition ccall_tst (v : value) : Prop :=
   match v with
   | Vint _ | Vclos _ _ _ | Vref _ | Varray _ _ => True
-  | Vblock _ fs => fs <> []
+  | Vblock t fs => fs <> [] /\ 0 <= t < 256
   | Vinfix _ _ O => True
   | _ => False
   end.
