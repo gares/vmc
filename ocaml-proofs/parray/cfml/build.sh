@@ -5,8 +5,9 @@
 #   SWITCH    opam switch with OCaml 4.14, Rocq 9.1 and TLC
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CFML_SRC="${CFML_SRC:-/Users/bgregoir/gitolite/vmc-ocaml-proofs/src/cfml}"
-SWITCH="${SWITCH:-/Users/bgregoir/gitolite/vmc-ocaml-proofs/cfml-switch}"
+ROOT="${ROOT:-$HOME/vmc-ocaml-proofs}"
+CFML_SRC="${CFML_SRC:-$ROOT/src/cfml}"
+SWITCH="${SWITCH:-$ROOT/cfml-switch}"
 OUT="$HERE/_out"
 WARN="-w -notation-overridden,-implicit-core-hint-db,-ambiguous-paths,-deprecated,-deprecated-dirpath-Coq,-notation-incompatible-prefix,-automatic-prop-lowering"
 

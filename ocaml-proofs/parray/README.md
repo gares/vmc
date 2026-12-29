@@ -25,8 +25,7 @@ relates to the trusted specification the VM proof uses.
    the proofs (a few seconds) and prints the assumptions of the main
    specifications.
 
-The defaults of both scripts are the directories of the machine the proof
-was made on (`/Users/bgregoir/gitolite/vmc-ocaml-proofs`).
+Both scripts default to `ROOT=$HOME/vmc-ocaml-proofs`.
 
 | Path | Contents |
 |------|----------|

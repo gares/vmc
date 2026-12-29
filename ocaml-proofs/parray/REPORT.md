@@ -71,7 +71,7 @@ Points delicate for a tool:
   "fix readme"). The opam packages `coq-cfml*` stop at 20220112 and are not
   usable on Rocq 9 (not tried). The README says "tested with Coq v8.20" and
   "OCaml version < 5".
-- Separate switch `/Users/bgregoir/gitolite/vmc-ocaml-proofs/cfml-switch`
+- Separate switch `$ROOT/cfml-switch`
   (`ocaml-base-compiler.4.14.2`, menhir 20260209, pprint 20230830,
   rocq-core 9.1.0, rocq-stdlib 9.0.0, coq-tlc 20260120). The project's
   switch was not modified.

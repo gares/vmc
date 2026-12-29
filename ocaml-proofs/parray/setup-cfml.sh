@@ -4,8 +4,8 @@
 # its dune binary (see the dune step).
 #   ROOT  directory of the switch and of the sources
 set -euo pipefail
-ROOT="${ROOT:-/Users/bgregoir/gitolite/vmc-ocaml-proofs}"
-PROJECT_SWITCH="${PROJECT_SWITCH:-/Users/bgregoir/gitolite/vmc}"
+ROOT="${ROOT:-$HOME/vmc-ocaml-proofs}"
+PROJECT_SWITCH="${PROJECT_SWITCH:-$(cd "$(dirname "$0")/../.." && pwd)}"
 SW="$ROOT/cfml-switch"
 CFML_COMMIT=4359c19
 

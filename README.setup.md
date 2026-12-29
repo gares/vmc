@@ -389,6 +389,21 @@ Setup:
   (`VMBUILD=../vmc-build scripts/conv3diff.sh`), the rocq-prover/rocq#22760
   pairs are `KNOWN`.
 
+### Proof of the OCaml persistent arrays (`ocaml-proofs/parray/`)
+
+The CFML proof of `kernel/parray.ml` is not part of the dune build and uses
+an opam switch of its own, outside the repository (Rocq 9.1.0, TLC, CFML at
+a pinned commit); nothing is installed in the project's switch.
+
+```sh
+ROOT=$HOME/vmc-ocaml-proofs ocaml-proofs/parray/setup-cfml.sh   # about 30 minutes, once
+ROOT=$HOME/vmc-ocaml-proofs ocaml-proofs/parray/cfml/build.sh   # checks the proofs, prints their assumptions
+```
+
+`setup-cfml.sh` copies the `dune` executable of the project's switch into
+the new one, because building dune there failed on the machine the proof
+was made on. See [ocaml-proofs/parray/README.md](ocaml-proofs/parray/README.md).
+
 ### Rocq built with the verified interpreter (`scripts/vmbuild.sh`)
 
 A Rocq built from `rocq/` (9.3.1 since the re-pin) whose VM runs the

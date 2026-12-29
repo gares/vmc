@@ -733,6 +733,23 @@ them; the next one says how each is tested.
     (`Sim.compile_instance_run`, `Sim.subst_inst_levels_val`), whose
     universe variables are below the length `nu` of the current instance
     (`wf_lamM (Bound nu)`, `Sim.mode_ok`).
+  - The six operations on primitive arrays are OCaml functions of
+    `kernel/parray.ml`, which the interpreter calls back; the proof uses a
+    logical specification of them, not the code. That specification is
+    justified separately, outside the project's build:
+    [ocaml-proofs/parray](ocaml-proofs/parray/README.md) proves with
+    [CFML](https://github.com/charguer/cfml) that an adapted copy of
+    `parray.ml` (`make`, `get`, `default`, `set`, `copy`, `length`, with
+    `reroot`) computes the operations of
+    [Spec/ArrOps.v](theories/Spec/ArrOps.v) and that no operation changes
+    the value of an existing array. The copy differs from the kernel's file
+    (a plain `'a array` instead of the `Obj.t` array of `UArray`; `Uint63`
+    read as an OCaml `int` in `[0, 2^63)`; one pattern rewritten; the
+    functions the VM does not call removed), and the proof rests on CFML's
+    axioms (the characteristic formulae its generator emits, its array
+    primitives, an assumed specification of `Array.copy`) and on TLC's
+    classical axioms. It covers the values the operations return, not the
+    layout of arrays in memory; no theorem of `theories/` depends on it.
   - An allocation may run a garbage collection, which can move blocks in
     memory. The trusted model of this moving collector is in
     [Repr/GC.v](theories/Repr/GC.v). It follows the approach of
