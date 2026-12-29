@@ -25,7 +25,11 @@
     - [run_check]: runs L2 and decides, at every state of the run, the
       conditions that the two lemmas above ask for and that L2 does not
       check ([l2_instr], [SafeParray.l2_instr_pa], [accu_at]); it refuses
-      the instructions of primitive integers and the calls of arrays;
+      the instructions of primitive integers. At a call of an operation on
+      arrays it checks the tested arguments ([ccall_okb]); the L3 step of
+      the call may return any word that the specification of the callback
+      allows (a fresh handle), and [SimParray.step_pa_refine] relates it
+      to the L2 result;
     - [load_mem_run]: the whole, from two computations, [load_check] and
       [run_check], given the adoption invariant on the runs of the loaded
       state; [load_run] is the same for some loaded state of code without
@@ -356,9 +360,6 @@ Definition l2_statb (prog : M.code) (gd : list value) (op : opcode) (p : Z) : bo
   | CHECKCOMPAREINT63 | CHECKCOMPARESINT63 | CHECKADDCINT63 | CHECKSUBCINT63 | CHECKADDCARRYCINT63
   | CHECKSUBCARRYCINT63 | CHECKMULCINT63 | CHECKDIVEUCLINT63 | CHECKDIV21INT63 | CHECKHEAD0INT63
   | CHECKTAIL0INT63 | CHECKADDMULDIVINT63 => false
-  (* the calls of primitive arrays, whose handlers are not those of
-     [l2_instr_pi] (Repr/ModelParrayStep.v) *)
-  | CHECKCAMLCALL1 | CHECKCAMLCALL2 | CHECKCAMLCALL2_1 | CHECKCAMLCALL3_1 => false
   | _ => true
   end.
 
@@ -489,10 +490,10 @@ Lemma co_argsb_ok s : co_argsb s = true →
     Z.of_nat (length args) ≤ 2 ^ 31 - 2.
 Proof. rw /co_argsb => + atom args E Et Ea. rw E Et Z.eqb_refl Ea. by move/Z.leb_le. Qed.
 
-Lemma l2_instr_cob_ok (prog : M.code) gd op p s : op ≠ SUBSTINSTANCE →
+Lemma l2_instr_cob_ok (prog : M.code) gd op p s : op ≠ SUBSTINSTANCE → camlcall_of_opcode op = None →
   l2_statb prog gd op p = true → l2_codynb op s = true → l2_instr_co prog op p s.
 Proof.
-  rw /l2_statb /l2_codynb /l2_instr_co; cbv zeta. case: op => //=; move=> _.
+  rw /l2_statb /l2_codynb /l2_instr_co; cbv zeta. case: op => //=; move=> _ _.
   all: try by move=> _; exact: co_argsb_ok.
   (* CLOSURECOFIX *)
   move=> H _ nf nv st Enf Env _.
@@ -504,10 +505,39 @@ Proof.
   by split.
 Qed.
 
-Lemma l2_instr_pib_ok (prog : M.code) gd op p s :
+(** Decides [Dyn.ccall_tst]. *)
+Definition ccall_tstb (v : value) : bool :=
+  match v with
+  | Vint _ | Vclos _ _ _ | Vref _ | Varray _ _ | Vinfix _ _ O => true
+  | Vblock t (_ :: _) => (0 <=? t) && (t <? 256)
+  | _ => false
+  end.
+
+(** Decides [SafeParray.ccall_ok]. *)
+Definition ccall_okb (k : camlcall) (s : M.state) : bool :=
+  match M.pop_vals (camlcall_nargs k - 1) (M.st_sp s) with
+  | Some (ys, _) => forallb ccall_tstb (take (camlcall_ntested k) (M.st_accu s :: ys))
+  | None => true
+  end.
+
+Definition l2_pab (op : opcode) (s : M.state) : bool :=
+  if camlcall_of_opcode op is Some k then ccall_okb k s else true.
+
+Lemma ccall_tstb_ok v : ccall_tstb v = true → Dyn.ccall_tst v.
+Proof.
+  case: v => //= [t [|f fs]|? ? [|]] //. by move=> /andb_prop [/Z.leb_le ? /Z.ltb_lt ?].
+Qed.
+
+Lemma ccall_okb_ok k s : ccall_okb k s = true → ccall_ok k s.
+Proof.
+  rw /ccall_okb => + ys sp' E. rw E => /forallb_forall H.
+  apply/Forall_forall => v /list_elem_of_In Hv. exact: ccall_tstb_ok (H v Hv).
+Qed.
+
+Lemma l2_instr_pib_ok (prog : M.code) gd op p s : camlcall_of_opcode op = None →
   l2_statb prog gd op p = true → l2_codynb op s = true → l2_instr_pi prog op p s.
 Proof.
-  case: op => Hs Hd; try by apply: (l2_instr_cob_ok _ _ _ _ s _ Hs Hd).
+  case: op => Hk Hs Hd; try by apply: (l2_instr_cob_ok _ _ _ _ s _ Hk Hs Hd).
   all: by move: Hs.
 Qed.
 
@@ -673,7 +703,7 @@ Definition step_check (T : gmap Z entry) (prog : M.code) (gd : list value) (s : 
   | Cpos p =>
       match T !! p with
       | Some e =>
-          if l2_dynb (en_op e) (en_arg e) s && l2_codynb (en_op e) s &&
+          if l2_dynb (en_op e) (en_arg e) s && l2_codynb (en_op e) s && l2_pab (en_op e) s &&
              match en_instr e with M.Iaccumulate => accu_envb (M.st_env s) | _ => true end
           then M.exec prog gd (en_instr e) (en_next e) s else None
       | None => None
@@ -691,7 +721,7 @@ Proof.
   case Ee: lookup => [e|] //. move: (code_table_ok _ _ _ _ Ee) => {Ee}.
   rw /entry_at. case Ef: M.fetch => [w|] //. case Eo: M.opcode_of_word => [op|] //.
   case Ed: M.decode => [[i q]|] //. case Es: l2_statb => // -[<-] /=.
-  case Hd: l2_dynb => //=. case Hcd: l2_codynb => //=.
+  case Hd: l2_dynb => //=. case Hcd: l2_codynb => //=. case Hpa: l2_pab => //=.
   case Ha: (match i with M.Iaccumulate => _ | _ => _ end) => // ->.
   have Eop op' p' : Cpos p = Cpos p' → operand prog p' = Some (Z.of_nat (opcode_number op')) →
       op' = op ∧ p' = p.
@@ -700,8 +730,8 @@ Proof.
   split=> //. split; [|split].
   - move=> op' p' /Eop H /H [-> ->]. exact: l2_instrb_ok.
   - move=> op' p' /Eop H /H [-> ->]. rw /l2_instr_pa.
-    case Ek: (camlcall_of_opcode op); last exact: l2_instr_pib_ok.
-    exfalso. move: Es Ek. rw /l2_statb. by case: (op).
+    move: Hpa. rw /l2_pab. case Ek: (camlcall_of_opcode op) => [k|] Hk; first exact: ccall_okb_ok.
+    exact: l2_instr_pib_ok.
   - move=> q' [Ei _]. subst i. exact: accu_envb_ok.
 Qed.
 

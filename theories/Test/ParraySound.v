@@ -13,13 +13,10 @@
     every re-entry of the two comparisons ([b12_reentries_safe],
     [b13_reentries_safe]).
 
-    A limit found by these tests:
-    - The elements of these literals are not values, so the compiler
-      builds the arrays with MAKEBLOCK and the machine adopts them. A
-      literal of values is the copy of a blob, a call of the OCaml function
-      [copy], like the six operations: neither [Exec.exec_run] nor
-      [Load.run_check] runs the calls, so the run of the main theorems
-      cannot be computed for a program with such a literal or an operation.
+    The elements of these literals are not values, so the compiler builds
+    the arrays with MAKEBLOCK and the machine adopts them. The literals of
+    values (the copy of a blob) and the six operations are in
+    ParrayOpsSound.v.
 
     The runs are those of the abstract machine ([Load.run_check]): the
     results are represented by words of an unknown heap, and the

@@ -679,12 +679,22 @@ re-entries of the conversion test of `Fix`, `types_sound` and
   kernel accepts the result. Its `prim_consts_wf` and `prim_table_wf` are
   proved from the declarations of `int`, `array` and the operations
   (`VmCheck.prims_undeclared` applies only to an environment that declares
-  no primitive type). Limits: only literals whose elements are not values
-  are covered, built by MAKEBLOCK and adopted by the machine; a literal of
-  values (the copy of a blob) and the six operations call OCaml functions,
-  which neither `Exec.exec_run` nor `Load.run_check` runs, so the run that
-  the theorems assume cannot be computed for them.
-  `VmSafeConv.vm_conv_safe_check` applies to them
+  no primitive type). Those literals are built by MAKEBLOCK and adopted
+  by the machine. [Test/ParrayOpsSound.v](theories/Test/ParrayOpsSound.v)
+  applies the same theorems to programs that call the OCaml functions of
+  the operations: a literal of values (a blob, then a call of `copy`),
+  `get`, `set`, `make`, `length` and `default` (`Ops.blob_sound`,
+  `get_sound`, `set_sound`, `make_sound`, `length_sound`,
+  `default_sound`; `safe_blob` and the others), and `get a 0` stuck on a
+  variable (`ran_stuck`, `safe_stuck`, by `vm_ran_check_open` and
+  `vm_safe_check_open`). Their runs are computed by `Load.run_check`,
+  which checks at each call the arguments that the handler tests
+  (`Load.ccall_okb`). `Exec.exec_run` runs the calls and the adoption of
+  the literals as well (`Ops.exec_runs`; `exec_blob`, `exec_mk` by
+  `vm_ran_exec`); the tests compare only results that are data
+  (`conv_plain`), not by the conversion test computed on the final memory
+  states (Test/ConvL3Run.v).
+  `VmSafeConv.vm_conv_safe_check` applies to the programs with literals
   (`Arrays.b12_reentries_safe`, `b13_reentries_safe`).
   [Test/ParrayApplicable.v](theories/Test/ParrayApplicable.v) runs the
   computed checks of the theorems on programs with literals and the six
