@@ -102,6 +102,8 @@ Test.ParrayOpsSound   Ops.safe_make
 Test.ParrayOpsSound   Ops.safe_length
 Test.ParrayOpsSound   Ops.safe_default
 Test.ParrayOpsSound   Ops.safe_stuck
+Test.ParrayOpsSound   Ops.exec_blob
+Test.ParrayOpsSound   Ops.exec_mk
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).

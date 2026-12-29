@@ -23,7 +23,9 @@
 
     The runs are those of the abstract machine ([Load.run_check]), and the
     conversion test accepts two words that represent the same data
-    ([ParraySound.Arrays.conv_plain]). The environment is built as in
+    ([ParraySound.Arrays.conv_plain]). [Exec.exec_run] runs the programs on
+    the memory too ([exec_runs]; [exec_blob], [exec_mk]: the run
+    hypothesis by [VmCheck.vm_ran_exec]). The environment is built as in
     ParraySound.v ([SetUniv.anon_univs]); [prim_consts_wf] and
     [prim_table_wf] are proved from the declarations. Two hypotheses are
     left: [wf Σ] and [rew_guard prim_rules]. *)
@@ -331,6 +333,51 @@ refine (vm_ran_check_open cs ids [] [] M Σ (UB := univs) (ge_of vals_stuck) (P_
 - vm_eq.
 - vm_eq.
 Qed.
+
+(** ** The runs on the memory
+
+    [Exec.exec_run] runs the same programs on the memory, the calls and the
+    adoption of the literal of [c_mk] included; [exec_blob] and
+    [exec_mk] give the run hypothesis by [VmCheck.vm_ran_exec]. *)
+Definition fin_of lam vals (mem : Model.iroots * Model.state) : option Model.state :=
+  Exec.exec_run (pg_code (P_of lam vals)) (Machine.clit (pg_code (P_of lam vals)))
+    (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2.
+
+Definition halts (o : option Model.state) : bool := if o is Some _ then true else false.
+
+Example exec_runs :
+  List.map halts [fin_of lam_blob vals_blob mem_blob; fin_of lam_mk vals_mk mem_mk;
+                  fin_of lam_get vals_get mem_get; fin_of lam_set vals_set mem_set;
+                  fin_of lam_make vals_make mem_make; fin_of lam_len vals_len mem_len;
+                  fin_of lam_def vals_def mem_def; fin_of lam_stuck vals_stuck mem_stuck] =
+  List.repeat true 8.
+Proof. vm_eq. Qed.
+
+Definition fin_blob : Model.state := Eval vm_compute in get mem_blob.2 (fin_of lam_blob vals_blob mem_blob).
+Definition fin_mk : Model.state := Eval vm_compute in get mem_mk.2 (fin_of lam_mk vals_mk mem_mk).
+
+Lemma exec_of t lam vals mem fin :
+  vm_lambda_of_term Σ (ctab_get tab) t = Some lam ->
+  link_check_on (P_of lam vals) 200 fuel ge0 tab vals 0 lam = true ->
+  Load.load_check fw (pg_code (P_of lam vals)) (pg_globals (P_of lam vals)) (accumulate_pos (P_of lam vals))
+    (Vint 0) = true ->
+  mem_of lam vals (Vint 0) = mem -> fin_of lam vals mem = Some fin ->
+  vm_ran Σ (ge_of vals) D [] t (R_of lam vals mem) mem.2 fin (Model.st_accu fin).
+Proof.
+move=> Ht Hl Hld Hm Hr.
+refine (vm_ran_exec cs ids [] [] M Σ (UB := univs) (ge_of vals) (P_of lam vals) t lam tab vals 200 fuel M
+  mem.1 mem.2 fin eq_refl _ tab_ok Ht Hl Hld _ Hr).
+- exact: compile_program_fast_ok.
+- by rw -Hm -surjective_pairing.
+Qed.
+
+Theorem exec_blob : vm_ran Σ (ge_of vals_blob) D [] t_blob (R_of lam_blob vals_blob mem_blob) mem_blob.2
+  fin_blob (Model.st_accu fin_blob).
+Proof. apply: exec_of; vm_eq. Qed.
+
+Theorem exec_mk : vm_ran Σ (ge_of vals_mk) D [] t_mk (R_of lam_mk vals_mk mem_mk) mem_mk.2
+  fin_mk (Model.st_accu fin_mk).
+Proof. apply: exec_of; vm_eq. Qed.
 
 (** ** The hypotheses on the environment *)
 

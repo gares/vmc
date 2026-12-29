@@ -10,18 +10,22 @@
     and those of the re-entries of the conversion test (Test/ConvRun.v).
     SUBSTINSTANCE ([exec_substinstance]) returns the instance of the
     global data when no level changes, as [UVars.subst_instance_instance]
-    does ([hu_same]), and a fresh pair otherwise ([hu_fresh]).
+    does ([hu_same]), and a fresh pair otherwise ([hu_fresh]). The calls
+    of the operations on arrays ([exec_ccall]: [ccall_step]) compute the
+    result of the OCaml function with [arr_eval_words], a new handle at
+    [next]; the adoption of a literal ([exec_adopt]: [hpa_adopt], at
+    MAKEBLOCK1 0 at a position of the ghost table [lit], [at_lit]) decides
+    [adopt_ok] on the heap ([no_refb]).
 
     Not covered ([exec_op] answers [None]): the handlers of cofixpoints
-    ([handler_z]), of primitive integers ([handler_i]) and of primitive
-    arrays (the calls, and MAKEBLOCK1 0 at a position of the ghost table
-    [lit] of the array literals, [at_lit]), and whatever the relation has
-    no case for. *)
+    ([handler_z]), of primitive integers ([handler_i]), and whatever the
+    relation has no case for. *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes.
-From VMC.Machine Require Machine.
-From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63 ModelParrayStep.
+From VMC.Machine Require Machine PrimInt.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63 ModelParrayStep ParrayWords RulesParraySpec.
 From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Sim Progress.
 Local Open Scope Z_scope.
@@ -826,17 +830,161 @@ Proof.
   move=> H. right; right. case: σ H => pc stk a e x h. exact: exec_substinstance_ok.
 Qed.
 
+(** ** The handlers of primitive arrays *)
+
+(** The operation of an OCaml closure [Block camlprim_tag [WInt i]]. *)
+Definition prim_of (h : gmap blk block) (wf : word) : option arr_op :=
+  match wf with
+  | WPtr b =>
+      match h !! b with
+      | Some (Block t [WInt i]) =>
+          guard (t = camlprim_tag);;
+          List.find (λ op, bool_decide (Z.of_nat (arr_index op) = i))
+            [Arraymake; Arrayget; Arraydefault; Arrayset; Arraycopy; Arraylength]
+      | _ => None
+      end
+  | _ => None
+  end.
+
+Definition arr_set_outb (op : arr_op) (h : gmap blk block) (ws : list word) : bool :=
+  match op, ws with
+  | Arrayset, [t; i; _] =>
+      match arr_handle h t, word_int i with
+      | Some (l, _), Some n => bool_decide (length l ≤ int_nat n)%nat
+      | _, _ => false
+      end
+  | _, _ => false
+  end.
+
+(** The result of the OCaml function, with a new handle at [next h]. *)
+Definition exec_call_result (op : arr_op) (h : gmap blk block) (ws : list word) : option (word * gmap blk block) :=
+  r ← arr_eval_words op h ws;
+  match r with
+  | ARval v => Some (v, h)
+  | ARint i => Some (WInt (PrimInt.imm_of_int i), h)
+  | ARarr l d =>
+      if arr_set_outb op h ws then Some (head_or ws, h)
+      else Some (WPtr (next h), <[next h := Block parray_tag (d :: l)]> h)
+  end.
+
+(** A handler that takes [k] arguments and tests the first [nt]; no
+    collection. *)
+Definition exec_ccall (k nt : nat) (σ : state) : option state :=
+  let 'St pc stk a e x h := σ in
+  let ts := take nt (a :: stk) in
+  if existsb (λ w, bool_decide (is_accu_word h w = Some true)) ts then
+    ofs ← opd pc; Some (St (pc + ofs) stk a e x h)
+  else
+    guard (forallb (λ w, bool_decide (is_accu_word h w = Some false)) ts = true);;
+    n ← opd (pc + 1); wf ← gfield h n; op ← prim_of h wf;
+    guard (arr_nargs op = k);; guard (k - 1 ≤ length stk)%nat;;
+    '(w, h2) ← exec_call_result op h (take k (a :: stk));
+    Some (St (pc + 2) (drop (k - 1) stk) w e x h2).
+
+Definition no_refb (ws : list word) (h : gmap blk block) (t : blk) : bool :=
+  forallb (λ w, bool_decide (word_blk w ≠ Some t)) ws &&
+  forallb (λ kv, forallb (λ w, bool_decide (word_blk w ≠ Some t)) kv.2.(blk_fields)) (map_to_list h).
+
+(** The adoption of a literal, with the handle at [next h]. *)
+Definition exec_adopt (σ : state) : option state :=
+  let 'St pc stk a e x h := σ in
+  guard (opd pc = Some 0);;
+  match a with
+  | WPtr k =>
+      match h !! k with
+      | Some (Block 0 [war; d]) =>
+          l ← arr_elems h war;
+          let roots := stk ++ e :: ir_list gdp in
+          guard (no_refb roots h k = true);;
+          guard (match war with
+                 | WPtr ar => no_refb (WPtr k :: d :: roots) (delete k h) ar
+                 | _ => true
+                 end = true);;
+          Some (St (pc + 1) stk (WPtr (next h)) e x
+                  (<[next h := Block parray_tag (d :: l)]>
+                     (delete k (match war with WPtr ar => delete ar h | _ => h end))))
+      | _ => None
+      end
+  | _ => None
+  end.
+
+Lemma prim_of_ok h wf op : prim_of h wf = Some op → ocaml_prim_word h wf op.
+Proof.
+  rw /prim_of. case: wf => // b. case Eb: (h !! b) => [[t fs]|] //.
+  case: fs Eb => [|w [|? ?]] Eb //; last by case: w Eb.
+  case: w Eb => // i Eb.
+  case: (decide (t = camlprim_tag)) => [Ht|Ht]; last by rw option_guard_False.
+  subst t. rw option_guard_True //= => H. exists b. split=> //. rw Eb. move: H.
+  by repeat case: bool_decide_reflect => [<- [<-] //|_].
+Qed.
+
+Lemma exec_call_result_ok op h ws w h2 :
+  exec_call_result op h ws = Some (w, h2) → arr_call_result op h ws w h2.
+Proof.
+  rw arr_call_result_unseal /arr_call_result_def /exec_call_result.
+  case: (arr_eval_words op h ws) => [[v|i|l d]|] //= => [[<- <-]|[<- <-]|] //.
+  have Hout : arr_set_outb op h ws = true ↔ arr_set_out op h ws.
+  { rw /arr_set_outb /arr_set_out. case: op => //. case: ws => [|t [|i [|z [|? ?]]]] //.
+    case Eh: (arr_handle h t) => [[l' d']|]; last by split=> // -[? [? [? [E _]]]].
+    case Ei: (word_int i) => [n|]; last by split=> // -[? [? [? [_ [E _]]]]].
+    split; first by move=> /bool_decide_eq_true H; exists l', d', n.
+    move=> [l1 [d1 [n1 [[<- _] [[<-] H]]]]]. exact/bool_decide_eq_true. }
+  case Eo: arr_set_outb => -[<- <-].
+  - left. split=> //. exact/Hout.
+  - right. split; first by move=> /Hout; rw Eo.
+    exists (next h). split; [exact: next_fresh|done].
+Qed.
+
+Lemma exec_ccall_ok k nt σ σ' : exec_ccall k nt σ = Some σ' → ccall_step prog gdp k nt σ σ'.
+Proof.
+  case: σ => pc stk a e x h /=. case Ex: existsb.
+  - case E: (opd pc) => [ofs|] //= [<-]. move: Ex => /existsb_exists [w [/list_elem_of_In Hw /bool_decide_eq_true Hacc]].
+    exact: cc_accu Hw Hacc E.
+  - guards. case E: (opd (pc + 1)) => [n|] //=. case Eg: (gfield h n) => [wf|] //=.
+    case Ep: (prim_of h wf) => [op|] //=. guards.
+    case Er: exec_call_result => [[w h2]|] //= [<-].
+    have [Hn [bg [gbl [Hg [Hbg [Hgo Hw]]]]]] := gfield_inv _ _ _ Eg.
+    apply: cc_call.
+    + apply/Forall_forall => w' /list_elem_of_In Hw'.
+      match goal with H : forallb _ _ = true |- _ => move/forallb_forall: H => /(_ w' Hw') /bool_decide_eq_true end.
+      done.
+    + apply: (ccall_call_intro _ _ _ _ _ _ _ _ _ _ _ _ _ op h) => //.
+      * exact: prim_of_ok.
+      * exact: collect_id.
+      * exact: exec_call_result_ok.
+Qed.
+
+Lemma no_refb_ok ws h t : no_refb ws h t = true → no_ref ws h None t.
+Proof.
+  rw /no_refb => /andb_prop [/forallb_forall H1 /forallb_forall H2]. split.
+  - move=> w /list_elem_of_In Hw. exact: bool_decide_eq_true_1 (H1 w Hw).
+  - move=> b bl w Hb _ /list_elem_of_In Hw.
+    have /H2 /forallb_forall /(_ w Hw) /bool_decide_eq_true // : List.In (b, bl) (map_to_list h).
+    apply/list_elem_of_In. exact/elem_of_map_to_list.
+Qed.
+
+Lemma exec_adopt_ok σ σ' : st_pc σ - 1 ∈ lit → exec_adopt σ = Some σ' → handler_pa prog lit acc gdp MAKEBLOCK1 σ σ'.
+Proof.
+  case: σ => pc stk a e x h /= Hl. guards. case: a => [?|k|?|?|?|? ?] //.
+  case Ek: (h !! k) => [[[|t|t] [|war [|d [|? ?]]]]|] //=.
+  case El: (arr_elems h war) => [l|] //=. guards. move=> [<-].
+  apply: hpa_adopt => //; last exact: next_fresh.
+  split; first exact: no_refb_ok.
+  move=> ar Ew. subst war. exact: no_refb_ok.
+Qed.
+
 (** ** Runs *)
 
 (** MAKEBLOCK1 0 at a position of [lit], where the machine adopts a
-    literal, is not run. *)
+    literal. *)
 Definition at_lit (σ : state) : bool :=
   bool_decide (st_pc σ ∈ lit) && bool_decide (opd (st_pc σ + 1) = Some 0).
 
 Definition exec_step (σ : state) : option state :=
   w ← opd (st_pc σ); op ← Machine.opcode_of_word w; guard (w = Z.of_nat (opcode_number op));;
-  if bool_decide (w = Z.of_nat (opcode_number MAKEBLOCK1)) && at_lit σ then None else
-  exec_op op (St (st_pc σ + 1) (st_stack σ) (st_accu σ) (st_env σ) (st_extra σ) (st_heap σ)).
+  let σf := St (st_pc σ + 1) (st_stack σ) (st_accu σ) (st_env σ) (st_extra σ) (st_heap σ) in
+  if bool_decide (w = Z.of_nat (opcode_number MAKEBLOCK1)) && at_lit σ then exec_adopt σf else
+  if camlcall_kn op is Some (k, nt) then exec_ccall k nt σf else exec_op op σf.
 
 Definition at_stop (σ : state) : bool :=
   bool_decide (opd (st_pc σ) = Some (Z.of_nat (opcode_number STOP))).
@@ -851,10 +999,15 @@ Fixpoint exec_run (fuel : nat) (σ : state) : option state :=
 Lemma exec_step_ok σ σ' : exec_step σ = Some σ' → vm_step_pa prog lit acc gdp σ σ'.
 Proof.
   rw /exec_step. case Ew: (opd (st_pc σ)) => [w|] //=. case Eo: (Machine.opcode_of_word w) => [op|] //=.
-  guards. subst w. case El: (_ && _) => // H. left. exists op. split=> //.
-  apply: hpa_pi; last exact: exec_op_ok.
-  move=> [Eop [Hl Ho]]. subst op. move: El Hl Ho. rw /at_lit /Loop.fetched /= Z.add_simpl_r => El Hl Ho.
-  by move: El; rw !bool_decide_eq_true_2.
+  guards. subst w. case El: (_ && _) => H; left; exists op; split=> //.
+  - move: El => /andb_prop [/bool_decide_eq_true Ew1 /andb_prop [/bool_decide_eq_true Hl _]].
+    have Eop : op = MAKEBLOCK1 by move: Eo; rw Ew1 => /= -[].
+    subst op. apply: (exec_adopt_ok (Loop.fetched σ) σ' _ H). by rw /Loop.fetched /= Z.add_simpl_r.
+  - case Ek: (camlcall_kn op) H => [[k nt]|] H.
+    + apply: hpa_call Ek _. exact: exec_ccall_ok.
+    + apply: hpa_pi; last exact: exec_op_ok.
+      move=> [Eop [Hl Ho]]. subst op. move: El Hl Ho. rw /at_lit /Loop.fetched /= Z.add_simpl_r => El Hl Ho.
+      by move: El; rw !bool_decide_eq_true_2.
 Qed.
 
 Theorem exec_run_ok fuel σ σ' : exec_run fuel σ = Some σ' →

@@ -689,10 +689,11 @@ re-entries of the conversion test of `Fix`, `types_sound` and
   variable (`ran_stuck`, `safe_stuck`, by `vm_ran_check_open` and
   `vm_safe_check_open`). Their runs are computed by `Load.run_check`,
   which checks at each call the arguments that the handler tests
-  (`Load.ccall_okb`); `Exec.exec_run` does not run the calls nor the
-  adoption of a literal, so the conversion test cannot be computed on the
-  final memory state of these programs (Test/ConvL3Run.v), and the tests
-  compare only results that are data (`conv_plain`).
+  (`Load.ccall_okb`). `Exec.exec_run` runs the calls and the adoption of
+  the literals as well (`Ops.exec_runs`; `exec_blob`, `exec_mk` by
+  `vm_ran_exec`); the tests compare only results that are data
+  (`conv_plain`), not by the conversion test computed on the final memory
+  states (Test/ConvL3Run.v).
   `VmSafeConv.vm_conv_safe_check` does not apply to these programs: its
   computed premise `reentry_lit_check` answers false
   (`Arrays.reentry_lit_false`).
