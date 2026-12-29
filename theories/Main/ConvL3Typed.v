@@ -615,7 +615,7 @@ move=> Hs [x [Hx Hv]] Hw; case: d Hw => // w0 cf0 o Hw ρ defs i args Ev; subst 
 inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht]; subst.
 move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
 inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
-inversion Hx as [| | | | | | | | |l' b' Hlb|]; subst.
+inversion Hx as [| | | | | | | | |l' b' Hlb| | | ]; subst.
 have [cl0 [wa [ws [Hcl0 [Hb' [Hwat Hws]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
 have [md [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [_ [Hcc [Hmo [Hwf [HFV [Huf [HW0 [Hlb' [Hat Hblk]]]]]]]]]]]]]]]]]] :=
@@ -625,7 +625,7 @@ rw Hcl in Hcl0; case: Hcl0 => ?; subst cl0.
 move: Hb'; rw Hb => -[*]; subst.
 exists md, lbls, tcs, FVT, fvs, l0, lb; do 7 (split => //); split => //.
 case: Hat => [E|[r [w1 [E _]]]]; rw E in Hwat;
-  inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Hfs0 _| | | | | | | |]; subst;
+  inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Hfs0 _| | | | | | | | | | ]; subst;
   move: Hb0; rw Hba => -[_ Efs]; subst; by inversion Hfs0.
 Qed.
 
@@ -671,13 +671,13 @@ have [lbj Hlbj] : exists lbj, nth_error lbls j = Some lbj.
 exists lbj; split => //.
 have [clj [Hclj Hat]] := Hblk _ _ Hlbj.
 inversion Hw as [| | | | | | | | |b0 c f1 ba args3 t cw' fa Hb0 Hia Hba Ht]; subst.
-inversion Hxa as [| | | | | | | | |l' b' Hlb|]; subst.
+inversion Hxa as [| | | | | | | | |l' b' Hlb| | | ]; subst.
 have [cl0 [wa [ws0 [Hcl0 [Hb' [Hwat Hws0]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
 rw Hcl0 in Hclj; case: Hclj => ?; subst cl0.
 move: Hb'; rw Hb0 => -[*]; subst.
 move: Hat; case: (Values.cell_atom clj) Hwat => //= t0 [|f0 fs0] //= Hwat [Ef]; subst f0.
-inversion Hwat as [| |? ? b1 ws1 Hb1 Hfs1 _| | | | | | | |]; subst.
+inversion Hwat as [| |? ? b1 ws1 Hb1 Hfs1 _| | | | | | | | | | ]; subst.
 move: Hb1; rw Hba => -[_ Efs]; subst.
 by inversion Hfs1.
 Qed.

@@ -407,13 +407,20 @@ Section run.
       apply: Hin. exact: list_elem_of_lookup_2 Hu. }
     move=> Hv. elim/repr_val_ind': Hv
       => [n|t|t fs b ws' Hb _ IH Hn|cp info env b c ws' Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
-         |cps env i b cs ws' Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n] Hw x //=.
+         |cps env i b cs ws' Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n
+         |es d b ws' wd Hb _ IH _ IHd Hn|op b Hb Hn] Hw x //=.
     - exact: Hfs Hb (λ u H, H) (Hw b erefl) IH (λ v u H, H) x.
     - apply: Hfs Hb _ (Hw b erefl) IH (λ v u H, H) x => u Hu. by do 2 apply: list_elem_of_further.
     - move=> [<-|[]] b' Hb'. apply: Hw. by rw Hb'.
     - apply: Hfs Hb _ (Hw b (word_blk_ptr_word _ _)) IH (λ v u H, H) x => u Hu.
       apply/elem_of_app. by right.
     - move=> [<-|[]]. exists b. split=> //. exact: Hw.
+    - move=> /in_app_iff [Hx|Hx].
+      + have Hin : ∀ u, u ∈ ws' → u ∈ wd :: ws' by move=> u Hu; exact: list_elem_of_further.
+        exact: Hfs Hb Hin (Hw b erefl) IH (λ v u H, H) x Hx.
+      + have Hr : ∀ b', word_blk wd = Some b' → reach h ws b'.
+        { move=> b' Hb'. apply: rc_field (Hw b erefl) Hb _ Hb'. exact: list_elem_of_here. }
+        exact: IHd Hr x Hx.
   Qed.
 
   (** The values of the live part are read at words reached from [ws]. *)
@@ -706,6 +713,11 @@ Section run.
     - move=> cps b cs Hb Hc Hnc _. apply: RCodes => //. exact: Hn.
     - move=> l b Hl HS. apply: RRef. apply/map_lookup_filter_Some. split=> //. apply: HS. by left.
     - by constructor.
+    - move=> es d b ws wd Hb _ IH _ IHd Hnc HS. apply: RArray => //.
+      + apply: Hfs IH _ => l Hl. apply: HS. apply/in_app_iff. by left.
+      + apply: IHd => l Hl. apply: HS. apply/in_app_iff. by right.
+      + exact: Hn.
+    - move=> op b Hb Hnc _. apply: RCamlprim => //. exact: Hn.
   Qed.
 
   Lemma restrict_vals (X : gset nat) m h fs ws :

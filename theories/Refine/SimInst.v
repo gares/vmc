@@ -45,7 +45,7 @@ Section sim_inst.
   Lemma warray_repr {m} h fs w : repr_val m h (Vblock default_tag fs) w →
     ∃ ws, warray h w = Some ws ∧ Forall2 (repr_val m h) fs ws.
   Proof.
-    move=> Hv; inversion Hv as [|t|t fs' b ws Hb Hfs| | | | | | | |]; subst => /=.
+    move=> Hv; inversion Hv as [|t|t fs' b ws Hb Hfs| | | | | | | | | | ]; subst => /=.
     - by exists [].
     - rw Hb /=. by exists ws.
   Qed.
@@ -55,7 +55,7 @@ Section sim_inst.
     ∃ q ws, inst_words h w = Some (q, ws) ∧ Forall2 (repr_val m h) ls ws.
   Proof.
     move=> Hv /M.inst_levels_inv E; subst v.
-    inversion Hv as [| |t fs b ws Hb Hfs| | | | | | | |]; subst.
+    inversion Hv as [| |t fs b ws Hb Hfs| | | | | | | | | | ]; subst.
     inversion Hfs as [|? ? ? ? Hq Hl1]; subst. inversion Hl1 as [|? ? ? ? Hl Hn2]; subst.
     inversion Hn2; subst.
     have [? [Eq Hwq]] := warray_repr _ _ _ Hq. have [wl [El Hwl]] := warray_repr _ _ _ Hl.
@@ -66,11 +66,11 @@ Section sim_inst.
     repr_val m h v w → M.level_index v = Some r → wlevel_index h w = Some r.
   Proof.
     move=> Hv. rw /M.level_index.
-    inversion Hv as [| |t fs b ws Hb Hfs Hn| | | | | | | |]; subst => //.
+    inversion Hv as [| |t fs b ws Hb Hfs Hn| | | | | | | | | | ]; subst => //.
     destruct fs as [|x [|d [|? ?]]] => //.
     inversion Hfs as [|? ? ? ? Hx Hl1]; subst. inversion Hl1 as [|? ? ? ? Hd Hn2]; subst.
     inversion Hn2; subst. rw /= Hb.
-    inversion Hd as [|t'|t' fs' bd ws' Hbd Hfs' Hnd| | | | | | | |]; subst => //=.
+    inversion Hd as [|t'|t' fs' bd ws' Hbd Hfs' Hnd| | | | | | | | | | ]; subst => //=.
     - rw /var_level_tag. by case: Z.eqb_spec; case_bool_decide.
     - rw Hbd /var_level_tag. case: Z.eqb_spec; case_bool_decide => // _.
       clear Hv Hfs Hl1 Hd.
@@ -102,7 +102,7 @@ Section sim_inst.
       repr_val m h (Vblock default_tag []) q ∧ repr_val m h (Vblock default_tag ls) l ∧
       warray h l = Some ws ∧ not_cell m b.
   Proof.
-    move=> Hv. inversion Hv as [| |t fs b ws0 Hb Hfs Hn| | | | | | | |]; subst.
+    move=> Hv. inversion Hv as [| |t fs b ws0 Hb Hfs Hn| | | | | | | | | | ]; subst.
     inversion Hfs as [|? ? ? ? Hq Hl1]; subst. inversion Hl1 as [|? ? ? ? Hl Hn2]; subst.
     inversion Hn2; subst. rw /= Hb /=.
     have [? [Eq Hwq]] := warray_repr _ _ _ Hq. have [wl [El Hwl]] := warray_repr _ _ _ Hl.
@@ -113,7 +113,7 @@ Section sim_inst.
     repr_val m h (Vblock default_tag fs) w → warray h w = Some ws → Forall2 (repr_val m h) fs' ws →
     repr_val m h (Vblock default_tag fs') w.
   Proof.
-    move=> Hv; inversion Hv as [|t|t fs0 b ws0 Hb Hfs Hn| | | | | | | |]; subst => /=.
+    move=> Hv; inversion Hv as [|t|t fs0 b ws0 Hb Hfs Hn| | | | | | | | | | ]; subst => /=.
     - move=> [<-] H. inversion H; subst. by constructor.
     - rw Hb /= => -[<-] H. exact: RBlock Hb H Hn.
   Qed.
@@ -140,7 +140,7 @@ Section sim_inst.
     nth_error gd n = Some g → repr_val m h g wu.
   Proof.
     move=> [Hg _] E Hb Hw Hn. rw E in Hg.
-    inversion Hg as [| |t fs b ws Hb' Hfs| | | | | | | |]; subst.
+    inversion Hg as [| |t fs b ws Hb' Hfs| | | | | | | | | | ]; subst.
     move: Hb'; rw Hb => -[?]; subst gbl. rw StdppLists.nth_error_lookup in Hn.
     have [w [Hw' Hr]] := Forall2_lookup_l _ _ _ _ _ Hfs Hn.
     move: Hw; rw /= Hw' => -[<-]. exact Hr.

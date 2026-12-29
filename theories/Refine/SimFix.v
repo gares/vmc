@@ -129,7 +129,7 @@ Section kept.
   Proof.
     move=> Hsi.
     case=> [n|t|t fs bb ws Hb _ _|cp info env bb c ws Hb _ _ _|k Hk|cp bb c Hb _ _|cp c _
-           |cps env i bb cs ws Hb _ _ Hi _ _|cps bb cs Hb _ _|l bb Hl|xn] /=.
+           |cps env i bb cs ws Hb _ _ Hi _ _|cps bb cs Hb _ _|l bb Hl|xn|es d bb ws wd Hb _ _ _|op bb Hb _] /=.
     - by case=> <-.
     - done.
     - rw Hb /= => -[<-]. rw /M.is_accu /=. case: (Z.eqb_spec t closure_tag); case_bool_decide => //.
@@ -146,6 +146,8 @@ Section kept.
     - have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hl.
       rw Hb /=. by move=> [<-].
     - by case=> <-.
+    - rw Hb /= => -[<-]. by rw ?bool_decide_false.
+    - rw Hb /= => -[<-]. by rw ?bool_decide_false.
   Qed.
 
   (** ** Pointers into a block of mutually recursive closures *)

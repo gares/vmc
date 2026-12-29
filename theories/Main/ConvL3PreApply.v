@@ -103,7 +103,7 @@ move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |md ? ? ? lbls FVT ? tcs0 
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 move: Hx; rw /rrepr /fixv => Hx.
-inversion Hx as [| | | | | | |cps env i0 b0 cs0 ws Hb0 Hcps Hws Hi0 Hl0 Hnc0| | |]; subst.
+inversion Hx as [| | | | | | |cps env i0 b0 cs0 ws Hb0 Hcps Hws Hi0 Hl0 Hnc0| | | | | ]; subst.
 have Ecs0 := repr_cps_pos _ _ _ Hcps; subst cs0.
 destruct Hrf as [b1 i1 fs1 tv tcs1 cs1 inf1 Hfp Hb Hlast Htv Hinf Hlc Hcs].
 have [Eb Ei] : b1 = b0 /\ i1 = i.
@@ -115,7 +115,7 @@ rw Hb0 in Hb; case: Hb => Efs; subst fs1.
 (* the type vector *)
 have [ws1 [ws2 [Hws1 [Hws2 Ews]]]] := List.Forall2_app_inv_l _ _ Hws; subst ws.
 inversion Hws2 as [|? wt ? ? Hwt Hnil]; subst; inversion Hnil; subst.
-inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _| |]; subst.
+inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _| | | | ]; subst.
 move: Hlast; rw app_assoc last_snoc => -[Etv]; subst tv.
 rw Hbt in Htv; case: Htv => /Model.fmap_code_inj Ecst; subst cst.
 have Hlt0 : length tcs0 = length tcs1 by apply: Forall2_length Hcst.

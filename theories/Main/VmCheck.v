@@ -227,7 +227,7 @@ rw /ge /level_val /= /Values.set_level /Values.glob_level /Values.var_level.
 have Hb2 t a d w0 : Repr.repr_val acc fw m h (Values.Vblock t [a; d]) w0 -> exists b wa wd,
     w0 = Model.WPtr b /\ base.lookup b h = Some (Model.Block t [wa; wd]) /\
     Repr.repr_val acc fw m h a wa /\ Repr.repr_val acc fw m h d wd.
-  move=> H; inversion H as [| |t' fs b ws Hb Hf Hc| | | | | | | |]; subst.
+  move=> H; inversion H as [| |t' fs b ws Hb Hf Hc| | | | | | | | | | ]; subst.
   inversion Hf as [|x y fs1 ws1 Hx Hf1]; subst; inversion Hf1 as [|x' y' fs2 ws2 Hd Hf2]; subst.
   by inversion Hf2; subst; exists b, y, y'.
 have Hf k w0 : Repr.repr_val acc fw m h (Values.Vforeign k) w0 -> w0 = fw k by move=> H; inversion H.

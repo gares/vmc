@@ -153,7 +153,7 @@ Section sim_switch.
     ∃ ba abl, ir_atoms gdp = WPtr ba ∧ h !! ba = Some abl ∧ (na ≤ length abl.(blk_fields))%nat.
   Proof using Type.
     move=> [_ [[|N] [HN Hr]]] Hna; first lia.
-    inversion Hr as [| |t fs b ws Hb Hfs| | | | | | | |]; subst.
+    inversion Hr as [| |t fs b ws Hb Hfs| | | | | | | | | | ]; subst.
     exists b, (Block default_tag ws). split=> //. split=> //=.
     rw -(Forall2_length _ _ _ Hfs) /= length_map length_seq. done.
   Qed.
@@ -164,7 +164,7 @@ Section sim_switch.
     repr_val m h (rel_atom n) w.
   Proof using Type.
     move=> [_ [N [_ HN]]] Eat Hba Hw. rw Eat in HN.
-    inversion HN as [| |t fs b ws Hb Hfs| | | | | | | |]; subst.
+    inversion HN as [| |t fs b ws Hb Hfs| | | | | | | | | | ]; subst.
     rw Hba in Hb. case: Hb => Eabl; subst abl. simpl in Hw.
     have [u Hu] : is_Some (map rel_atom (seq 0 N) !! n).
     { apply/lookup_lt_is_Some. rw (Forall2_length _ _ _ Hfs). exact: lookup_lt_Some Hw. }
@@ -181,7 +181,7 @@ Section sim_switch.
   Proof.
     move=> Hsi Hv Hb.
     inversion Hv as [|t|t fs b' ws Hb' _ _|cp info env b' c ws Hb' _ _ _|k Hk|cp b' c Hb' _ _|
-                    |cps env i b' cs ws Hb' _ _ _ _ _|cps b' cs Hb' _ _|l b' Hl|]; subst;
+                    |cps env i b' cs ws Hb' _ _ _ _ _|cps b' cs Hb' _ _|l b' Hl| |? ? b' ? ? Hb' _ _ _|? b' Hb' _]; subst;
       try (rw Hb' in Hb; case: Hb => <-); rw /M.is_accu.
     - done.
     - done.
@@ -194,6 +194,8 @@ Section sim_switch.
     - done.
     - have [c [wa [ws [_ [Hb' _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hl.
       rw Hb' in Hb. by case: Hb => <-.
+    - done.
+    - done.
   Qed.
 
   Lemma word_tag_repr {m} h st v w t t' :
@@ -202,7 +204,7 @@ Section sim_switch.
   Proof.
     move=> Hsi.
     case=> [n|t0|tg fs b ws Hb _ _|cp info env b c ws Hb _ _ _|k Hk|cp b c Hb _ _|cp c _
-           |cps env i b cs ws Hb _ _ _ _ _|cps b cs Hb _ _|l b Hl|n] /=;
+           |cps env i b cs ws Hb _ _ _ _ _|cps b cs Hb _ _|l b Hl|n|es d b ws wd Hb _ _ _|op b Hb _] /=;
       rw ?Hb /=; try congruence.
     - by move=> [<-] [<-].
     - rw /ptr_word. case_bool_decide => /=; rw ?Hb /=; try congruence.
@@ -225,7 +227,7 @@ Section sim_switch.
     saved_ofs f1 = if tc then 0%nat else 3%nat.
   Proof.
     move=> Hr; case: Hr => [n|t|t fs b ws _ _ _|cp info env b c ws _ _ _ _|k _|cp b c _ _ _|cp c _
-             |cps env i b cs ws _ _ _ _ _ _|cps b cs _ _ _|l b _|n] Hk //= [<-] //;
+             |cps env i b cs ws _ _ _ _ _ _|cps b cs _ _ _|l b _|n|es d b ws wd _ _ _ _|op b _ _] Hk //= [<-] //;
       try by rw /ptr_word; case_bool_decide.
     - case En: (PrimInt63.eqb n 1).
       + by move/Uint63.eqb_spec: En => ->.

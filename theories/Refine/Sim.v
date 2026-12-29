@@ -109,7 +109,7 @@ Section sim.
     repr_cp cp c.
   Proof.
     move=> Hsi + Hv.
-    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc|cps env i b cs ws Hb Hcs Hws Hi| |l b Hl|];
+    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc|cps env i b cs ws Hb Hcs Hws Hi| |l b Hl| | |];
       subst => //=.
     - rw /closure_code Hb. by move=> [<-] [<-].
     - move=> /closure_code_inv [b' [k [bl [/ptr_word_inj [<- <-] [_ [Hb' Hf]]]]]] Hcp.
@@ -375,7 +375,7 @@ Section sim.
       move: Hstep; dec Hf. rw fetch_operand Hsz; simpl_exec.
       rw (sizes_mod _ _ Hsz Hsz0).
       inversion Ha as [| |t fs' b' ws Hb' Hfs Hnc|cp info env' b' c' ws Hb' Hc' Hfs Hnc|k Ek
-                      |cp b' c' Hb' Hc' Hnc|cp c' Hc'|? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|l b' Hl|];
+                      |cp b' c' Hb' Hc' Hnc|cp c' Hc'|? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|l b' Hl| | |];
         subst; simpl_exec => //.
       + move: Hb; rw Hb' => -[? _]; subst. rw -block_index_idx in Hofs.
         case: (_ && _) => //. rw fetch_operand Hofs; simpl_exec => -[<-].
