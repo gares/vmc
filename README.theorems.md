@@ -667,13 +667,30 @@ re-entries of the conversion test of `Fix`, `types_sound` and
   environment of a program that has this problem.
 - No test has a cofixpoint, a local definition in the context, or a pair of
   sorts other than equal sorts and `Set` below a `Type`.
-- No test applies the main theorems to a program with primitive arrays:
-  [Test/ParrayApplicable.v](theories/Test/ParrayApplicable.v) runs, on
-  programs with literals and the six operations, the checks that the
-  theorems take as computed hypotheses (`lit_check`, `load_check`,
-  `link_check_on`, `code_check`), and runs the machine on them; the
-  differential tests compare the compiler and the conversion test on
-  arrays with Rocq's.
+- Arrays: [Test/ParraySound.v](theories/Test/ParraySound.v) applies
+  `vm_conv_sound_same_type` (`Arrays.b12_sound`, `b13_sound`) and
+  `vm_safe_check` (`safe_b1`, `safe_b2`, `safe_b3`) to programs with array
+  literals, with the table of the six operations on arrays. On the
+  environment exactly as MetaRocq quotes it, no array literal is typable:
+  `type_Prim` requires `primitive_invariants`, which compares the universe
+  context of `array` with `array_uctx = ([nAnon], ∅)`, and the quoted
+  `array` (and its operations) have a named universe binder, `u`. The test
+  anonymises that binder (`SetUniv.anon_univs`); WfCheck.v checks that the
+  kernel accepts the result. Its `prim_consts_wf` and `prim_table_wf` are
+  proved from the declarations of `int`, `array` and the operations
+  (`VmCheck.prims_undeclared` applies only to an environment that declares
+  no primitive type). Limits: only literals whose elements are not values
+  are covered, built by MAKEBLOCK and adopted by the machine; a literal of
+  values (the copy of a blob) and the six operations call OCaml functions,
+  which neither `Exec.exec_run` nor `Load.run_check` runs, so the run that
+  the theorems assume cannot be computed for them.
+  `VmSafeConv.vm_conv_safe_check` does not apply to these programs: its
+  computed premise `reentry_lit_check` answers false
+  (`Arrays.reentry_lit_false`).
+  [Test/ParrayApplicable.v](theories/Test/ParrayApplicable.v) runs the
+  computed checks of the theorems on programs with literals and the six
+  operations, and the machine on them; the differential tests compare the
+  compiler and the conversion test on arrays with Rocq's.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.

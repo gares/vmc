@@ -79,6 +79,11 @@ Test.SafeApplicable   PolyInd.safe_fPL
 Test.ReentrySafeApplicable Fix.reentries_safe
 Test.ReentrySafeApplicable Types.reentries_safe
 Test.ReentrySafeApplicable PolyInd.partial_reentries_safe
+Test.ParraySound      Arrays.b12_sound
+Test.ParraySound      Arrays.b13_sound
+Test.ParraySound      Arrays.safe_b1
+Test.ParraySound      Arrays.safe_b2
+Test.ParraySound      Arrays.safe_b3
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).

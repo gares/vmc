@@ -107,3 +107,27 @@ Definition set_levels (Σ : global_env) : global_env :=
                    UnivConstraintSet.empty);
      declarations := List.map (fun d => (d.1, map_decl_sorts (map_univ f) d.2)) (declarations Σ);
      retroknowledge := retroknowledge Σ |}.
+
+(** Rocq declares [array@{u}] and its operations with a named universe
+    variable, and MetaRocq quotes the name, but its [primitive_invariants
+    primArray] compares the universe context of [array] with
+    [array_uctx = ([nAnon], ∅)] by equality: in the quoted environment no
+    array literal is typable ([type_Prim]). The names of the variables of a
+    universe context have no meaning. [anon_univs ks] replaces them by
+    [nAnon] in the constants [ks], and changes nothing else. *)
+Definition anon_univs (ks : list kername) (Σ : global_env) : global_env :=
+  let anon (c : constant_body) :=
+    match cst_universes c with
+    | Polymorphic_ctx (ns, cs) =>
+        {| cst_type := cst_type c; cst_body := cst_body c;
+           cst_universes := Polymorphic_ctx (List.map (fun _ => nAnon) ns, cs);
+           cst_relevance := cst_relevance c |}
+    | Monomorphic_ctx => c
+    end in
+  {| universes := universes Σ;
+     declarations := List.map (fun d =>
+       match d.2 with
+       | ConstantDecl c => if existsb (eqb d.1) ks then (d.1, ConstantDecl (anon c)) else d
+       | InductiveDecl _ => d
+       end) (declarations Σ);
+     retroknowledge := retroknowledge Σ |}.
