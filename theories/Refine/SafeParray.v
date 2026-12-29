@@ -77,6 +77,7 @@ Section safe_parray.
     { inversion Hv; subst; rw /=;
         first [ (eexists; reflexivity)
               | by exfalso; apply: Ht
+              | by case: Ht
               | match goal with H : h !! _ = Some _ |- _ => rw H; eexists; reflexivity end
               | match goal with H : h !! ?b = Some _ |- context [ptr_word ?b (3 * Z.of_nat ?i)] =>
                   destruct i as [|i]; [|by case: Ht]; rw /ptr_word /= H; eexists; reflexivity end
