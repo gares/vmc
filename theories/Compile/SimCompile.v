@@ -1214,7 +1214,6 @@ exact: Ha.
 Qed.
 
 (** The array cases of [compile_lam_sfx]. *)
-(* lot D *)
 Lemma compile_lam_sfx_parray args def :
   Forall (fun t => forall r sz cont st code st',
     compile_lam env r t sz cont st = (code, st') -> sfx cont code) args ->
@@ -1239,7 +1238,6 @@ case: as_value H => [vs|] H.
   exact: IHargs a Ha r d c t0 cd t1.
 Qed.
 
-(* lot D *)
 Lemma compile_lam_sfx_camlprim kn u op args :
   Forall (fun t => forall r sz cont st code st',
     compile_lam env r t sz cont st = (code, st') -> sfx cont code) args ->
@@ -1661,7 +1659,6 @@ Lemma wf_rel_slot md i n :
 Proof. by case: md => [|?] /Nat.ltb_lt /=; lia. Qed.
 
 (** The array cases of [compile_lam_pres_slot]. *)
-(* lot D *)
 Lemma compile_lam_pres_slot_parray {md} :
   (md = Global -> ge_univ env = Global) ->
   forall args def,
@@ -1686,7 +1683,6 @@ case: as_value => [vs|].
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
 Qed.
 
-(* lot D *)
 Lemma compile_lam_pres_slot_camlprim {md} :
   (md = Global -> ge_univ env = Global) ->
   forall kn u op args,
@@ -2007,7 +2003,6 @@ exact: Ha.
 Qed.
 
 (** The array cases of [compile_lam_head]. *)
-(* lot D *)
 Lemma compile_lam_head_parray {md} r :
   rec_ok r ->
   forall args def,
@@ -2019,7 +2014,6 @@ move=> Hr args def _ IHdef n sz cont st code st' /= /andP [_ Hdef] H; binv H.
 case: as_value H => [vs|] H; [do 4 binv H|do 3 binv H]; exact: IHdef _ _ _ _ _ _ Hdef H.
 Qed.
 
-(* lot D *)
 Lemma compile_lam_head_camlprim {md} r :
   rec_ok r ->
   forall kn u op args,

@@ -500,7 +500,6 @@ by case: Nat.eqb => /=; lia.
 Qed.
 
 (** The array cases of [eval_ok_of_wt_gen]. *)
-(* lot E *)
 Lemma ok_of_wt_parray ρ args def vs vd :
   eval_args ρ args vs -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ ρ σ ι ->
      (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
@@ -520,7 +519,6 @@ have [Hcd Hcl] : (ι = None \/ closedn #|σ| d) /\ (ι = None \/ forallb (closed
 exact: ok_parray (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Hl) Hρ Hcl Hwl) (IHd _ _ _ Hd Hρ Hcd Hwd).
 Qed.
 
-(* lot E *)
 Lemma ok_of_wt_camlprim ρ kn u op p args vs r :
   eval_args ρ args vs -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ ρ σ ι ->
      (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
@@ -570,7 +568,6 @@ have [H _] := camlprim_tested Σ wfΣ HPT Γ kn op ui (subst0 σ (inst_term ι t
   (map (subst0 σ) (map (inst_term ι) targs)) _ _ Hop ltac:(by rw !length_map; case: Hlen) Hwt Hargs Hvs.
 exact: (Forall_impl H (fun v Hv ρ' defs i => Hv ρ' defs (S i))).
 Qed.
-(* lot E *)
 Lemma ok_of_wt_camlprim_accu ρ kn u u' op p args vp vs :
   eval ρ p vp -> (forall ι t σ, otr t p -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
      wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ p vp) ->

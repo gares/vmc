@@ -314,7 +314,6 @@ move=> H Hn; have := nth_error_forallb Hn H.
 by case: d {Hn} => r ty bd /= /andP [_ Hbd] /(consts_decompose _ _ _ Hbd).
 Qed.
 
-(* lot E *)
 Lemma fixok_arr_eval op vs r :
   forallb fixok vs -> ArrOps.arr_eval val_int val_arr op vs = Some r -> fixok (value_of_arr_res r).
 Proof using Type.
@@ -796,7 +795,6 @@ Qed.
     have an applied inductive type. (A cofixpoint applied to all its
     arguments has one, a coinductive type: [not_ind_rarg].) *)
 (** An array is not a function. *)
-(* lot E *)
 Lemma array_app_typed_false es d t ts T :
   denote (Varr es d) t -> Σ ;;; Γ |-x mkApps t ts : T -> 0 < #|ts| -> False.
 Proof using wfΣ HPT MB.
@@ -815,7 +813,6 @@ by case: args' Ev => [|x l] //= /(f_equal isApp); rw isApp_mkApps.
 Qed.
 
 (** An array has no inductive type. *)
-(* lot E *)
 Lemma not_ind_array es d a ind u iargs :
   denote (Varr es d) a -> Σ ;;; Γ |-x a : mkApps (tInd ind u) iargs -> False.
 Proof using wfΣ HPT MB.
@@ -1330,7 +1327,6 @@ exists p, args, tp, targs, ui; split => //.
 Qed.
 
 (** The array cases of [not_wrong_gen_all]. *)
-(* lot E *)
 Lemma not_wrong_parray_args sl ρ args def :
   wrong_args sl ρ args -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ (map Rv ρ) σ ι ->
      (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
@@ -1344,7 +1340,6 @@ have [d [l [Hl _ [_ Hcl] _ Hwl]]] := parray_inst_inv _ _ _ _ _ Ht Hc0 Hwt0.
 exact: IH _ _ _ [] (margs_of_Forall2 _ _ _ _ Hl) Hρ Hcl Hwl Hca Hc Hf.
 Qed.
 
-(* lot E *)
 Lemma not_wrong_parray_def sl ρ args def :
   wrong sl ρ def -> (forall ι t σ, otr t def -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
      wt (subst σ 0 (inst_term ι t)) ->
@@ -1358,7 +1353,6 @@ have [d [l [_ Hd [Hcd' _] Hwd _]]] := parray_inst_inv _ _ _ _ _ Ht Hc0 Hwt0.
 exact: IH _ _ _ Hd Hρ Hcd' Hwd Hcd Hc Hf.
 Qed.
 
-(* lot E *)
 Lemma not_wrong_camlprim_nil ρ kn u op :
   forall ι t σ, otr t (Lcamlprim kn u op []) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
   wt (subst σ 0 (inst_term ι t)) ->
@@ -1368,7 +1362,6 @@ move=> ι t σ Ht _ Hc0 Hwt0 _ _ _.
 by have [p [args [tp [targs [ui H]]]]] := camlprim_inst_inv _ _ _ _ _ _ _ Ht Hc0 Hwt0; case: H.
 Qed.
 
-(* lot E *)
 Lemma not_wrong_camlprim_args sl ρ kn u op p args :
   wrong_args sl ρ args -> (forall ι ts σ m, margs Σ m ts args -> inst_env Σ (map Rv ρ) σ ι ->
      (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
@@ -1383,7 +1376,6 @@ have [p' [args' [tp [targs [ui [[<- <-] _ Eargs _ [_ Hcargs] [_ Hwargs] _]]]]]] 
 exact: IH _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs Hca Hc Hf.
 Qed.
 
-(* lot E *)
 Lemma not_wrong_camlprim_stuck ρ kn u op p args vs :
   eval_args_ok ρ args vs -> ~~ existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
   ArrOps.arr_eval L.val_int L.val_arr op vs = None ->
@@ -1406,7 +1398,6 @@ have [r Hr] := H ltac:(by rw firstn_map Ec).
 by rw (arr_eval_ren_none g _ _ Hev) in Hr.
 Qed.
 
-(* lot E *)
 Lemma not_wrong_camlprim_param sl ρ kn u op p args vs :
   eval_args_ok ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
   wrong sl ρ p -> (forall ι t σ, otr t p -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
@@ -1422,7 +1413,6 @@ have [p' [args' [tp [targs [ui [[<- <-] Ep _ _ [Hcp' _] [Hwp _] _]]]]]] :=
 exact: IH _ _ _ Ep Hρ Hcp' Hwp Hcp Hc Hf.
 Qed.
 
-(* lot E *)
 Lemma not_wrong_camlprim_const ρ kn u op p args vs :
   eval_args_ok ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
   u = [] \/ ccode Σ kn <> Some BCconstant ->

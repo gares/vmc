@@ -854,7 +854,6 @@ apply: comp_app_CL H.
 Qed.
 
 (** The array cases of [compile_lam_CL]. *)
-(* lot D *)
 Lemma compile_lam_CL_parray {md} :
   forall args def,
   Forall (fun t => forall n r sz cont st code st', rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st') args ->
@@ -885,7 +884,6 @@ case: as_value H => [vs|] H.
   rw comp_args_loop in E1; exact: args_loop_CL _ _ _ _ _ _ _ _ Ha E1.
 Qed.
 
-(* lot D *)
 Lemma compile_lam_CL_camlprim {md} :
   forall kn u op args,
   Forall (fun t => forall n r sz cont st code st', rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st') args ->

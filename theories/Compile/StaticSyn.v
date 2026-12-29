@@ -472,7 +472,6 @@ by apply: hk_ret; rw /= Hl.
 Qed.
 
 (** The array cases of [compile_lam_kok]. *)
-(* lot D *)
 Lemma compile_lam_kok_parray {md} :
   forall args def,
   Forall (fun t => forall r sz cont n, KO (pos_rec r) -> wf_lamM md n t -> wf_branches t -> KO cont -> hk (compile_lam env r t sz cont) (fun c => KO c)) args ->
@@ -500,7 +499,6 @@ case: as_value => [vs|].
   by apply: (IHdef r sz _ n Hr Hdef Bdef); constructor.
 Qed.
 
-(* lot D *)
 Lemma compile_lam_kok_camlprim {md} :
   forall kn u op args,
   Forall (fun t => forall r sz cont n, KO (pos_rec r) -> wf_lamM md n t -> wf_branches t -> KO cont -> hk (compile_lam env r t sz cont) (fun c => KO c)) args ->
