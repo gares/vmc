@@ -1,6 +1,6 @@
 (** * L3: the words of primitive arrays
 
-    The pure part of [ModelParray.v] (see there): the pseudo-tags, the
+    The pure part of [ModelParray.v] (see there): the
     reading of the arguments of the OCaml functions on arrays
     ([arr_words_ok]) and their result ([arr_call_result]). *)
 From Stdlib Require Import ssreflect.
@@ -11,9 +11,6 @@ From VMC.Spec Require Import ArrOps.
 From VMC.Machine Require Import PrimInt.
 From VMC.Repr Require Import Model.
 Local Open Scope Z_scope.
-
-Definition parray_tag : Z := 256.
-Definition camlprim_tag : Z := 257.
 
 (** The OCaml closure of [op]. *)
 Definition ocaml_prim_word (h : gmap blk block) (wf : word) (op : arr_op) : Prop :=

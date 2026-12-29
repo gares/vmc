@@ -199,9 +199,9 @@ Section sim.
       [op n pc stk accu3 env3 x h w Hmem Hw
       |pc stk accu3 env3 x h n w Hn Hw Hn0
       |pc stk accu3 env3 x h
-      |op n pc stk accu3 env3 x h tag b Hmem Htag Hlen Hb
+      |op n pc stk accu3 env3 x h tag b Hmem Htag Htg Hlen Hb
       |pc stk accu3 env3 x h tag Hsz Htag
-      |pc stk accu3 env3 x h wosize tag b Hsz Htag Hpos Hlen Hb
+      |pc stk accu3 env3 x h wosize tag b Hsz Htag Htg Hpos Hlen Hb
       |pc stk accu3 env3 x h nvars ofs b Hnv Hofs Hnv0 stk' Hlen Hb
       |pc stk accu3 env3 x h n c Hn Hc
       |op k pc stk accu3 env3 x h c Hmem Hlen Hc
@@ -209,10 +209,10 @@ Section sim.
       |pc stk accu3 env3 x h req b c e x' rest Hreq Hlt Hx0 Hdrop Hb
       |pc stk accu3 env3 x h n c Hn Hn0 Hlen Hx0 Hc
       |pc stk accu3 env3 x h n c e x' rest Hn Hn0 Hx0 Hdrop
-      |pc stk accu3 env3 x h sizes b tag fs idx ofs Hsz Hsz0 -> Hb -> Hofs
+      |pc stk accu3 env3 x h sizes b tag fs idx ofs Hsz Hsz0 -> Hb Htg -> Hofs
       |pc stk accu3 env3 x h sizes tag idx ofs Hsz Hsz0 -> -> Hofs
       |pc stk accu3 env3 x h sizes n ofs Hsz -> Hofs
-      |pc stk accu3 env3 x h be benv b c e x' rest -> Hbe Hx0 Hdrop Hb]
+      |pc stk accu3 env3 x h be benv b c e x' rest -> Hbe Hbo Hx0 Hdrop Hb]
       pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep Hacc; subst x.
     (* ACC0..ACC7 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
@@ -245,7 +245,7 @@ Section sim.
        case: (repr_stack_app _ _ _ _ Hst); rw Hlfs => Hfs Hsp';
        grow Hsub; split => //=;
        [ exact: repr_stack_weaken Hsub Hsp'
-       | apply: RBlock; [exact: lookup_insert_eq
+       | apply: RBlock; [exact: lookup_insert_eq|exact: Htg
          |constructor; [exact: repr_val_weaken Hsub Ha|exact: repr_vals_weaken Hsub Hfs]
          |exact: store_inv_fresh Hsi Hb]
        | exact: repr_val_weaken Hsub He
@@ -269,7 +269,7 @@ Section sim.
       case: (repr_stack_app _ _ _ _ Hst); rw Hlfs => Hfs Hsp'.
       grow Hsub; split => //=.
       + exact: repr_stack_weaken Hsub Hsp'.
-      + apply: RBlock; [exact: lookup_insert_eq| |exact: store_inv_fresh Hsi Hb].
+      + apply: RBlock; [exact: lookup_insert_eq|exact: Htg| |exact: store_inv_fresh Hsi Hb].
         constructor; [exact: repr_val_weaken Hsub Ha|exact: repr_vals_weaken Hsub Hfs].
       + exact: repr_val_weaken Hsub He.
       + exact: store_inv_weaken Hsub Hsi.
@@ -374,7 +374,7 @@ Section sim.
       rw -Z.add_assoc in Hofs.
       move: Hstep; dec Hf. rw fetch_operand Hsz; simpl_exec.
       rw (sizes_mod _ _ Hsz Hsz0).
-      inversion Ha as [| |t fs' b' ws Hb' Hfs Hnc|cp info env' b' c' ws Hb' Hc' Hfs Hnc|k Ek
+      inversion Ha as [| |t fs' b' ws Hb' Htg' Hfs Hnc|cp info env' b' c' ws Hb' Hc' Hfs Hnc|k Ek
                       |cp b' c' Hb' Hc' Hnc|cp c' Hc'|? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|l b' Hl| | |];
         subst; simpl_exec => //.
       + move: Hb; rw Hb' => -[? _]; subst. rw -block_index_idx in Hofs.

@@ -625,7 +625,7 @@ rw Hcl in Hcl0; case: Hcl0 => ?; subst cl0.
 move: Hb'; rw Hb => -[*]; subst.
 exists md, lbls, tcs, FVT, fvs, l0, lb; do 7 (split => //); split => //.
 case: Hat => [E|[r [w1 [E _]]]]; rw E in Hwat;
-  inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Hfs0 _| | | | | | | | | | ]; subst;
+  inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Htg Hfs0 _| | | | | | | | | | ]; subst;
   move: Hb0; rw Hba => -[_ Efs]; subst; by inversion Hfs0.
 Qed.
 
@@ -677,7 +677,7 @@ have [cl0 [wa [ws0 [Hcl0 [Hb' [Hwat Hws0]]]]]] :=
 rw Hcl0 in Hclj; case: Hclj => ?; subst cl0.
 move: Hb'; rw Hb0 => -[*]; subst.
 move: Hat; case: (Values.cell_atom clj) Hwat => //= t0 [|f0 fs0] //= Hwat [Ef]; subst f0.
-inversion Hwat as [| |? ? b1 ws1 Hb1 Hfs1 _| | | | | | | | | | ]; subst.
+inversion Hwat as [| |? ? b1 ws1 Hb1 Htg Hfs1 _| | | | | | | | | | ]; subst.
 move: Hb1; rw Hba => -[_ Efs]; subst.
 by inversion Hfs1.
 Qed.
@@ -738,7 +738,7 @@ exists (Values.accu_of (Values.atom_id key) [] :: xs); split; constructor => //.
   have Hnba := rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hba ltac:(by []).
   apply: Repr.repr_clos Hb _ _ _ (not_cell_ins _ _ _ _ Hnb Hbb) => //.
   constructor => //.
-  apply: Repr.RBlock Hba _ (not_cell_ins _ _ _ _ Hnba Hbab).
+  apply: Repr.RBlock Hba _ _ (not_cell_ins _ _ _ _ Hnba Hbab); first by vm_compute.
   constructor => //; apply: Repr.RForeign.
   move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
   case: (rs_fw R key) => //= bp [bl [Hbl Ht]]; split; first by exists bl.
@@ -792,6 +792,7 @@ have Hatom : Repr.repr_val (rs_acc R) (rs_fw R) m hA
     (Values.Vblock Values.atom_cofix_tag [val_unit]) (Model.WPtr bat).
 { apply: (Repr.RBlock _ _ _ _ _ _ _ [Model.WInt 0]).
   - by rw /hA stdpp.fin_maps.lookup_delete_ne; [exact: Hbat0|congruence].
+  - by vm_compute.
   - by constructor; [exact: Repr.RInt|constructor].
   - exact: Repr.store_inv_fresh _ _ _ _ _ _ Hsi Hbat. }
 have [Hsi0 [Hext Hmm]] := Repr.store_inv_alloc_cell (rs_acc R) (rs_fw R) m hA σ bs

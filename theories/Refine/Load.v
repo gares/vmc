@@ -51,10 +51,10 @@ Section load.
 
   (** Every value but the cofixpoint cells [Vref] (their blocks are given by
       a store), the pointers [Vinfix cps env i] past the last function of
-      the block or into a block of [2 ^ 31] functions or more, the OCaml data whose word is not an integer, and the OCaml arrays and closures of [Vmvalues.parray_*], which the OCaml side allocates. *)
+      the block or into a block of [2 ^ 31] functions or more, the OCaml data whose word is not an integer, the OCaml arrays and closures of [Vmvalues.parray_*], which the OCaml side allocates, and the blocks of a tag [parray_tag] or more (a loaded block must be an ordinary block of the memory model, [ordinary_block]). *)
   Fixpoint plain (v : value) : bool :=
     match v with
-    | Vblock _ fs => forallb plain fs
+    | Vblock t fs => (t <? parray_tag) && forallb plain fs
     | Vclos _ _ env => forallb plain env
     | Vinfix cps env i => (i <? length cps)%nat && (Z.of_nat (length cps) <? 2 ^ 31) && forallb plain env
     | Vforeign k => match fw k with WInt _ => true | _ => false end
@@ -147,8 +147,9 @@ Section load.
       split; first by transitivity (alloc_list alloc_val vs h).1. exact: repr_vals_weaken Hn Hws. }
     elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l|n|es IHes d IHd|op] /= Hp h.
     - split=> //. exact: RInt.
-    - have [Hs Hws] := Hl _ IH Hp h (Block t (alloc_list alloc_val fs h).2). split=> //.
-      apply: RBlock; [exact: lookup_insert_eq|exact: Hws|exact: not_cell_empty].
+    - move: Hp => /andb_prop [/Z.ltb_lt Ht Hp].
+      have [Hs Hws] := Hl _ IH Hp h (Block t (alloc_list alloc_val fs h).2). split=> //.
+      apply: RBlock; [exact: lookup_insert_eq|exact: Ht|exact: Hws|exact: not_cell_empty].
     - have [Hs Hws] := Hl _ IH Hp h
         (Block Closure_tag (WCode (cp_word cp) :: WInt (imm_of_int (int_of_imm info)) ::
            (alloc_list alloc_val env h).2)). split=> //.

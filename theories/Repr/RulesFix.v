@@ -59,6 +59,7 @@ Section rules.
        li_tactic (vm_find_block h b) (λ ob,
          match ob with
          | Some blk =>
+             li_tactic (vm_ordinary blk) (λ o, if o then
              ⌜0 ≤ k ≤ length blk.(blk_fields)⌝ ∗
              (heap_own L (delete b h) -∗
               block_hdr (addr_of L b) (length blk.(blk_fields)) blk.(blk_tag) -∗
@@ -66,6 +67,7 @@ Section rules.
               T (val_of_loc (addr_of L b offset{value_ly}ₗ k))
                 ((addr_of L b offset{value_ly}ₗ k) @ frac_ptr Own
                    (array_ptr value_ly (addr_of L b) k (length blk.(blk_fields)))))
+             else False)
          | None =>
              heap_own L h -∗
              find_in_context (FindHdr (addr_of L b)) (λ '(n, t), block_hdr (addr_of L b) n t -∗
@@ -99,9 +101,11 @@ Section rules.
           { iPureIntro. exact: value_ly_has_layout_offset. }
           iSplit; [iPureIntro; lia|]. done.
         + iApply "HT". rw !/(ty_own (array _ _))/=. by iFrame "∗#%". }
-    iDestruct "HT" as (Hk) "HT".
-    unfold heap_own, block_own.
-    iDestruct (big_sepM_delete with "Hh") as "[[_ [Hhdr Harr]] Hh]"; first done.
+    rw /vm_ordinary. case: (decide (ordinary_block blk)) => Ho; last by rw bool_decide_false.
+    rw bool_decide_true //. iDestruct "HT" as (Hk) "HT".
+    unfold heap_own.
+    iDestruct (big_sepM_delete with "Hh") as "[[_ Hb] Hh]"; first done.
+    rw blk_own_ordinary //. iDestruct "Hb" as "[Hhdr Harr]".
     unfold intptr; simpl_type. iDestruct "Hv" as (aid Haid Hv Hprov) "#Hlib".
     iIntros (Φ) "HΦ".
     set p := (addr_of L b offset{value_ly}ₗ k).

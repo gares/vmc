@@ -60,10 +60,18 @@ Section restore.
              li_tactic (vm_find_block h b) (λ ob,
                match ob with
                | Some blk =>
-                   heap_own L (delete b h) -∗
-                   block_hdr (addr_of L b) (length blk.(blk_fields)) blk.(blk_tag) -∗
-                   (addr_of L b) ◁ₗ array value_ly (blk.(blk_fields) `at_type` vmword L) -∗
-                   T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b)))
+                   li_tactic (vm_ordinary blk) (λ o,
+                     if o then
+                       heap_own L (delete b h) -∗
+                       block_hdr (addr_of L b) (length blk.(blk_fields)) blk.(blk_tag) -∗
+                       (addr_of L b) ◁ₗ array value_ly (blk.(blk_fields) `at_type` vmword L) -∗
+                       T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b)))
+                     else
+                       heap_own L (delete b h) -∗ ∀ n t,
+                       ⌜pseudo_hdr blk t⌝ -∗
+                       block_hdr (addr_of L b) n t -∗
+                       pseudo_rest L (addr_of L b) blk n t -∗
+                       T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b))))
                | None =>
                    heap_own L h -∗
                    ((∃ n t, block_hdr (addr_of L b) n t) ∗ True) ∧
@@ -235,7 +243,7 @@ Section fresh.
     find_in_context (FindLoc (addr_of L1 b)) (λ '(β, ty),
       li_tactic (vm_ty_words L1 ty) (λ o,
         match o with
-        | Some ws => ⌜β = Own⌝ ∗ ⌜n = Z.of_nat (length ws)⌝ ∗ ⌜b ∈ dom (vl_addr L1)⌝ ∗
+        | Some ws => ⌜β = Own⌝ ∗ ⌜n = Z.of_nat (length ws)⌝ ∗ ⌜b ∈ dom (vl_addr L1)⌝ ∗ ⌜t < 256⌝ ∗
             subsume (heap_own L1 (<[b := Block t ws]> h1)) M (λ x, heap_own (L2 x) (h2 x)) T
         | None => block_hdr (addr_of L1 b) n t -∗ (addr_of L1 b) ◁ₗ{β} ty -∗
             ∃ x, ⌜L1 = L2 x⌝ ∗ ⌜h1 = h2 x⌝ ∗ T x
@@ -244,8 +252,8 @@ Section fresh.
   Proof.
     iIntros "Hf Hh". iDestruct "Hf" as ([n t]) "[Hhdr Hf]". iDestruct "Hf" as ([β ty]) "[Hl Hf]".
     rw /li_tactic /vm_ty_words. iDestruct "Hf" as (o Ho) "Hf". destruct o as [ws | ].
-    - iDestruct "Hf" as (-> -> Hb) "Hsub". iApply "Hsub".
-      iApply (heap_own_insert with "Hh"); [done|done|]. rw /block_own /=. iFrame. by iApply Ho.
+    - iDestruct "Hf" as (-> -> Hb Ht) "Hsub". iApply "Hsub".
+      iApply (heap_own_insert with "Hh"); [done|done|done|]. rw /block_own /=. iFrame. by iApply Ho.
     - iDestruct ("Hf" with "Hhdr Hl") as (x -> ->) "HT". iModIntro. iExists x. by iFrame.
   Qed.
   Definition subsume_heap_own_fresh_inst := [instance subsume_heap_own_fresh].
@@ -349,11 +357,11 @@ Lemma msb_final prog acc g g' pc stk e x h bm tm fm bat t afs bg gbl tofs sofs a
   prog !! (Z.to_nat pc + 1 + 1)%nat = Some annot →
   prog !! (Z.to_nat pc + 1 + 1 + 1)%nat = Some sz →
   0 ≤ annot → 0 ≤ sz →
-  h !! bm = Some (Block tm fm) → fm !! 2%nat = Some (WPtr bat) →
+  h !! bm = Some (Block tm fm) → tm < 256 → fm !! 2%nat = Some (WPtr bat) →
   h !! bat = Some (Block t afs) → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
-  ir_gdata g = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
+  ir_gdata g = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
   (sz = 0 → sv = WAtom 0 ∧ H1 = h) →
-  (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
+  (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
      (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) stk) ∧
      ∃ bs h1, sv = WPtr bs ∧ collect (WPtr bat :: e :: an :: WPtr bm :: stk ++ ir_list g) h h1 ∧ h1 !! bs = None ∧
               H1 = <[bs := Block Default_tag saved]> h1) →
@@ -370,7 +378,7 @@ Lemma msb_final prog acc g g' pc stk e x h bm tm fm bat t afs bg gbl tofs sofs a
     handler_y prog acc g MAKESWITCHBLOCK (St pc stk (WPtr bm) e x h0)
       (St (pc + 4) stk (WPtr bc) e x (<[bc := Block 247 [WCode acc; WInt 2; WPtr ba]]> h6)).
 Proof.
-  move=> Hpc Hp0 Hp1 Hp2 Hp3 Hann Hsz Hbm Hat Hbat Hnc Hnce Eg Hbg Han Hz Hpos Eg'.
+  move=> Hpc Hp0 Hp1 Hp2 Hp3 Hann Hsz Hbm Htm Hat Hbat Hnc Hnce Eg Hbg Hgo Han Hz Hpos Eg'.
   subst g'. apply: (makeswitch_step prog acc g pc stk (WPtr bm) e x h tofs sofs annot sz bm tm fm
     (WPtr bat) t bg gbl an saved sv H1) => //.
   - by rw /operand bool_decide_true.

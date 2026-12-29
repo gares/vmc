@@ -858,7 +858,7 @@ Qed.
     elements and the default of the handle. *)
 Lemma rrepr_handle (R : rside) sl X h x v b d l :
   rsnap ge G R sl X h -> rrepr R X h x (Model.WPtr b) -> rs_vrel ge R sl (sn_W X) v x ->
-  base.lookup b h = Some (Model.Block ParrayWords.parray_tag (d :: l)) ->
+  base.lookup b h = Some (Model.Block Model.parray_tag (d :: l)) ->
   exists vs vd xs xd, v = Varr vs vd /\ x = Values.Varray xs xd /\
     Forall2 (rrepr R X h) xs l /\ rrepr R X h xd d /\
     Forall2 (rs_vrel ge R sl (sn_W X)) vs xs /\ rs_vrel ge R sl (sn_W X) vd xd.
@@ -867,13 +867,13 @@ move=> Hs; rw /rrepr /rs_vrel => Hx Hv Hb.
 inversion Hx; subst.
 all: try (match goal with H0 : base.lookup ?b ?h = Some ?x, H1 : base.lookup ?b ?h = Some ?y |- _ =>
   tryif (unify x y) then fail
-  else (by move: H0; rw H1 /ParrayWords.parray_tag /Model.Closure_tag /Model.Abstract_tag => -[]) end).
+  else (by move: H0; rw H1 /Model.parray_tag /Model.Closure_tag /Model.Abstract_tag => -[]) end).
 - (* a block: its tag is below 245 *)
   match goal with Hl : base.lookup b h = Some {| Model.blk_tag := ?t |} |- _ =>
     move: Hl; rw Hb => -[Et _]; subst t end.
   inversion Hv; subst.
   match goal with H : block_val _ _ = _ |- _ => move: H end.
-  rw /block_val /ParrayWords.parray_tag /last_non_constant_constructor_tag.
+  rw /block_val /Model.parray_tag /last_non_constant_constructor_tag.
   by case: Nat.ltb_spec => ? [] ?; lia.
 - (* a foreign word is no value *)
   inversion Hv; subst.
@@ -882,12 +882,12 @@ all: try (match goal with H0 : base.lookup ?b ?h = Some ?x, H1 : base.lookup ?b 
   match goal with H : Model.ptr_word _ _ = _ |- _ => move: H end.
   rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => // _ [Eb]; subst b0.
   by match goal with H : base.lookup b h = Some {| Model.blk_tag := Model.Closure_tag |} |- _ =>
-    move: H; rw Hb /ParrayWords.parray_tag /Model.Closure_tag => -[] end.
+    move: H; rw Hb /Model.parray_tag /Model.Closure_tag => -[] end.
 - (* a cell: its block is an accumulator *)
   case: (si_cells _ _ _ _ _ _ _ _ _ _ Hs) => _ Hcell.
   match goal with H : base.lookup _ (sn_m X) = Some b |- _ =>
     have [cl [wa [ws [_ [Hb' _]]]]] := Hcell _ _ H end.
-  by move: Hb'; rw Hb /ParrayWords.parray_tag /Model.Closure_tag => -[].
+  by move: Hb'; rw Hb /Model.parray_tag /Model.Closure_tag => -[].
 - move: Hb; match goal with H : base.lookup b h = Some _ |- _ => rw H => -[<- <-] end.
   inversion Hv as [| | | | | | | | | | | |vs vd ws' w' Hvs Hvd]; subst.
   + by match goal with H : block_val _ _ = _ |- _ => move: H end; rw /block_val; case: Nat.ltb.
@@ -896,7 +896,7 @@ Qed.
 
 Lemma rreads_handle (R : rside) sl X h w v b d l :
   rsnap ge G R sl X h -> rreads ge R sl X h w v -> w = Model.WPtr b ->
-  base.lookup b h = Some (Model.Block ParrayWords.parray_tag (d :: l)) ->
+  base.lookup b h = Some (Model.Block Model.parray_tag (d :: l)) ->
   exists vs vd, v = Varr vs vd /\ Forall2 (rreads ge R sl X h) l vs /\ rreads ge R sl X h d vd.
 Proof using ge G.
 move=> Hs [x [Hx Hv]] Ew Hb; subst w.
@@ -917,10 +917,10 @@ match goal with Hl : base.lookup b h = Some _ |- _ => rename Hl into Hb end.
 inversion Hw; subst.
 all: try (match goal with H0 : base.lookup ?b ?h = Some ?x, H1 : base.lookup ?b ?h = Some ?y |- _ =>
   tryif (unify x y) then fail
-  else (move: H0; rw H1 /ParrayWords.parray_tag /Model.Closure_tag => -[] //) end).
+  else (move: H0; rw H1 /Model.parray_tag /Model.Closure_tag => -[] //) end).
 - (* not an OCaml tag *)
   move=> Et; match goal with H : plain_tag _ |- _ => case: H => _ [_ [_ [_ [_ [_]]]]] end.
-  by rw Et /ParrayWords.parray_tag; lia.
+  by rw Et /Model.parray_tag; lia.
 - match goal with H : code_of _ _ = Some _ |- _ => move: H end.
   rw /code_of Hb. by case: (wd) => //= ?; rw stdpp.decidable.bool_decide_false.
 - match goal with H : code_of _ _ = Some _ |- _ => move: H end.
@@ -974,7 +974,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have Hbnd := Sim.vrel_block_bound _ _ _ _ _ _ _ _ _ _ Hv.
   have [ws [Ex [Hne Hvs]]] := Sim.vrel_block_inv _ _ _ _ _ _ _ _ _ _ Hv; subst x.
   move: Hx; rw /block_val; case: Nat.ltb_spec; rw /last_non_constant_constructor_tag => Ht Hx.
-  { inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | | | | ]; subst.
+  { inversion Hx as [|t0|t0 fs b0 ws' Hb Htg Hws Hncb| | | | | | | | | | ]; subst.
   + by inversion Hvs; subst.
   + have Hrd' := reads_of ge R sl X h _ _ _ Hvs Hws.
     have Htc : Z.of_nat t <> Model.Closure_tag by rw /Model.Closure_tag; lia.
@@ -998,7 +998,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw (stdpp.decidable.bool_decide_false _ Htc).
     * by case: Htc. }
   (* a nested block: tag 245, the tag in field 0 *)
-  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | | | | ]; subst.
+  inversion Hx as [|t0|t0 fs b0 ws' Hb Htg Hws Hncb| | | | | | | | | | ]; subst.
   inversion Hws as [|? w0 ? ws'' Hw0 Hws']; subst.
   inversion Hw0; subst.
   have Hrd' := reads_of ge R sl X h _ _ _ Hvs Hws'.
@@ -1165,7 +1165,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have [bat [tat [wsat [Ewa [Hbat Etat]]]]] : exists bat tat wsat, wa = Model.WPtr bat /\
       base.lookup bat h = Some (Model.Block tat wsat) /\ (tat = 6 \/ tat = 7)%Z.
   { case: Hat => [E|[r [w0 [E _]]]]; rw E in Hwat;
-      inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 _ _| | | | | | | | | | ]; subst.
+      inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Htg _ _| | | | | | | | | | ]; subst.
     - by exists b0, Values.atom_cofix_tag, ws0; split => //; split => //; left.
     - by exists b0, Values.atom_cofixevaluated_tag, ws0; split => //; split => //; right. }
   subst wa.

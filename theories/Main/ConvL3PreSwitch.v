@@ -124,7 +124,7 @@ exists (Values.accu_of (Values.atom_id key) [] :: xs); split; [|split].
   have Hnba := rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hba ltac:(by []).
   apply: Repr.repr_clos Hb _ _ _ Hnb => //.
   constructor => //.
-  apply: Repr.RBlock Hba _ Hnba.
+  apply: Repr.RBlock Hba _ _ Hnba; first by vm_compute.
   constructor => //; apply: Repr.RForeign.
   move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
   case: (rs_fw R key) => //= bp [bl [Hbl Ht]]; split; first by exists bl.
@@ -159,7 +159,7 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
     by apply: StdppLists.insert_fresh_subseteq Hb; reflexivity.
   exists (Values.Vblock (Z.of_nat tag) xs); split; first by transitivity h0.
   split.
-    apply: Repr.RBlock; first exact: stdpp.fin_maps.lookup_insert_eq.
+    apply: Repr.RBlock; [exact: stdpp.fin_maps.lookup_insert_eq|rw /Model.parray_tag; lia|..].
       by apply: Repr.repr_vals_weaken Hxs; apply: StdppLists.insert_fresh_subseteq Hb; reflexivity.
     exact: Hnc.
   split; last by apply/fgn_inert_list => y Hy; exact: fgn_inert_weaken Hsb (Hfx _ Hy).
@@ -179,7 +179,7 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
   exists (Values.Vblock 245 (Values.Vint (PrimInt.int_of_nat (tag - 245)) :: xs)); split.
     by transitivity h0.
   split.
-    apply: Repr.RBlock; first exact: stdpp.fin_maps.lookup_insert_eq.
+    apply: Repr.RBlock; [exact: stdpp.fin_maps.lookup_insert_eq|rw /Model.parray_tag; lia|..].
       have -> : (Z.of_nat tag - 245 = Z.of_nat (tag - 245))%Z by lia.
       constructor; first by apply: Repr.repr_val_nat; lia.
       by apply: Repr.repr_vals_weaken Hxs; apply: StdppLists.insert_fresh_subseteq Hb; reflexivity.
@@ -430,7 +430,7 @@ exists (Values.accu_of (Values.atom_id key) [] :: xs); split; [|split].
   have Hnba := rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hba ltac:(by []).
   apply: Repr.repr_clos Hb _ _ _ (not_cell_ins _ _ _ _ Hnb Hbb) => //.
   constructor => //.
-  apply: Repr.RBlock Hba _ (not_cell_ins _ _ _ _ Hnba Hbab).
+  apply: Repr.RBlock Hba _ _ (not_cell_ins _ _ _ _ Hnba Hbab); first by vm_compute.
   constructor => //; apply: Repr.RForeign.
   move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
   case: (rs_fw R key) => //= bp [bl [Hbl Ht]]; split; first by exists bl.
@@ -501,6 +501,7 @@ have Hatom : Repr.repr_val (rs_acc R) (rs_fw R) m hA
     (Values.Vblock Values.atom_cofix_tag [val_unit]) (Model.WPtr bat).
 { apply: (Repr.RBlock _ _ _ _ _ _ _ [Model.WInt 0]).
   - by rw /hA stdpp.fin_maps.lookup_delete_ne; [exact: Hbat0|congruence].
+  - by vm_compute.
   - by constructor; [exact: Repr.RInt|constructor].
   - exact: Repr.store_inv_fresh _ _ _ _ _ _ Hsi Hbat. }
 have [Hsi0 [Hext Hmm]] := Repr.store_inv_alloc_cell (rs_acc R) (rs_fw R) m hA σ bs

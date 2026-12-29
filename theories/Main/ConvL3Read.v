@@ -317,8 +317,8 @@ have Hnf := vrel_not_foreign _ _ _ _ _ _ _ _ _ Hv.
 case: Hr Hv Hnf => //=.
 - move=> t Hv _; case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
   subst t => _; apply: vrelW_not_atom0; exact: Hv.
-- move=> t fs b ws -> Hf _ Hv _; case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
-  rw decidable.bool_decide_true // => -[Ews]; subst t ws.
+- move=> t fs b ws -> _ Hf _ Hv _; case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
+  rw decidable.bool_decide_true //. move=> -[Ews]; subst t ws.
   inversion Hf; subst; apply: vrelW_not_atom0; exact: Hv.
 - by move=> cp info env b c ws Hb _ _ _ _ _; rw Hb decidable.bool_decide_false.
 - by move=> cp b c Hb _ _ _ _; rw Hb decidable.bool_decide_false.
@@ -350,7 +350,7 @@ have [xs [Ex Hxs]] : exists xs, x = Values.Vblock 0 xs /\ Forall2 (rrepr R X h) 
   have Hnf : Machine.is_opaque x = false.
     case: Hv => [Hv|[u [_ ->]]]; [exact: vrel_not_foreign Hv|done].
   rw /rrepr in Hr; inversion Hr; subst.
-  - by move: H0 H1; rw Hb => -[-> <-]; exists fs.
+  - by move: H0 H2; rw Hb => -[-> <-]; exists fs.
   - by move: H0; rw Hb.
   - by [].
   - by move: H0; rw Hb.
@@ -370,7 +370,7 @@ case: Hv => [Hv|[u [-> E]]].
 - exists u; split => //.
   move: E; rw /inst_val /Values.inst_block => -[Ex Ex1].
   rw /rrepr Ex1 in Hx1.
-  inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | | | | ]; subst.
+  inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 _ Hf0 _ E1 E2| | | | | | | | | | ]; subst.
   + case: u H {Hr Hxs Hxs' Hx1} => // _; move: Hl => /= [<-] //.
   + move: Hl => /=; rw Hb0 /= => -[Ews]; subst ws0.
     elim: u ws Hf0 {Hr Hxs Hxs' Hx1 Hb0} => [|l u IH] ws /= Hf; inversion Hf; subst.
@@ -387,11 +387,11 @@ Proof.
 move=> [x [Hr [Hv|[u' [Eu Ex]]]]]; first by case: (vrelW_not_uinst _ _ _ _ _ _ _ _ _ Hv u).
 case: Eu => Eu; subst x u'.
 rw /rrepr /inst_val /Values.inst_block in Hr.
-inversion Hr as [| |t fs b ws Hb Hf _ E1 E2| | | | | | | | | | ]; subst.
+inversion Hr as [| |t fs b ws Hb _ Hf _ E1 E2| | | | | | | | | | ]; subst.
 inversion Hf as [|x0 q fs0 ws0 Hx0 Hf']; subst.
 inversion Hf' as [|x1 l fs1 ws1 Hx1 Hn]; subst; inversion Hn; subst.
 exists b, q, l.
-inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | | | | ]; subst.
+inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 _ Hf0 _ E1 E2| | | | | | | | | | ]; subst.
 - by exists []; split => //; split => //.
 - by exists ws0; split => //; split => //=; rw Hb0.
 Qed.
@@ -403,7 +403,7 @@ Proof.
 move=> Hb Hw; inversion Hw as [|t Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1
   |b1 c1 fs1 a1 stk1 Hb1 Hia Hwa|w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
   |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 d1 l1 Hb1]; subst.
-all: try (by move: Hb1; rw Hb /ParrayWords.parray_tag => -[]).
+all: try (by move: Hb1; rw Hb /Model.parray_tag => -[]).
 all: try (by move: Hb1; rw Hb => -[-> ->]).
 all: try (by move: Hb1; rw Hb => -[E1 E2]; subst; case: Hpt).
 all: try (by move: Hb1; rw Hb => -[]).

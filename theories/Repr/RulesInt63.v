@@ -425,14 +425,14 @@ Ltac int63_step_side :=
     and [rocq_check_stack]. *)
 Lemma prim_apply2_post prog gdp pc y rest a e x h n bg gbl g c H2 :
   0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg →
-  h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
+  h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
   handler prog APPLY2 (St (pc + 1) (a :: y :: rest) g e x h)
     (St c (a :: y :: WRet (pc + 1) :: e :: WInt x :: rest) g g 1 h) →
   collect (g :: g :: a :: y :: WRet (pc + 1) :: e :: WInt x :: rest ++ ir_list gdp) h H2 →
   ∃ σ', prim_apply2 prog gdp (St pc (y :: rest) a e x h) σ' ∧
     rtc (gc_step_full gdp) σ' (St c (a :: y :: WRet (pc + 1) :: e :: WInt x :: rest) g g 1 H2).
 Proof.
-  move=> Hpc Hn Hn0 Hg Hgbl Hf Hh Hc.
+  move=> Hpc Hn Hn0 Hg Hgbl Hgo Hf Hh Hc.
   have Hcc : closure_code (St pc (y :: rest) a e x h) g = Some c.
   { inversion Hh; subst; try done;
     match goal with

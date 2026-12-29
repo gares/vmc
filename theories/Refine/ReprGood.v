@@ -232,7 +232,7 @@ Qed.
 Lemma wok_wgood m h w : wok m h w → wgood m h w.
 Proof.
   move=> Hw x Hx. move: Hw. elim/repr_val_ind': Hx => //.
-  - move=> t fs b ws Hb _ IH Hn Hw.
+  - move=> t fs b ws Hb Htg _ IH Hn Hw.
     case: (wok_fields _ _ _ _ _ _ Hw erefl Hn Hb) => H1 _ /=. exact: forall2_vb IH H1.
   - move=> cp info env b c ws Hb Hc _ IH Hn Hw.
     case: (wok_fields _ _ _ _ _ _ Hw erefl Hn Hb) => H1 H2 /=.
@@ -296,7 +296,7 @@ Lemma wok_of_repr m h x w :
   fgn_inert h x → B acc_pc = true → repr_val acc_pc fw m h x w → vb x = true → wok m h w.
 Proof.
   move=> Hf0 HB Hx. move: Hf0. elim/repr_val_ind': Hx; try by constructor.
-  - move=> t fs b ws Hb Hfs IH Hn /= /fgn_inert_list Hf Hv.
+  - move=> t fs b ws Hb Htg Hfs IH Hn /= /fgn_inert_list Hf Hv.
     apply: (wok_block _ _ (WPtr b) b t ws erefl Hb).
     + exact: forall2_wok IH Hf Hv.
     + move=> c Hc. by case: (forall2_no_code _ _ _ _ _ Hf Hfs Hc).
@@ -355,14 +355,14 @@ Qed.
 
 (** The fields of a block read as a [Vblock]. *)
 Lemma wgood_field m h b t fs ws n w :
-  wgood m h (WPtr b) → h !! b = Some (Block t ws) →
+  wgood m h (WPtr b) → h !! b = Some (Block t ws) → t < parray_tag →
   Forall2 (repr_val acc_pc fw m h) fs ws → not_cell m b → ws !! n = Some w → wgood m h w.
 Proof.
-  move=> Hg Hb Hfs Hn Hw y Hy.
+  move=> Hg Hb Ht Hfs Hn Hw y Hy.
   have Hl : (n < length fs)%nat by rw (Forall2_length _ _ _ Hfs); exact: lookup_lt_Some Hw.
   have Hfs' : Forall2 (repr_val acc_pc fw m h) (<[n := y]> fs) ws.
   { rw -(list_insert_id ws n w Hw). exact: Forall2_insert. }
-  have /= /forallb_forall H := Hg _ (RBlock _ _ _ _ _ _ _ _ Hb Hfs' Hn).
+  have /= /forallb_forall H := Hg _ (RBlock _ _ _ _ _ _ _ _ Hb Ht Hfs' Hn).
   apply: H. apply/list_elem_of_In. apply: (list_elem_of_lookup_2 _ n).
   by rw list_lookup_insert_eq.
 Qed.

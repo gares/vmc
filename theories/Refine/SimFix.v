@@ -128,7 +128,7 @@ Section kept.
     repr_val m h v w → is_accu_word h w = Some b → M.is_accu v = b.
   Proof.
     move=> Hsi.
-    case=> [n|t|t fs bb ws Hb _ _|cp info env bb c ws Hb _ _ _|k Hk|cp bb c Hb _ _|cp c _
+    case=> [n|t|t fs bb ws Hb _ _ _|cp info env bb c ws Hb _ _ _|k Hk|cp bb c Hb _ _|cp c _
            |cps env i bb cs ws Hb _ _ Hi _ _|cps bb cs Hb _ _|l bb Hl|xn|es d bb ws wd Hb _ _ _|op bb Hb _] /=.
     - by case=> <-.
     - done.
@@ -593,7 +593,7 @@ Section sim_fix.
     - apply: RClos; first exact: lookup_insert_eq.
       + rw /=. done.
       + constructor.
-        * apply: RBlock; first by rw lookup_insert_ne.
+        * apply: RBlock; [by rw lookup_insert_ne|done| |].
           { constructor.
             { eapply repr_val_weaken; first exact Hs3.
               apply: K2.

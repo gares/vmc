@@ -70,7 +70,7 @@ exists (Values.accu_of (Values.atom_id key) [] :: xs); split; [|split].
   have Hnba := rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hba ltac:(by []).
   apply: Repr.repr_clos Hb _ _ _ Hnb => //.
   constructor => //.
-  apply: Repr.RBlock Hba _ Hnba.
+  apply: Repr.RBlock Hba _ _ Hnba; first by vm_compute.
   constructor => //; apply: Repr.RForeign.
   move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
   case: (rs_fw R key) => //= bp [bl [Hbl Ht]]; split; first by exists bl.

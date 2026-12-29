@@ -31,26 +31,26 @@ Section y.
   Lemma pre_GETGLOBAL pc stk a e x h σ' :
     handler_y prog acc gdp GETGLOBAL (St pc stk a e x h) σ' →
     ∃ n b bl, operand prog pc = Some n ∧ 0 ≤ n ∧
-      ir_gdata gdp = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
+      ir_gdata gdp = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
   Proof. move=> Hh. pre_inv_y. do 3 eexists; split_and!; try operand_done; by apply: lookup_lt_Some. Qed.
 
   Lemma pre_PUSHGETGLOBAL pc stk a e x h σ' :
     handler_y prog acc gdp PUSHGETGLOBAL (St pc stk a e x h) σ' →
     ∃ n b bl, operand prog pc = Some n ∧ 0 ≤ n ∧
-      ir_gdata gdp = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
+      ir_gdata gdp = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
   Proof. move=> Hh. pre_inv_y. do 3 eexists; split_and!; try operand_done; by apply: lookup_lt_Some. Qed.
 
   Lemma handler_getglobal pc stk a e x h n b bl w :
     0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr b → h !! b = Some bl →
-    bl.(blk_fields) !! Z.to_nat n = Some w →
+    ordinary_block bl → bl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp GETGLOBAL (St pc stk a e x h) (St (pc + 1) stk w e x h).
-  Proof. move=> ? ? ? ? ? ?. apply: hy_getglobal; try eassumption. by apply: operand_lookup. Qed.
+  Proof. move=> ? ? ? ? ? ? ?. apply: hy_getglobal; try eassumption. by apply: operand_lookup. Qed.
 
   Lemma handler_pushgetglobal pc stk a e x h n b bl w :
     0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr b → h !! b = Some bl →
-    bl.(blk_fields) !! Z.to_nat n = Some w →
+    ordinary_block bl → bl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp PUSHGETGLOBAL (St pc stk a e x h) (St (pc + 1) (a :: stk) w e x h).
-  Proof. move=> ? ? ? ? ? ?. apply: hy_pushgetglobal; try eassumption. by apply: operand_lookup. Qed.
+  Proof. move=> ? ? ? ? ? ? ?. apply: hy_pushgetglobal; try eassumption. by apply: operand_lookup. Qed.
 
   (** ** BRANCH: the target is in the bytecode, as the [pc] of a
       reachable state ([Loop.safe_step_y]). *)
@@ -86,7 +86,7 @@ Section y.
     c_ok prog PUSHENVACCMANY (St pc stk a e x h) →
     ∃ first size be k bl, operand prog pc = Some first ∧
       operand prog (pc + 1) = Some size ∧ 0 ≤ first ∧ 1 ≤ size ∧ first + size + 2 ≤ 2 ^ 31 ∧
-      e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧
+      e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧
       (Z.to_nat (k + first + 2 + size) ≤ length bl.(blk_fields))%nat.
   Proof.
     move=> Hh Hc. rw /c_ok /= in Hc. inversion Hh; subst;
@@ -104,13 +104,13 @@ Section y.
   (** For env a pointer to field [k] of its block: the fields from [k]. *)
   Lemma handler_pushenvaccmany pc stk a e x h first size be k bl w :
     0 ≤ pc → prog !! Z.to_nat pc = Some first → prog !! Z.to_nat (pc + 1) = Some size →
-    0 ≤ first → 1 ≤ size → e = ptr_word be k → 0 ≤ k → h !! be = Some bl →
+    0 ≤ first → 1 ≤ size → e = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl →
     bl.(blk_fields) !! Z.to_nat (k + first + 2) = Some w →
     (Z.to_nat (k + first + 2 + size) ≤ length bl.(blk_fields))%nat →
     handler_y prog acc gdp PUSHENVACCMANY (St pc stk a e x h)
       (St (pc + 2) (penv_stk (k + first) size bl.(blk_fields) a stk) w e x h).
   Proof.
-    move=> ? ? ? ? ? ? ? ? ? ?. apply: hy_pushenvaccmany_ptr; try eassumption.
+    move=> ? ? ? ? ? ? ? ? ? ? ?. apply: hy_pushenvaccmany_ptr; try eassumption.
     - by apply: operand_lookup.
     - apply: operand_lookup; [lia|done].
   Qed.
@@ -124,10 +124,10 @@ Section y.
       operand prog (pc + 2) = Some annot ∧ operand prog (pc + 3) = Some sz ∧
       0 ≤ annot ∧ 0 ≤ sz ∧ sz + 5 ≤ 2 ^ 31 ∧
       0 ≤ pc + tofs ≤ Z.of_nat (length prog) ∧ 0 ≤ pc + 1 + sofs ≤ Z.of_nat (length prog) ∧
-      a = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ fm !! 2%nat = Some (WPtr bat) ∧
+      a = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ tm < parray_tag ∧ fm !! 2%nat = Some (WPtr bat) ∧
       h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧ t ≠ Atom_cofix_tag ∧ t ≠ Atom_cofixevaluated_tag ∧
-      ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧
-      (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
+      ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ ordinary_block gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧
+      (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
          (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat).
   Proof.
     move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hc1 Hc2. inversion Hh; subst;
@@ -154,7 +154,7 @@ Section y.
     handler_y prog acc gdp MAKEACCU (St pc stk a e x h) σ' →
     c_ok prog MAKEACCU (St pc stk a e x h) →
     ∃ n ba abl c e' x' rest, operand prog pc = Some n ∧ 0 ≤ n ∧
-      ir_atoms gdp = WPtr ba ∧ h !! ba = Some abl ∧ (Z.to_nat n < length abl.(blk_fields))%nat ∧
+      ir_atoms gdp = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ (Z.to_nat n < length abl.(blk_fields))%nat ∧
       0 ≤ x ≤ tagged_max ∧ drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest.
   Proof.
     move=> Hh Hc. rw /c_ok /= in Hc. pre_inv_y.
@@ -180,14 +180,14 @@ Section y.
       the [CAMLparam] roots. *)
   Lemma handler_makeaccu2 pc stk a e x h h2 n ba abl b c e' x' rest m :
     m = Z.to_nat (x + 1) → 0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n →
-    ir_atoms gdp = WPtr ba → h !! ba = Some abl → (Z.to_nat n < length abl.(blk_fields))%nat →
+    ir_atoms gdp = WPtr ba → h !! ba = Some abl → ordinary_block abl → (Z.to_nat n < length abl.(blk_fields))%nat →
     0 ≤ x → drop m stk = WRet c :: e' :: WInt x' :: rest →
     collect (a :: e :: stk ++ ir_list gdp) h h2 → h2 !! b = None →
     handler_y prog acc gdp MAKEACCU (St pc stk a e x h2)
       (St c (drop (m + 3) stk) (WPtr b) e' x'
          (<[b := Block Closure_tag (WCode acc :: WInt 2 :: makeaccu_atom h pc :: take m stk)]> h2)).
   Proof.
-    move=> -> Hpc Hn Hn0 Hat Hba Hlen Hx Hd Hc Hb.
+    move=> -> Hpc Hn Hn0 Hat Hba Hbo Hlen Hx Hd Hc Hb.
     have Hba2 : h2 !! ba = Some abl.
     { rw (collect_root _ _ _ _ Hc); [|exact Hba].
       rw -Hat /ir_list. do 2 apply list_elem_of_further. apply elem_of_app; right.
@@ -235,13 +235,13 @@ Section y.
 
   (** The case of a non-accumulator, in the shape of the C postcondition. *)
   Lemma handler_proj pc stk e x h n b tg fs w :
-    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → h !! b = Some (Block tg fs) → tg ≠ Closure_tag →
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → h !! b = Some (Block tg fs) → tg < 256 → tg ≠ Closure_tag →
     fs !! Z.to_nat n = Some w →
     ∃ h0, rtc (gc_step_full gdp) (St pc stk (WPtr b) e x h) (St pc stk (WPtr b) e x h0) ∧
       handler_y prog acc gdp PROJ (St pc stk (WPtr b) e x h0) (St (pc + 1) stk w e x h).
   Proof.
-    move=> ? ? ? ? ? ?. exists h. split; first exact: rtc_refl.
-    apply: hy_proj; try eassumption. all: first [exact: operand_lookup|done].
+    move=> ? ? ? ? ? ? ?. exists h. split; first exact: rtc_refl.
+    apply: hy_proj; try eassumption. all: first [exact: operand_lookup|done|rw /ordinary_block /parray_tag /=; lia].
   Qed.
 End y.
 Arguments makeaccu_atom : simpl never.

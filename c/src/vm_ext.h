@@ -126,7 +126,7 @@ void step_PUSHCONSTINT(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn k + 2 < length bl.(blk_fields))%nat}")]]
+               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn k + 2 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (stk) w e x h)]",
               "{env_fields h e !! 2%nat = Some w}",
@@ -142,7 +142,7 @@ void step_ENVACC0(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn k + 2 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
+               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn k + 2 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{env_fields h e !! 2%nat = Some w}",
@@ -158,7 +158,7 @@ void step_PUSHENVACC0(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn k + 3 < length bl.(blk_fields))%nat}")]]
+               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn k + 3 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (stk) w e x h)]",
               "{env_fields h e !! 3%nat = Some w}",
@@ -174,7 +174,7 @@ void step_ENVACC1(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn k + 3 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
+               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn k + 3 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{env_fields h e !! 3%nat = Some w}",
@@ -190,7 +190,7 @@ void step_PUSHENVACC1(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn k + 4 < length bl.(blk_fields))%nat}")]]
+               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn k + 4 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (stk) w e x h)]",
               "{env_fields h e !! 4%nat = Some w}",
@@ -206,7 +206,7 @@ void step_ENVACC2(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn k + 4 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
+               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn k + 4 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{env_fields h e !! 4%nat = Some w}",
@@ -222,7 +222,7 @@ void step_PUSHENVACC2(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn k + 5 < length bl.(blk_fields))%nat}")]]
+               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn k + 5 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (stk) w e x h)]",
               "{env_fields h e !! 5%nat = Some w}",
@@ -238,7 +238,7 @@ void step_ENVACC3(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn k + 5 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
+               "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn k + 5 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{env_fields h e !! 5%nat = Some w}",
@@ -255,7 +255,7 @@ void step_PUSHENVACC3(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n be k bl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn (k + 2 + n) < length bl.(blk_fields))%nat ∧ 2 + n < 2 ^ 31}")]]
+                  e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn (k + 2 + n) < length bl.(blk_fields))%nat ∧ 2 + n < 2 ^ 31}")]]
 [[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (stk) w e x h)]",
               "{vl_operand L pc0 = Some n}",
@@ -274,7 +274,7 @@ void step_ENVACC(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n be k bl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn (k + 2 + n) < length bl.(blk_fields))%nat ∧ 2 + n < 2 ^ 31}", "{(1 ≤ stack_free L stk)%nat}")]]
+                  e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn (k + 2 + n) < length bl.(blk_fields))%nat ∧ 2 + n < 2 ^ 31}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
               "{vl_operand L pc0 = Some n}",
@@ -292,7 +292,7 @@ void step_PUSHENVACC(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ (0 < length bl.(blk_fields))%nat}")]]
+               "{∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (0 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{env_fields h a !! 0%nat = Some w}",
@@ -307,7 +307,7 @@ void step_GETFIELD0(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ (1 < length bl.(blk_fields))%nat}")]]
+               "{∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (1 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{env_fields h a !! 1%nat = Some w}",
@@ -323,7 +323,7 @@ void step_GETFIELD1(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  a = WPtr b ∧ h !! b = Some bl ∧ (truncn n < length bl.(blk_fields))%nat}")]]
+                  a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (truncn n < length bl.(blk_fields))%nat}")]]
 [[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
               "{vl_operand L pc0 = Some n}",
@@ -497,7 +497,7 @@ void step_PUSH_RETADDR(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ slot w1 rest b k bl c, vl_operand L pc0 = Some slot ∧\
                   stk = w1 :: rest ∧ (1 ≤ truncn slot ≤ length stk)%nat ∧\
-                  a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max}")]]
+                  a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max}")]]
 [[rc::exists("slot : Z", "pc2 : Z")]]
 [[rc::ensures("{vl_operand L pc0 = Some slot}",
               "own p : {(L, pc2, take 1 stk ++ drop (truncn slot) stk, a, a, x + 0)} @ vm_state",
@@ -518,7 +518,7 @@ void step_APPTERM1(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ slot w1 w2 rest b k bl c, vl_operand L pc0 = Some slot ∧\
                   stk = w1 :: w2 :: rest ∧ (2 ≤ truncn slot ≤ length stk)%nat ∧\
-                  a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max}")]]
+                  a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max}")]]
 [[rc::exists("slot : Z", "pc2 : Z")]]
 [[rc::ensures("{vl_operand L pc0 = Some slot}",
               "own p : {(L, pc2, take 2 stk ++ drop (truncn slot) stk, a, a, x + 1)} @ vm_state",
@@ -539,7 +539,7 @@ void step_APPTERM2(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ slot w1 w2 w3 rest b k bl c, vl_operand L pc0 = Some slot ∧\
                   stk = w1 :: w2 :: w3 :: rest ∧ (3 ≤ truncn slot ≤ length stk)%nat ∧\
-                  a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max}")]]
+                  a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max}")]]
 [[rc::exists("slot : Z", "pc2 : Z")]]
 [[rc::ensures("{vl_operand L pc0 = Some slot}",
               "own p : {(L, pc2, take 3 stk ++ drop (truncn slot) stk, a, a, x + 2)} @ vm_state",
@@ -579,7 +579,7 @@ void step_PUSHACCMANY(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ nargs slot b k bl c, vl_operand L pc0 = Some nargs ∧\
                   vl_operand L (pc0 + 1) = Some slot ∧ 0 ≤ nargs ≤ slot ∧ (truncn slot ≤ length stk)%nat ∧\
-                  a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max}")]]
+                  a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max}")]]
 [[rc::exists("nargs : Z", "slot : Z", "pc2 : Z")]]
 [[rc::ensures("{vl_operand L pc0 = Some nargs}", "{vl_operand L (pc0 + 1) = Some slot}",
               "own p : {(L, pc2, take (truncn nargs) stk ++ drop (truncn slot) stk, a, a, x + nargs - 1)} @ vm_state",
@@ -596,7 +596,7 @@ void step_APPTERM(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ be bl, e = WPtr be ∧ h !! be = Some bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧\
+               "{∃ be bl, e = WPtr be ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧\
                   Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 ∧ 0 ≤ x ≤ tagged_max}")]]
 [[rc::exists("L2 : vmlay", "e2 : word", "x2 : Z")]]
 [[rc::ensures("own p : {(L2, pc0, drop 3 (env_fields h e) ++ stk, a, e2, x2)} @ vm_state",
@@ -616,7 +616,7 @@ void step_RESTART(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  a = WPtr b ∧ h !! b = Some bl ∧ (truncn n ≤ length bl.(blk_fields))%nat}",
+                  a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (truncn n ≤ length bl.(blk_fields))%nat}",
                "{(length (take (truncn (vl_prog L !!! truncn pc0)) (env_fields h a) ++ stk) + 3 ≤ vl_cap L)%nat}")]]
 [[rc::ensures("own p : {(L, pc0 + 1, take (truncn (vl_prog L !!! truncn pc0)) (env_fields h a) ++ stk, a, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) (take (truncn (vl_prog L !!! truncn pc0)) (env_fields h a) ++ stk) a e x h)]",
@@ -635,7 +635,7 @@ void step_PUSHFIELDS(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ (truncn n < length bl.(blk_fields))%nat}")]]
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (truncn n < length bl.(blk_fields))%nat}")]]
 [[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
               "{vl_operand L pc0 = Some n}",
@@ -656,7 +656,7 @@ void step_GETGLOBAL(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl wu, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn n = Some wu ∧\
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wu ∧\
                   ∃ qi li qu lu lr, inst_words h a = Some (qi, li) ∧ inst_words h wu = Some (qu, lu) ∧\
                     wsubst_levels h li lu = Some lr}",
                "{(1 ≤ stack_free L stk)%nat}")]]
@@ -676,7 +676,7 @@ void step_SUBSTINSTANCE(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ (truncn n < length bl.(blk_fields))%nat}",
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (truncn n < length bl.(blk_fields))%nat}",
                "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
@@ -726,7 +726,7 @@ void step_ENSURESTACKCAPACITY(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ first size be k bl, vl_operand L pc0 = Some first ∧\
                   vl_operand L (pc0 + 1) = Some size ∧ 0 ≤ first ∧ 1 ≤ size ∧ first + size + 2 ≤ 2 ^ 31 ∧\
-                  e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (truncn (k + first + 2 + size) ≤ length bl.(blk_fields))%nat}",
+                  e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (truncn (k + first + 2 + size) ≤ length bl.(blk_fields))%nat}",
                "{(length stk + truncn (vl_prog L !!! truncn (pc0 + 1)) + 3 ≤ vl_cap L)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 2, penv_stk (vl_prog L !!! truncn pc0) (vl_prog L !!! truncn (pc0 + 1)) (env_fields h e) a stk, w, e, x)} @ vm_state",
@@ -750,7 +750,7 @@ void step_PUSHENVACCMANY(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, an :: w :: rest, c, e, x)} @ vm_state>", "sz @ int<u64>")]]
 [[rc::requires("[vm_mem L (St pc0 (an :: w :: rest) c e x h)]", "[vm_state_ptr p]",
                "{0 < sz ≤ Max_young_wosize}", "{sz + 5 ≤ 2 ^ 31}",
-               "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
+               "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
                   (saved_ofs f1 + truncn sz ≤ length rest)%nat}",
                "{(2 ≤ stack_free L (an :: w :: rest))%nat}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
@@ -772,7 +772,7 @@ void rocq_makeswitchblock_save_small(struct vm_state *s, mlsize_t sz);
 [[rc::args("p @ &own<{(L, pc0, an :: w :: rest, c, e, x)} @ vm_state>", "sz @ int<u64>")]]
 [[rc::requires("[vm_mem L (St pc0 (an :: w :: rest) c e x h)]", "[vm_state_ptr p]",
                "{Max_young_wosize < sz}", "{sz + 5 ≤ 2 ^ 31}",
-               "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
+               "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
                   (saved_ofs f1 + truncn sz ≤ length rest)%nat}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
 [[rc::exists("A : {gmap blk loc}", "bs : blk", "h1 : {gmap blk block}", "saved : {list word}")]]
@@ -802,7 +802,7 @@ void rocq_makeswitchblock_save_shr(struct vm_state *s, mlsize_t sz);
 [[rc::args("p @ &own<{(L, pc0, an :: w :: rest, c, e, x)} @ vm_state>", "sz @ int<u64>")]]
 [[rc::requires("[vm_mem L (St pc0 (an :: w :: rest) c e x h)]", "[vm_state_ptr p]",
                "{sz + 5 ≤ 2 ^ 31}",
-               "{0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
+               "{0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
                   (saved_ofs f1 + truncn sz ≤ length rest)%nat}",
                "{(2 ≤ stack_free L (an :: w :: rest))%nat}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
@@ -890,7 +890,7 @@ void rocq_makeswitchblock_accu(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{x + 4} @ int<u64>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
                "{∃ n ba abl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ (truncn n < length abl.(blk_fields))%nat}",
+                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ (truncn n < length abl.(blk_fields))%nat}",
                "{0 ≤ x}", "{(truncn (x + 1) ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}", "{x + 4 ≤ Max_young_wosize}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (truncn (x + 1)) stk, WPtr b, e, x)} @ vm_state",
@@ -910,7 +910,7 @@ void rocq_makeaccu_small(struct vm_state *s, mlsize_t sz);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{x + 4} @ int<u64>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
                "{∃ n ba abl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ (truncn n < length abl.(blk_fields))%nat}",
+                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ (truncn n < length abl.(blk_fields))%nat}",
                "{0 ≤ x}", "{(truncn (x + 1) ≤ length stk)%nat}", "{Max_young_wosize < x + 4}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (truncn (x + 1)) stk, WPtr b, e, x)} @ vm_state",
@@ -933,7 +933,7 @@ void rocq_makeaccu_shr(struct vm_state *s, mlsize_t sz);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{x + 4} @ int<u64>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
                "{∃ n ba abl, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ (truncn n < length abl.(blk_fields))%nat}",
+                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ (truncn n < length abl.(blk_fields))%nat}",
                "{0 ≤ x}", "{(truncn (x + 1) ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (truncn (x + 1)) stk, WPtr b, e, x)} @ vm_state",
@@ -956,7 +956,7 @@ void rocq_makeaccu_fill(struct vm_state *s, mlsize_t sz);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
                "{∃ n ba abl c e' x' rest, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ (truncn n < length abl.(blk_fields))%nat ∧\
+                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ (truncn n < length abl.(blk_fields))%nat ∧\
                   0 ≤ x ≤ tagged_max ∧ drop (truncn (x + 1)) stk = WRet c :: e' :: WInt x' :: rest}",
                "{(2 ≤ stack_free L stk)%nat}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",

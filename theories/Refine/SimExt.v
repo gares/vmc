@@ -112,17 +112,17 @@ Section sim_ext.
       |pc stk accu3 env3 x h n w Hn Hn0 Hw
       |pc stk accu3 env3 x h first size w Hfirst Hsize Hf0 Hsz Hlen Hw
       |pc stk accu3 env3 x h n Hn Hn0 Hlen
-      |op n pc stk accu3 env3 x h be bl w Hmem -> Hbe Hw
-      |pc stk accu3 env3 x h n be bl w Hn Hn0 -> Hbe Hw
-      |op n pc stk accu3 env3 x h be bl w Hmem -> Hbe Hw
-      |pc stk accu3 env3 x h n be bl w Hn Hn0 -> Hbe Hw
+      |op n pc stk accu3 env3 x h be bl w Hmem -> Hbe Hbo Hw
+      |pc stk accu3 env3 x h n be bl w Hn Hn0 -> Hbe Hbo Hw
+      |op n pc stk accu3 env3 x h be bl w Hmem -> Hbe Hbo Hw
+      |pc stk accu3 env3 x h n be bl w Hn Hn0 -> Hbe Hbo Hw
       |pc stk accu3 env3 x h ofs Hofs
       |pc stk accu3 env3 x h nargs slot c Hnargs Hslot Hns Hlen Hc
       |op k pc stk accu3 env3 x h slot c Hmem Hslot Hks Hc
-      |pc stk accu3 env3 x h be tag f0 f1 e args -> Hbe
-      |pc stk accu3 env3 x h n b bl Hn Hn0 -> Hb Hlen
-      |op n pc stk accu3 env3 x h b bl w Hmem -> Hb Hw
-      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Hw
+      |pc stk accu3 env3 x h be tag f0 f1 e args -> Hbe Htg
+      |pc stk accu3 env3 x h n b bl Hn Hn0 -> Hb Hbo Hlen
+      |op n pc stk accu3 env3 x h b bl w Hmem -> Hb Hbo Hw
+      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Hbo Hw
       |op n pc stk accu3 env3 x h Hmem
       |op n pc stk accu3 env3 x h Hmem
       |pc stk accu3 env3 x h n Hn

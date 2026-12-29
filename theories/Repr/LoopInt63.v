@@ -555,13 +555,14 @@ Qed.
     of [hi_apply] or [hi_apply_g]. *)
 Lemma apply2_pre_of prog gdp pc stk a e x h n bg gbl g c :
   0 ≤ pc → operand prog pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg → h !! bg = Some gbl →
+  ordinary_block gbl →
   gbl.(blk_fields) !! Z.to_nat n = Some g → closure_code (St pc stk a e x h) g = Some c →
   0 ≤ x ≤ tagged_max → apply2_pre prog gdp pc h x.
 Proof.
-  move=> Hpc Ho Hn0 Hg Hb Hf Hcc Hx.
-  case: (closure_code_inv _ _ _ Hcc) => b [k [bl [Eg [Hk [Hbl Hc']]]]].
+  move=> Hpc Ho Hn0 Hg Hb Hgo Hf Hcc Hx.
+  case: (closure_code_inv_o _ _ _ Hcc) => b [k [bl [Eg [Hk [Hbl [Hbo Hc']]]]]].
   case: (operand_inv _ _ _ Ho) => _ Hl0. subst g.
-  exists n, bg, gbl, b, k, bl, c. simpl in Hbl. do 9 (split; first done). done.
+  exists n, bg, gbl, b, k, bl, c. simpl in Hbl. do 11 (split; first done). done.
 Qed.
 
 (** The precondition of the handlers of the checks (c/src/vm_int63.h),

@@ -27,11 +27,11 @@ Section appterm.
   Lemma hx_appterm_k_lookup op k pc stk b j e x x' h slot bl c :
     (op, k) ∈ [(APPTERM1, 1%nat); (APPTERM2, 2%nat); (APPTERM3, 3%nat)] →
     0 ≤ pc → prog !! Z.to_nat pc = Some slot → (k ≤ Z.to_nat slot ≤ length stk)%nat →
-    0 ≤ j → h !! b = Some bl → bl.(blk_fields) !! Z.to_nat j = Some (WCode c) → x' = x + Z.of_nat k - 1 →
+    0 ≤ j → h !! b = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat j = Some (WCode c) → x' = x + Z.of_nat k - 1 →
     handler_x prog op (St pc stk (ptr_word b j) e x h)
       (St c (take k stk ++ drop (Z.to_nat slot) stk) (ptr_word b j) (ptr_word b j) x' h).
   Proof.
-    move=> Hop ? ? ? ? Hb Hf ->. apply: hx_appterm_k => //; first by apply operand_lookup.
+    move=> Hop ? ? ? ? Hb Ho Hf ->. apply: hx_appterm_k => //; first by apply operand_lookup.
     by apply: (closure_code_ptr_word (St pc stk (ptr_word b j) e x h) b j bl c).
   Qed.
 End appterm.
@@ -52,7 +52,7 @@ Ltac pre_inv :=
   | H : (_, _) ∈ _ |- _ => mem_inv H
   | H : operand _ _ = Some _ |- _ => apply operand_inv in H; destruct H
   | H : closure_code _ _ = Some _ |- _ =>
-      apply closure_code_inv in H; destruct H as (? & ? & ? & ? & ? & ? & ?); subst
+      apply closure_code_inv_o in H; destruct H as (? & ? & ? & ? & ? & ? & ? & ?); subst
   end; simpl in *.
 
 Section pre_lemmas.
@@ -76,7 +76,7 @@ Section pre_lemmas.
     (op, n) ∈ [(ENVACC0, 2%nat); (ENVACC1, 3%nat); (ENVACC2, 4%nat); (ENVACC3, 5%nat);
                (PUSHENVACC0, 2%nat); (PUSHENVACC1, 3%nat); (PUSHENVACC2, 4%nat); (PUSHENVACC3, 5%nat)] →
     handler_x prog op (St pc stk a e x h) σ' →
-    ∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + n < length bl.(blk_fields))%nat.
+    ∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (Z.to_nat k + n < length bl.(blk_fields))%nat.
   Proof.
     move=> Hop Hh. mem_inv Hop; pre_inv; exists be, 0, bl; split_and!; try done;
       (have := lookup_lt_Some _ _ _ ltac:(eassumption)); simpl; lia.
@@ -86,7 +86,7 @@ Section pre_lemmas.
     op = ENVACC ∨ op = PUSHENVACC →
     handler_x prog op (St pc stk a e x h) σ' → c_ok prog op (St pc stk a e x h) →
     ∃ n be k bl, operand prog pc = Some n ∧ 0 ≤ n ∧
-      e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat (k + 2 + n) < length bl.(blk_fields))%nat ∧
+      e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (Z.to_nat (k + 2 + n) < length bl.(blk_fields))%nat ∧
       2 + n < 2 ^ 31.
   Proof.
     move=> [->|->] Hh Hc; pre_inv; exists n, be, 0, bl; split_and!; try operand_done;
@@ -96,7 +96,7 @@ Section pre_lemmas.
   Lemma pre_GETFIELD_n op n pc stk a e x h σ' :
     (op, n) ∈ [(GETFIELD0, 0%nat); (GETFIELD1, 1%nat)] →
     handler_x prog op (St pc stk a e x h) σ' →
-    ∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ (n < length bl.(blk_fields))%nat.
+    ∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (n < length bl.(blk_fields))%nat.
   Proof.
     move=> Hop Hh. mem_inv Hop; pre_inv; eexists _, _; split_and!; try done; by apply: lookup_lt_Some.
   Qed.
@@ -104,7 +104,7 @@ Section pre_lemmas.
   Lemma pre_GETFIELD pc stk a e x h σ' :
     handler_x prog GETFIELD (St pc stk a e x h) σ' →
     ∃ n b bl, operand prog pc = Some n ∧ 0 ≤ n ∧
-      a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
+      a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
   Proof. move=> Hh. pre_inv. do 3 eexists; split_and!; try operand_done; by apply: lookup_lt_Some. Qed.
 
   Lemma pre_POP pc stk a e x h σ' :
@@ -142,7 +142,7 @@ Section pre_lemmas.
     handler_x prog APPTERM1 (St pc stk a e x h) σ' → c_ok prog APPTERM1 (St pc stk a e x h) →
     ∃ slot w1 rest b k bl c, operand prog pc = Some slot ∧
       stk = w1 :: rest ∧ (1 ≤ Z.to_nat slot ≤ length stk)%nat ∧
-      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
+      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
       0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv. destruct stk as [|w1 rest]; [simpl in *; lia|].
@@ -152,7 +152,7 @@ Section pre_lemmas.
     handler_x prog APPTERM2 (St pc stk a e x h) σ' → c_ok prog APPTERM2 (St pc stk a e x h) →
     ∃ slot w1 w2 rest b k bl c, operand prog pc = Some slot ∧
       stk = w1 :: w2 :: rest ∧ (2 ≤ Z.to_nat slot ≤ length stk)%nat ∧
-      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
+      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
       0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv. destruct stk as [|w1 [|w2 rest]]; [simpl in *; lia|simpl in *; lia|].
@@ -162,7 +162,7 @@ Section pre_lemmas.
     handler_x prog APPTERM3 (St pc stk a e x h) σ' → c_ok prog APPTERM3 (St pc stk a e x h) →
     ∃ slot w1 w2 w3 rest b k bl c, operand prog pc = Some slot ∧
       stk = w1 :: w2 :: w3 :: rest ∧ (3 ≤ Z.to_nat slot ≤ length stk)%nat ∧
-      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
+      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
       0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv.

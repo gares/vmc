@@ -210,7 +210,7 @@ move=> Ha Hr Hb; inversion Ha; subst;
 - (* [Aid (RelKey n)] of the atom table: the payload is a block of tag 2 *)
   inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
   split => //; right.
-  inversion Hf as [| |? ? bk ws1 Hbk Hfs| | | | | | | | | | ]; subst.
+  inversion Hf as [| |? ? bk ws1 Hbk Htg Hfs| | | | | | | | | | ]; subst.
   inversion Hfs as [|? ? ? ? Hi Hnil1]; subst. inversion Hnil1; subst. inversion Hi; subst.
   (* the level, an operand of MAKEACCU, is below [2 ^ 31]: its immediate
      reads back as itself *)

@@ -36,7 +36,7 @@ int rocq_arr_is_accu(value v);
 [[rc::args("p @ &own<{(L, pc0, y :: rest, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 (y :: rest) a e x h)]",
                "{∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
                   ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧ arr_words_ok h op [a; y]}",
                "{(1 ≤ stack_free L (y :: rest))%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "w : word", "h2 : {gmap blk block}")]]
@@ -52,7 +52,7 @@ void rocq_ccall2(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, y :: z :: rest, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 (y :: z :: rest) a e x h)]",
                "{∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
                   ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 3%nat ∧ arr_words_ok h op [a; y; z]}",
                "{(1 ≤ stack_free L (y :: z :: rest))%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "w : word", "h2 : {gmap blk block}")]]
@@ -95,7 +95,7 @@ void rocq_ccall_jump3(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{arr_tested h a}",
                "{∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
                "{∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
                   ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 1%nat ∧\
                     (is_accu_word h a ≠ Some true → arr_words_ok h op [a])}",
                "{(1 ≤ stack_free L stk)%nat}")]]
@@ -116,7 +116,7 @@ void step_CHECKCAMLCALL1(struct vm_state *s);
                "{∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
                "{∃ y rest, stk = y :: rest ∧ (is_accu_word h a ≠ Some true → arr_tested h y) ∧\
                   ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
                   ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧\
                     (is_accu_word h a ≠ Some true → is_accu_word h y ≠ Some true → arr_words_ok h op [a; y])}",
                "{(1 ≤ stack_free L stk)%nat}")]]
@@ -137,7 +137,7 @@ void step_CHECKCAMLCALL2(struct vm_state *s);
                "{∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
                "{∃ y rest, stk = y :: rest ∧\
                   ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
                   ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧\
                     (is_accu_word h a ≠ Some true → arr_words_ok h op [a; y])}",
                "{(1 ≤ stack_free L stk)%nat}")]]
@@ -158,7 +158,7 @@ void step_CHECKCAMLCALL2_1(struct vm_state *s);
                "{∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
                "{∃ y z rest, stk = y :: z :: rest ∧ (is_accu_word h a ≠ Some true → arr_tested h y) ∧\
                   ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
-                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
                   ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 3%nat ∧\
                     (is_accu_word h a ≠ Some true → is_accu_word h y ≠ Some true → arr_words_ok h op [a; y; z])}",
                "{(1 ≤ stack_free L stk)%nat}")]]

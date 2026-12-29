@@ -22,14 +22,14 @@ Proof. split => -[w1 [w2 [w3 ->]]] /=. lia. Qed.
 
 Lemma prim_apply1_post prog gdp pc rest a e x h n bg gbl g c H2 :
   0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg →
-  h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
+  h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
   handler prog APPLY1 (St (pc + 1) (a :: rest) g e x h)
     (St c (a :: WRet (pc + 1) :: e :: WInt x :: rest) g g 0 h) →
   collect (g :: g :: a :: WRet (pc + 1) :: e :: WInt x :: rest ++ ir_list gdp) h H2 →
   ∃ σ', prim_apply1 prog gdp (St pc rest a e x h) σ' ∧
     rtc (gc_step_full gdp) σ' (St c (a :: WRet (pc + 1) :: e :: WInt x :: rest) g g 0 H2).
 Proof.
-  move=> Hpc Hn Hn0 Hg Hgbl Hf Hh Hc.
+  move=> Hpc Hn Hn0 Hg Hgbl Hgo Hf Hh Hc.
   have Hcc : closure_code (St pc rest a e x h) g = Some c.
   { inversion Hh; subst; try done;
     match goal with
@@ -43,14 +43,14 @@ Qed.
 
 Lemma prim_apply3_post prog gdp pc y1 y2 rest a e x h n bg gbl g c H2 :
   0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg →
-  h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
+  h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
   handler prog APPLY3 (St (pc + 1) (a :: y1 :: y2 :: rest) g e x h)
     (St c (a :: y1 :: y2 :: WRet (pc + 1) :: e :: WInt x :: rest) g g 2 h) →
   collect (g :: g :: a :: y1 :: y2 :: WRet (pc + 1) :: e :: WInt x :: rest ++ ir_list gdp) h H2 →
   ∃ σ', prim_apply3 prog gdp (St pc (y1 :: y2 :: rest) a e x h) σ' ∧
     rtc (gc_step_full gdp) σ' (St c (a :: y1 :: y2 :: WRet (pc + 1) :: e :: WInt x :: rest) g g 2 H2).
 Proof.
-  move=> Hpc Hn Hn0 Hg Hgbl Hf Hh Hc.
+  move=> Hpc Hn Hn0 Hg Hgbl Hgo Hf Hh Hc.
   have Hcc : closure_code (St pc (y1 :: y2 :: rest) a e x h) g = Some c.
   { inversion Hh; subst; try done;
     match goal with

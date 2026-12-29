@@ -293,13 +293,29 @@ Section switch.
   Global Existing Instance type_read_hdr_byte_inst | 0.
 
   (** Blocks of the heap are aligned. *)
+  Lemma block_hdr_aligned l n t : block_hdr l n t -∗ ⌜l `aligned_to` 8%nat⌝.
+  Proof.
+    rw /block_hdr. iIntros "[%col Hh]". rw /ty_own /=. iDestruct "Hh" as (v Hv Hly) "_".
+    iPureIntro. move: Hly. rw /has_layout_loc /aligned_to /offset_loc /=.
+    case: caesium_config.enforce_alignment => // H.
+    have Hs : ly_size value_ly = 8%nat by done. have Ha : ly_align u64 = 8%nat by done. rw Hs Ha in H.
+    have -> : l.2 = (l.2 + Z.of_nat 8%nat * -1) + 8 by lia.
+    apply: Z.divide_add_r; first exact H. done.
+  Qed.
+
   Lemma heap_own_aligned L h b blk :
     h !! b = Some blk → heap_own L h -∗ ⌜(addr_of L b) `aligned_to` 8%nat⌝ ∗ heap_own L h.
   Proof.
-    move=> Hlk. iIntros "Hh". unfold heap_own, block_own.
-    iDestruct (big_sepM_lookup_acc _ _ _ _ Hlk with "Hh") as "[[% [Hhdr Harr]] Hclose]".
-    rw !/(ty_own (array _ _))/=. iDestruct "Harr" as "(%Hly & Hb & Harr)".
-    iSplit; [done|]. iApply "Hclose". iFrame. iSplit; [done|]. iFrame. done.
+    move=> Hlk. iIntros "Hh". unfold heap_own.
+    iDestruct (big_sepM_lookup_acc _ _ _ _ Hlk with "Hh") as "[[% Hb] Hclose]".
+    case: (decide (ordinary_block blk)) => Ho.
+    - rw blk_own_ordinary //. iDestruct "Hb" as "[Hhdr Harr]".
+      rw !/(ty_own (array _ _))/=. iDestruct "Harr" as "(%Hly & Hb & Harr)".
+      iSplit; [done|]. iApply "Hclose". iSplit; [done|].
+      rw /block_own. iFrame. rw !/(ty_own (array _ _))/=. iFrame. done.
+    - rw blk_own_pseudo //. iDestruct (pseudo_own_open with "Hb") as (n t ?) "[Hhdr Hr]".
+      iDestruct (block_hdr_aligned with "Hhdr") as %Hal. iSplit; [done|].
+      iApply "Hclose". iSplit; [done|]. rw /pseudo_rest. by iApply "Hr".
   Qed.
 
   (** [v & 1] for a pointer to a block of the heap: blocks are aligned. *)

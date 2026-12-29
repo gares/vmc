@@ -47,13 +47,13 @@ Section switch_handlers.
   Context (prog : list Z).
 
   Lemma handler_switch_block' pc stk b e x h sizes tag fs ofs k :
-    0 ≤ pc → prog !! Z.to_nat pc = Some sizes → 0 ≤ sizes → h !! b = Some (Block tag fs) →
+    0 ≤ pc → prog !! Z.to_nat pc = Some sizes → 0 ≤ sizes → h !! b = Some (Block tag fs) → tag < 256 →
     k = pc + 1 + (sizes ≫ 8) + switch_idx tag → 0 ≤ k → prog !! Z.to_nat k = Some ofs →
     handler prog SWITCH (St pc stk (WPtr b) e x h) (St (pc + 1 + ofs) stk (WPtr b) e x h).
   Proof.
-    move=> ? ? ? ? -> ? ?.
+    move=> ? ? ? ? ? -> ? ?.
     apply: (h_switch_block prog pc stk (WPtr b) e x h sizes b tag fs (switch_idx tag) ofs) => //;
-      by apply operand_lookup.
+      first [by apply operand_lookup | rw /parray_tag; lia].
   Qed.
 
   Lemma handler_switch_int' pc stk n e x h sizes ofs k :

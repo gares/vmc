@@ -153,7 +153,7 @@ Section sim_switch.
     ∃ ba abl, ir_atoms gdp = WPtr ba ∧ h !! ba = Some abl ∧ (na ≤ length abl.(blk_fields))%nat.
   Proof using Type.
     move=> [_ [[|N] [HN Hr]]] Hna; first lia.
-    inversion Hr as [| |t fs b ws Hb Hfs| | | | | | | | | | ]; subst.
+    inversion Hr as [| |t fs b ws Hb Htg Hfs| | | | | | | | | | ]; subst.
     exists b, (Block default_tag ws). split=> //. split=> //=.
     rw -(Forall2_length _ _ _ Hfs) /= length_map length_seq. done.
   Qed.
@@ -164,7 +164,7 @@ Section sim_switch.
     repr_val m h (rel_atom n) w.
   Proof using Type.
     move=> [_ [N [_ HN]]] Eat Hba Hw. rw Eat in HN.
-    inversion HN as [| |t fs b ws Hb Hfs| | | | | | | | | | ]; subst.
+    inversion HN as [| |t fs b ws Hb Htg Hfs| | | | | | | | | | ]; subst.
     rw Hba in Hb. case: Hb => Eabl; subst abl. simpl in Hw.
     have [u Hu] : is_Some (map rel_atom (seq 0 N) !! n).
     { apply/lookup_lt_is_Some. rw (Forall2_length _ _ _ Hfs). exact: lookup_lt_Some Hw. }
@@ -180,7 +180,7 @@ Section sim_switch.
     repr_val m h v (WPtr b) → h !! b = Some bl → M.is_accu v = (bl.(blk_tag) =? Closure_tag).
   Proof.
     move=> Hsi Hv Hb.
-    inversion Hv as [|t|t fs b' ws Hb' _ _|cp info env b' c ws Hb' _ _ _|k Hk|cp b' c Hb' _ _|
+    inversion Hv as [|t|t fs b' ws Hb' _ _ _|cp info env b' c ws Hb' _ _ _|k Hk|cp b' c Hb' _ _|
                     |cps env i b' cs ws Hb' _ _ _ _ _|cps b' cs Hb' _ _|l b' Hl| |? ? b' ? ? Hb' _ _ _|? b' Hb' _]; subst;
       try (rw Hb' in Hb; case: Hb => <-); rw /M.is_accu.
     - done.
@@ -203,7 +203,7 @@ Section sim_switch.
     repr_val m h v w → word_tag h w = Some t → tag_of v = Some t' → t = t'.
   Proof.
     move=> Hsi.
-    case=> [n|t0|tg fs b ws Hb _ _|cp info env b c ws Hb _ _ _|k Hk|cp b c Hb _ _|cp c _
+    case=> [n|t0|tg fs b ws Hb _ _ _|cp info env b c ws Hb _ _ _|k Hk|cp b c Hb _ _|cp c _
            |cps env i b cs ws Hb _ _ _ _ _|cps b cs Hb _ _|l b Hl|n|es d b ws wd Hb _ _ _|op b Hb _] /=;
       rw ?Hb /=; try congruence.
     - by move=> [<-] [<-].
@@ -226,7 +226,7 @@ Section sim_switch.
     repr_val m h u f1 → (∀ k, u ≠ Vforeign k) → M.tailrec_field u = Some tc →
     saved_ofs f1 = if tc then 0%nat else 3%nat.
   Proof.
-    move=> Hr; case: Hr => [n|t|t fs b ws _ _ _|cp info env b c ws _ _ _ _|k _|cp b c _ _ _|cp c _
+    move=> Hr; case: Hr => [n|t|t fs b ws _ _ _ _|cp info env b c ws _ _ _ _|k _|cp b c _ _ _|cp c _
              |cps env i b cs ws _ _ _ _ _ _|cps b cs _ _ _|l b _|n|es d b ws wd _ _ _ _|op b _ _] Hk //= [<-] //;
       try by rw /ptr_word; case_bool_decide.
     - case En: (PrimInt63.eqb n 1).
@@ -242,7 +242,7 @@ Section sim_switch.
     (∀ k, field a2 1 ≠ Some (Vforeign k)) →
     M.saved_stack a2 sp n = Some saved2 → repr_val m h1 saved2 sv.
   Proof.
-    move=> Hsi. case=> [|sz ba abl f1 bs Hsz -> Hba Hf1 Hlen Hbs] Ha Hst Hnf /=.
+    move=> Hsi. case=> [|sz ba abl f1 bs Hsz -> Hba Hbo Hf1 Hlen Hbs] Ha Hst Hnf /=.
     - case=> <-. exact: RAtom.
     - case: sz Hsz Hlen Hbs => [|sz] Hsz Hlen Hbs; first lia.
       rw /M.saved_stack /M.is_tailrec_switch.
@@ -252,7 +252,7 @@ Section sim_switch.
       have Hofs := saved_ofs_repr _ _ _ _ Hu (λ k E, Hnf k (eq_trans Ef (f_equal Some E))) Etc.
       case Es: M.slice => [ws|] // [<-]. case: (M.slice_inv _ _ _ _ Es) => -> _.
       rw -Hofs.
-      apply: RBlock; first exact: lookup_insert_eq.
+      apply: RBlock; [exact: lookup_insert_eq|done| |].
       apply: (repr_vals_weaken (insert_subseteq _ _ _ Hbs)). apply: repr_items_vals.
       apply: Forall2_take. exact: Forall2_drop.
       exact: store_inv_fresh Hsi Hbs.
@@ -310,15 +310,15 @@ Section sim_switch.
       exists s', m'. split=> //. split=> //. exact: repr_gd_ext Hroot Hgd. }
     case: Hh Hfix => {op σ0 σ'}
       [pc stk accu3 env3 x h tofs sofs annot sz bm tm fm atom t bg gbl a sv h1 bt bw bz ba bc
-         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Htm Hatom Ht Ht6 Ht7 Egd Hbg Hgo Hann Hsave Hnd Hfresh _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
       |pc stk accu3 env3 x h ofs Hofs _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
-      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hbo Hw Hlen _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
       |pc stk accu3 env3 x h size Hsize _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
-      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
-      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
-      |pc stk accu3 env3 x h n ba abl w b c e x' rest Hn Hn0 Hx0 Eat Hba Hw Hdrop Hb
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hgo Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hgo Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h n ba abl w b c e x' rest Hn Hn0 Hx0 Eat Hba Hbo Hw Hdrop Hb
          Hfix pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
-      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Htg Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Hbo Htg Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
       |pc stk accu3 env3 x h n bm fm atom t ba bc Hn Hn0 -> Hbm Hatom Ht Ht6 Ht7 Nab Hba Hbc
          _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
       |||||||||||||| |]; try subst x.
@@ -355,10 +355,10 @@ Section sim_switch.
       + exact: repr_stack_weaken Hsub Hst.
       + apply: RClos; [by lookup_at|done| |exact: Nc Fc].
         constructor; last done.
-        apply: RBlock; [by lookup_at| |exact: Nc Fa].
+        apply: RBlock; [by lookup_at|done| |exact: Nc Fa].
         constructor; first exact: repr_val_weaken Hsub Ha.
         constructor; last done.
-        apply: RBlock; [by lookup_at| |exact: Nc Fz].
+        apply: RBlock; [by lookup_at|done| |exact: Nc Fz].
         constructor; first by apply: RCode; [lookup_at| |exact: Nc Ft].
         constructor; first by apply: RCode; [lookup_at| |exact: Nc Fw].
         constructor; first exact: repr_val_weaken Hsub Ha2.
@@ -442,7 +442,7 @@ Section sim_switch.
       + exact: repr_stack_weaken Hsub Hst.
       + apply: RClos; [exact: lookup_insert_eq|done| |exact: Ncc].
         constructor; last done.
-        rw /proj_atom. apply: RBlock; [| |exact: Nca].
+        rw /proj_atom. apply: RBlock; [|done| |exact: Nca].
         * rw lookup_insert_ne; last by move=> E; apply: Nab; rw E.
           rw lookup_insert_eq. reflexivity.
         * constructor.

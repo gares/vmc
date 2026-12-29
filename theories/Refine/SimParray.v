@@ -112,9 +112,9 @@ Section sim_parray.
         move=> t fs.
         repeat match goal with |- context [match ?x with _ => _ end] =>
           let E := fresh "E" in destruct x eqn:E end; move=> //= [<- <-] _; subst; done. }
-      subst v. inversion Hv as [| |? ? p ws Hp Hfs Hnp| | | | | | | | | |]; subst.
+      subst v. inversion Hv as [| |? ? p ws Hp Htg Hfs Hnp| | | | | | | | | |]; subst.
       inversion Hfs as [|? wk ? ? Hk Hnil]; subst. inversion Hnil; subst.
-      inversion Hk as [| |? ? k wsk Hkb Hfk Hnk| | | | | | | | | |]; subst.
+      inversion Hk as [| |? ? k wsk Hkb Htg2 Hfk Hnk| | | | | | | | | |]; subst.
       inversion Hfk as [|? war ? ? Har Hfk']; subst.
       inversion Hfk' as [|? wd ? ? Hd Hnil']; subst. inversion Hnil'; subst.
       have [l' [El Hl]] := arr_elems_repr _ _ _ _ Har.
@@ -166,7 +166,7 @@ Section sim_parray.
     unref h t → word_blk w ≠ Some t → repr_val m h v w → repr_val m (delete t h) v w.
   Proof.
     move=> Ht Hw H. move: H Hw.
-    elim/repr_val_ind' => [n|tg|tg fs b ws Hb _ IH Hn|cp info env b c ws Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
+    elim/repr_val_ind' => [n|tg|tg fs b ws Hb Htg _ IH Hn|cp info env b c ws Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
                           |cps env i b cs ws Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n
                           |es d b ws wd Hb _ IH Hd IHd Hn|op b Hb Hn] Hw.
     all: try (by constructor).
@@ -280,7 +280,7 @@ Section sim_parray_step.
     ocaml_prim_word h wf op → nth_error gd j = Some (Vcamlprim op') → op' = op.
   Proof using.
     move=> [Hg _] Ebg Hbg Hj Hpw Eg. rw Ebg in Hg.
-    inversion Hg as [| |? ? ? ws Hb Hfs _| | | | | | | | | |]; subst.
+    inversion Hg as [| |? ? ? ws Hb Htg Hfs _| | | | | | | | | |]; subst.
     rw Hbg in Hb. case: Hb => ?; subst gbl.
     have [w' [Hw' Hv]] := Forall2_lookup_l _ _ _ _ _ Hfs (eq_trans (eq_sym (nth_error_lookup _ _)) Eg).
     rw /= Hj in Hw'. case: Hw' => ?; subst w'.
@@ -330,7 +330,7 @@ Section sim_parray_step.
         have Hwf := proj1 (Forall_lookup _ _) Hall _ _ Hwj.
         by rw (is_accu_repr acc_pc fw _ _ _ _ _ Hsi Hvw Hwf) in Hv. }
       rw Hnf.
-      inversion Hcall as [? ? ? ? ? ? n' bg gbl wf op0 h1 w h2 Hn' Hn0 Hbg Hgbl Hwf Hpw Hna Hlen Hcol Hres];
+      inversion Hcall as [? ? ? ? ? ? n' bg gbl wf op0 h1 w h2 Hn' Hn0 Hbg Hgbl Hgo Hwf Hpw Hna Hlen Hcol Hres];
         subst.
       rw (fetch_count_of _ _ _ Hn' Hn0) in En. case: En => <-.
       case Eg: (nth_error gd (Z.to_nat n')) => [g|] //. case: g Eg => // op1 Eg.
@@ -378,7 +378,7 @@ Section sim_parray_step.
     rw /M.step; cbn [M.st_pc]. have := decode_mkparray _ _ Hlit Hop. rw Z.sub_add => /(_ Htag) ->.
     cbn beta iota zeta. rw /M.exec. cbn iota.
     case: accu Ha => // - [|tp|tp] // [|vel [|dv [|? ?]]] Ha //; case: vel Ha => // - [|?|?] // es Ha [<-].
-    inversion Ha as [| |? ? ? ws Hkb Hfs Nk| | | | | | | | | |]; subst.
+    inversion Ha as [| |? ? ? ws Hkb Htg Hfs Nk| | | | | | | | | |]; subst.
     rw Hk in Hkb. case: Hkb => ?; subst ws.
     inversion Hfs as [|? ? ? ? Hel Hfs1]; subst. inversion Hfs1 as [|? ? ? ? Hd Hnil]; subst.
     have [l' [El' Hes]] := arr_elems_repr _ _ _ _ _ _ Hel. rw El in El'. case: El' => ?; subst l'.
