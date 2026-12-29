@@ -264,15 +264,39 @@ Local Ltac wf_start :=
 
 Lemma handler_wf prog op σ σ' lw : handler prog op σ σ' → GC.wf_ptrs σ lw → GC.wf_ptrs σ' lw.
 Proof.
-  case=> *; wf_start; wf_goal.
+  case=> *.
+  1-6: wf_start; wf_goal.
+  1-6: wf_start; wf_goal.
+  all: wf_start; wf_goal.
 Qed.
 
 Lemma handler_x_wf prog op σ σ' lw : handler_x prog op σ σ' → GC.wf_ptrs σ lw → GC.wf_ptrs σ' lw.
-Proof. case=> *; wf_start; do_collects; wf_goal. Qed.
+Proof.
+  case=> *.
+  1-5: wf_start; do_collects; wf_goal.
+  1-5: wf_start; do_collects; wf_goal.
+  1-5: wf_start; do_collects; wf_goal.
+  all: wf_start; do_collects; wf_goal.
+Qed.
 
 Lemma handler_y_wf prog acc gdp op σ σ' : handler_y prog acc gdp op σ σ' →
   GC.wf_ptrs σ (ir_list gdp) → GC.wf_ptrs σ' (ir_list gdp).
-Proof. case=> *; wf_start; do_collects; wf_goal. Qed.
+Proof.
+  case=> *.
+  1: wf_start; do_collects.
+  1: apply: wf_ptrs_intro; [okw_mem|].
+  1: do 2 (apply: heap_ptrs_insert'; [| by simplify_map_eq | okw_mem]).
+  1: repeat (apply: heap_ptrs_insert'; [| by simplify_map_eq | okw_mem]); try assumption.
+  1: wf_start; do_collects; wf_goal.
+  1: wf_start; do_collects; wf_goal.
+  1-3: wf_start; do_collects; wf_goal.
+  1-3: wf_start; do_collects; wf_goal.
+  1-3: wf_start; do_collects; wf_goal.
+  1-3: wf_start; do_collects; wf_goal.
+  1-3: wf_start; do_collects; wf_goal.
+  1-3: wf_start; do_collects; wf_goal.
+  all: wf_start; do_collects; wf_goal.
+Qed.
 
 Lemma okw_union_r (m h : gmap blk block) w : okw h w → okw (m ∪ h) w.
 Proof. move=> H b Hb. apply/lookup_union_is_Some. right. exact: H. Qed.
