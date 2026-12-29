@@ -102,7 +102,7 @@ Section safe_parray.
     - move=> l b Hl _. case: Hsi => _ Hc. case: (Hc _ _ Hl) => ? [? [? [_ [Hb _]]]].
       eexists. split; first exact: Hb. done.
     - move=> es d b ws wd Hb _ _ _ _. eexists. split; first exact: Hb. done.
-  Admitted.
+  Admitted. (* INTERFACE: to remove *)
 
   (** CHECKCAMLCALL*: the jump or the call. *)
   Lemma progress_ccall {m} op kk p sp accu env extra sto stk a e h o :
