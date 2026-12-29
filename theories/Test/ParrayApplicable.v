@@ -19,16 +19,14 @@
 
     - [Lits]: an environment with the literals built by MAKEBLOCK only.
       Every check holds ([lits_ok]), and the machine runs them.
-    - [All]: an environment with all of them. [lit_check], [prog_smallb]
-      and [stack_ok_fast] hold; [load_check] and [link_check_on] do not
-      ([all_checks]), and the machine computes the expected values
-      ([all_runs]). [load_check] fails on the global data
+    - [All]: an environment with all of them. [lit_check],
+      [link_check_on], [prog_smallb] and [stack_ok_fast] hold;
+      [load_check] does not ([all_checks]), and the machine computes the
+      expected values ([all_runs]). [load_check] fails on the global data
       [Vcamlprim op] of the OCaml functions (every program has the one of
       [copy], through the linked body of [l_blob]) and on [Varray]
       values ([Load.plain] is [false] on both: the loader does not lay
-      them out yet). [link_check_on] fails on [evals_fun] for the linked
-      bodies that apply an operation ([EvalFun.eval_ok_fun] gives [None]
-      on [Lcamlprim]). *)
+      them out yet). *)
 
 (** The program, defined before the imports of MetaRocq and VMC, whose
     notations hide the syntax of array literals. *)
@@ -222,10 +220,10 @@ Definition ts : list term := Eval vm_compute in
   List.map (body_of Σ) [q_mk1; q_mk2; q_mk3; q_mk5; q_nest; q_fun; q_blob; q_empty;
                         q_ops; q_len; q_lenc; q_dget].
 
-(** [lit_check], [prog_smallb] and [stack_ok_fast] hold; [load_check] and
-    [link_check_on] do not (see the header). *)
+(** [lit_check], [link_check_on], [prog_smallb] and [stack_ok_fast]
+    hold; [load_check] does not (see the header). *)
 Example all_checks :
-  List.map (checks Σ tab) ts = List.repeat (Some [true; false; false; true; true]) 12%nat.
+  List.map (checks Σ tab) ts = List.repeat (Some [true; false; true; true; true]) 12%nat.
 Proof. vm_compute. reflexivity. Qed.
 
 (** The machine computes the operations: [l_ops] and [d_get] are [O],

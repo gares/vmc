@@ -1,26 +1,35 @@
 (** * [eval_ok] as a function with fuel
 
     The simulation (Sim.v) takes its evaluations in [eval_ok]: the rules
-    of Lambda/Eval.v with the two conditions that the VM leaves to typing
+    of Lambda/Eval.v with the three conditions that the VM leaves to typing
     (a branch binds as many variables as the matched block has fields; the
-    tag of a projected block is below 245). [eval_ok_fun] computes such
-    evaluations, testing these conditions, and [eval_ok_fun_sound] says
+    tag of a projected block is below 245; no tested argument of the
+    fallback of an operation on arrays is the bare function [S i] of a
+    block of fixpoints). [eval_ok_fun] computes such evaluations, testing
+    these conditions, and [eval_ok_fun_sound] says
     that its results are in [eval_ok]. It is [ConvFun.eval_fun] with these
     tests and without cofixpoints: it builds them but returns [None] where
-    one is applied, matched or projected, and it does not compute the
-    operations on arrays (it returns [None] on them). The linker (Link.v) uses it to
+    one is applied, matched or projected. The linker (Link.v) uses it to
     check that the body of a constant evaluates. *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
-From VMC.Spec Require Import PrimOps.
+From VMC.Spec Require Import PrimOps ArrOps.
 From VMC.Lambda Require Import Syntax Eval.
 From VMC.Compile Require Import Bytegen Sim.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Open Scope nat_scope.
+
+(** [false] on the bare function [S i] of a block of fixpoints:
+    [ok_camlprim_accu] requires that no tested argument is one. *)
+Definition not_rec_fix (v : value) : bool :=
+  match v with Vfix _ _ (S _) [] => false | _ => true end.
+
+Lemma not_rec_fix_spec v : not_rec_fix v -> forall ρ' defs i, v <> Vfix ρ' defs (S i) [].
+Proof. by case: v => // ρ defs [|i] [|? ?] // _ ρ' defs' j [_ _ <-]. Qed.
 
 Section EvalOkFun.
 Context (G : ctable).
@@ -134,7 +143,21 @@ Fixpoint eval_ok_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value
       | Some vs, Some vd => Some (Varr vs vd)
       | _, _ => None
       end
-    | Lcamlprim _ _ _ _ => None
+    | Lcamlprim _ _ _ [] => None
+    | Lcamlprim kn u op (p :: args) =>
+      match eval_ok_args_fun n ρ args with
+      | Some vs =>
+        let tested := firstn (arr_ntested op) vs in
+        if existsb is_closure_val tested then
+          if forallb not_rec_fix tested then
+            match u, G kn, inst_eval (cur_inst ρ) u, eval_ok_fun n ρ p with
+            | _ :: _, Some BCconstant, Some u', Some vp => Some (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs))
+            | _, _, _, _ => None
+            end
+          else None
+        else option_map value_of_arr_res (ArrOps.arr_eval val_int val_arr op vs)
+      | None => None
+      end
     end
   end
 
@@ -256,7 +279,16 @@ split; [|split].
       by apply: ok_prim_accu Eg; [apply: IHa | rw Hi].
   + case Ea: eval_ok_args_fun => [vs|] //; case Ed: eval_ok_fun => [vd|] // [<-].
     exact: ok_parray (IHa _ _ _ Ea) (IHe _ _ _ Ed).
-  + done.
+  + case: args => [|p args] //.
+    case Ea: (eval_ok_args_fun n ρ args) => [vs|] //=.
+    case: ifP => Hc.
+    * case: ifP => // Hf.
+      case: uP => [|l u] //; case Eg: (G kn) => [[]|] //.
+      case Eu: (inst_eval _ _) => [u'|] //; case Ep: eval_ok_fun => [vp|] // [<-].
+      apply: ok_camlprim_accu Eg Eu => //; [exact: IHe Ep|exact: IHa Ea|].
+      by apply/Forall_forall => x Hx; apply: not_rec_fix_spec; move/forallb_forall: Hf; apply.
+    * case Er: ArrOps.arr_eval => [r|] //= [<-].
+      by apply: ok_camlprim Er; [exact: IHa Ea|rw Hc].
 - move=> ρ [|l ls] vs /=; first by case=> <-; constructor.
   case El: eval_ok_fun => [v|] //; case Els: eval_ok_args_fun => [vs'|] // [<-].
   by constructor; auto.
