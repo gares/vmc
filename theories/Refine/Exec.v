@@ -909,7 +909,7 @@ Definition exec_adopt (σ : state) : option state :=
   end.
 
 Lemma prim_of_ok h wf op : prim_of h wf = Some op → ocaml_prim_word h wf op.
-Proof.
+Proof using Type.
   rw /prim_of. case: wf => // b. case Eb: (h !! b) => [[t fs]|] //.
   case: fs Eb => [|w [|? ?]] Eb //; last by case: w Eb.
   case: w Eb => // i Eb.
@@ -920,7 +920,7 @@ Qed.
 
 Lemma exec_call_result_ok op h ws w h2 :
   exec_call_result op h ws = Some (w, h2) → arr_call_result op h ws w h2.
-Proof.
+Proof using Type.
   rw arr_call_result_unseal /arr_call_result_def /exec_call_result.
   case: (arr_eval_words op h ws) => [[v|i|l d]|] //= => [[<- <-]|[<- <-]|] //.
   have Hout : arr_set_outb op h ws = true ↔ arr_set_out op h ws.
@@ -936,7 +936,7 @@ Proof.
 Qed.
 
 Lemma exec_ccall_ok k nt σ σ' : exec_ccall k nt σ = Some σ' → ccall_step prog gdp k nt σ σ'.
-Proof.
+Proof using Type.
   case: σ => pc stk a e x h /=. case Ex: existsb.
   - case E: (opd pc) => [ofs|] //= [<-]. move: Ex => /existsb_exists [w [/list_elem_of_In Hw /bool_decide_eq_true Hacc]].
     exact: cc_accu Hw Hacc E.
@@ -955,7 +955,7 @@ Proof.
 Qed.
 
 Lemma no_refb_ok ws h t : no_refb ws h t = true → no_ref ws h None t.
-Proof.
+Proof using Type.
   rw /no_refb => /andb_prop [/forallb_forall H1 /forallb_forall H2]. split.
   - move=> w /list_elem_of_In Hw. exact: bool_decide_eq_true_1 (H1 w Hw).
   - move=> b bl w Hb _ /list_elem_of_In Hw.
@@ -964,7 +964,7 @@ Proof.
 Qed.
 
 Lemma exec_adopt_ok σ σ' : st_pc σ - 1 ∈ lit → exec_adopt σ = Some σ' → handler_pa prog lit acc gdp MAKEBLOCK1 σ σ'.
-Proof.
+Proof using Type.
   case: σ => pc stk a e x h /= Hl. guards. case: a => [?|k|?|?|?|? ?] //.
   case Ek: (h !! k) => [[[|t|t] [|war [|d [|? ?]]]]|] //=.
   case El: (arr_elems h war) => [l|] //=. guards. move=> [<-].
@@ -997,7 +997,7 @@ Fixpoint exec_run (fuel : nat) (σ : state) : option state :=
   end.
 
 Lemma exec_step_ok σ σ' : exec_step σ = Some σ' → vm_step_pa prog lit acc gdp σ σ'.
-Proof.
+Proof using Type.
   rw /exec_step. case Ew: (opd (st_pc σ)) => [w|] //=. case Eo: (Machine.opcode_of_word w) => [op|] //=.
   guards. subst w. case El: (_ && _) => H; left; exists op; split=> //.
   - move: El => /andb_prop [/bool_decide_eq_true Ew1 /andb_prop [/bool_decide_eq_true Hl _]].
