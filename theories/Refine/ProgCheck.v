@@ -250,10 +250,41 @@ Fixpoint code_targets (c : code) (fuel : nat) (q : Z) : option (list Z) :=
       end
   end.
 
+(** The starts of the instructions decoded one after the other from [q],
+    as [code_targets] walks them. *)
+Fixpoint code_bounds (c : code) (fuel : nat) (q : Z) : option (list Z) :=
+  if Z.of_nat (length c) <=? q then Some [] else
+  match fuel with
+  | O => None
+  | S f =>
+      match decode c (Cpos q) with
+      | Some (i, p') =>
+          let next := if i is Iswitch nc nb then p' + nc + nb else p' in
+          if q <? next then
+            if code_bounds c f next is Some bs then Some (q :: bs) else None
+          else None
+      | None => None
+      end
+  end.
+
+Definition lit_bounds (c : code) : gset Z := list_to_set (default [] (code_bounds c (length c) 0)).
+
+(** A position where control may enter: an instruction start of the
+    sequential decoding, not inside a literal sequence. *)
+Definition lit_good (c : code) (S : gset Z) (q : Z) : bool := bool_decide (q ∈ S) && negb (lit_inner c q).
+
+Definition lit_goodB (c : code) (q : Z) : bool :=
+  if clit c is [] then true else lit_good c (lit_bounds c) q.
+
+(** The entry 0, the targets of the instructions and the code pointers of
+    the global data are good, and every literal sequence starts at an
+    instruction start. *)
 Definition lit_entries_ok (c : code) (gd : list value) : bool :=
-  negb (lit_inner c 0) &&
-  (if code_targets c (length c) 0 is Some ts then forallb (λ q, negb (lit_inner c q)) ts else false) &&
-  forallb (vb (λ q, negb (lit_inner c q))) gd.
+  let S := lit_bounds c in
+  lit_good c S 0 &&
+  (if code_targets c (length c) 0 is Some ts then forallb (lit_good c S) ts else false) &&
+  forallb (vb (lit_good c S)) gd &&
+  forallb (λ p, bool_decide (lit_start c p ∈ S)) (clit c).
 
 Definition lit_check (c : code) (gd : list value) : bool :=
   forallb (lit_at_ok c) (clit c) && (if clit c is [] then true else lit_entries_ok c gd).
@@ -324,4 +355,16 @@ rw -fetch_in_eq -fetch_labels_in_eq -need_at_with_ok sweeps_in_ok -/(need_table 
 rw -entry_ok_with_ok -decode_with_ok => /andb_prop [/forallb_forall Hb Hm].
 split; first exact: Hm.
 move=> q /orb_prop [|] /existsb_exists [x [Hx /Z.eqb_eq ->]]; apply: Hb; apply/in_app_iff; by [left|right].
+Qed.
+
+(** The code positions where the conversion test re-enters the machine
+    are good. *)
+Definition reentry_lit_check (c : code) (bounds frags : list Z) : bool :=
+  forallb (lit_goodB c) (bounds ++ frags).
+
+Theorem reentry_lit_check_ok c bounds frags : reentry_lit_check c bounds frags = true ->
+  forall q, with_frags (fun q => existsb (Z.eqb q) bounds) frags q = true -> lit_goodB c q = true.
+Proof.
+rw /reentry_lit_check => /forallb_forall Hb q /orb_prop [|] /existsb_exists [x [Hx /Z.eqb_eq ->]];
+  apply: Hb; apply/in_app_iff; by [left|right].
 Qed.
