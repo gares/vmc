@@ -332,7 +332,7 @@ with an extended constructor tag, >= 245, with arguments: Rocq 9.3.0's
 which is in 9.3.1 and which the model mirrors: it no longer occurs since
 the switch runs 9.3.1; also the `Vm.decompose_vfun2` anomaly on a fixpoint
 body without a leading lambda, in 9.3.0 and 9.3.1), `SKIP` (outside the fragment: casts,
-floats, strings and arrays, primitive operations outside the 30 of `PrimOps.prim_op`, universe-polymorphic inductive types, let-ins in constructor arguments
+floats and strings, primitive operations outside the 30 of `PrimOps.prim_op` and the six on arrays, universe-polymorphic inductive types, let-ins in constructor arguments
 or indices, cofixpoints outside `Translate.cofix_eta_ok`, e.g. with a type
 that is a constant), `DISAGREE` (unexplained; counted as a failure). Current results
 on the switch's Rocq 9.3.1: 388 pairs in the seven files before `Int63Pairs.v`, each for both problems;
@@ -362,7 +362,13 @@ a Rocq built by `scripts/vmbuild.sh` (below), whose live heap it reads and
 whose interpreter it re-enters. The design, the verdicts and the corpus are
 described in [tools/difftest/conv3/README.md](tools/difftest/conv3/README.md),
 and the results in
-[tools/difftest/conv3/RESULTS.md](tools/difftest/conv3/RESULTS.md).
+[tools/difftest/conv3/RESULTS.md](tools/difftest/conv3/RESULTS.md) (on
+2026-12-29, with primitive arrays: 864 pairs, among them the 42 of
+`tools/difftest/conv3/ArrayPairs.v`, 1720 `AGREE`, 2 `KNOWN`, 6 `OUTSIDE`,
+0 `DIFF` on each of `switch` and `hybrid`). The plugin reads an array
+handle with `Parray.to_array`, as `Vconv` does; it assumes, without
+checking it, that the heap of each re-entry has no dangling pointer
+(`so_ptrs`).
 
 Setup:
 - Build a variant first: `scripts/vmbuild.sh switch` or `hybrid`. A build
@@ -424,7 +430,7 @@ switch's Rocq (also 9.3.1 at the same pin, threaded code) when it is not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/vmbuild.sh [stock\|hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp\|audit\|extracted\|vmc\|extracted-nat\|vmc-nat]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py) (`stock`: upstream's, unchanged), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` and the verified files it compiled (`vm_*.c`, `vm_*.h` in `_build`) are `c/src`'s (in the `audit` variant, apart from the lines it adds, which end in `/* VMC audit */`), and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build-931` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`). The variant `audit` is `hybrid-regs` with a check: every instruction that still runs Rocq's own code (floats, and the `CHECKCAMLCALL*` of arrays and strings; the thirty `CHECK<OP>INT63` of primitive integers (`vm_int63.c`), `SUBSTINSTANCE` and the cofixpoint instructions `CLOSURECOFIX`, `SETFIELD` and the cofixpoint cases of `MAKESWITCHBLOCK` and `PROJ` are verified) stops the process with `VMC AUDIT: unverified code executed: NAME`. A file that compiles on this build ran only verified handlers. The variants `extracted` (Rocq's interpreter) and `vmc` (the interpreter of `hybrid-regs`) replace Rocq's bytecode compiler by the extracted compiler of `theories/Compile/` ([tools/vmcompiler](tools/vmcompiler/README.md)): the script builds the extraction in this repository, copies it and the glue into the copy's `kernel/` and applies `tools/vmcompiler/rocq-kernel.patch`. `extracted-nat` and `vmc-nat` do the same with the extraction that keeps `nat` and `Z` as inductive types. At run time `VMC_COMPILER` chooses the compiler (`model`, the default, `strict`, `check` or `stock`) and `VMC_COMPILER_STATS=FILE` collects how many terms each compiler compiled |
+| `scripts/vmbuild.sh [stock\|hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp\|audit\|extracted\|vmc\|extracted-nat\|vmc-nat]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py) (`stock`: upstream's, unchanged), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` and the verified files it compiled (`vm_*.c`, `vm_*.h` in `_build`) are `c/src`'s (in the `audit` variant, apart from the lines it adds, which end in `/* VMC audit */`), and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build-931` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`). The variant `audit` is `hybrid-regs` with a check: every instruction that still runs Rocq's own code (floats, and `CHECKCAMLCALL3` of strings; the thirty `CHECK<OP>INT63` of primitive integers (`vm_int63.c`), the four `CHECKCAMLCALL*` of arrays (`vm_parray.c`), `SUBSTINSTANCE` and the cofixpoint instructions `CLOSURECOFIX`, `SETFIELD` and the cofixpoint cases of `MAKESWITCHBLOCK` and `PROJ` are verified) stops the process with `VMC AUDIT: unverified code executed: NAME`. A file that compiles on this build ran only verified handlers. The variants `extracted` (Rocq's interpreter) and `vmc` (the interpreter of `hybrid-regs`) replace Rocq's bytecode compiler by the extracted compiler of `theories/Compile/` ([tools/vmcompiler](tools/vmcompiler/README.md)): the script builds the extraction in this repository, copies it and the glue into the copy's `kernel/` and applies `tools/vmcompiler/rocq-kernel.patch`. `extracted-nat` and `vmc-nat` do the same with the extraction that keeps `nat` and `Z` as inductive types. At run time `VMC_COMPILER` chooses the compiler (`model`, the default, `strict`, `check` or `stock`) and `VMC_COMPILER_STATS=FILE` collects how many terms each compiler compiled |
 | `scripts/vmtest.sh [vm\|all] [VARIANT...]` | The test-suite files of `rocq/` (9.3.1) on stock Rocq (`$VMBUILD/prefix-stock`, else the switch's) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each, and the files of [tools/vmbuild/tests/](tools/vmbuild/tests/) (e.g. `SubstInstance.v`, universe instances), whose outputs are compared with stock's. Results in `$VMBUILD/test/` |
 | `scripts/vmbench.sh [VARIANT...]` | Median of 5 runs (`RUNS`) of the `Time Eval vm_compute` of each [tools/vmbuild/bench/](tools/vmbuild/bench/) file, and of the whole `rocq c` run (wall clock, which includes the compilation of the constants), stock vs builds, same flags ([tools/vmbuild/vmbench.py](tools/vmbuild/vmbench.py)); checks the results are equal. `WORKLOADS="binary church"` runs only the named files |
 | `scripts/vmbench-fourcolor.sh [VARIANT...]` | Times the compilation of the Four Color Theorem on each build (default: `stock switch hybrid-regs`). It needs the package `coq-fourcolor` in the switch: `opam install --switch=. coq-fourcolor` (about 10 minutes; it adds MathComp 2.6 and Hierarchy Builder). The script fetches the package's sources into `$VMBUILD/fourcolor-src` and compiles every file again on each build, against the copy installed in the switch, so the files can be compiled in parallel (`JOBS`, default 4). It reports the median over `RUNS` runs (default 3) of the total CPU time, and of the CPU time of the `job*.v` files, which are the ones that run the VM ([tools/vmbuild/fcbench.py](tools/vmbuild/fcbench.py)). Each build uses its own Corelib (`-coqlib` of the build: `rocq c` runs the `rocqworker` found next to the coqlib, and that program contains the VM) and the switch's other compiled libraries and plugins: this works because the builds differ from the switch's Rocq only in the C code of the VM. `RUNS=1 scripts/vmbench-fourcolor.sh audit` checks that the Four Color Theorem runs only verified handlers: it fails if one file stops |
@@ -439,7 +445,7 @@ OCAMLPATH=../vmc-build-931/prefix-hybrid/lib ../vmc-build-931/prefix-hybrid/bin/
 Variants. **`hybrid`**: upstream's `rocq_interp.c` with `THREADED_CODE`
 undefined (switch dispatch; also in `rocq_fix_code.c`, so the bytecode keeps
 opcode numbers); each opcode the verified dispatch loop handles
-(`c/src/vm_loop.c`, `dispatch_*` and STOP: 84 opcodes, the fixpoint opcodes of `vm_fix.c`, MAKEACCU and the cofixpoint opcodes `CLOSURECOFIX` and `SETFIELD` of `vm_cofix.c` included; the handlers of MAKESWITCHBLOCK and PROJ, with their cofixpoint cases, are `vm_force.c`'s) runs the verified
+(`c/src/vm_loop.c`, `dispatch_*` and STOP: 118 opcodes and STOP, the fixpoint opcodes of `vm_fix.c`, MAKEACCU and the cofixpoint opcodes `CLOSURECOFIX` and `SETFIELD` of `vm_cofix.c`, the thirty `CHECK<OP>INT63` of `vm_int63.c` and the four `CHECKCAMLCALL*` of arrays of `vm_parray.c` included; the handlers of MAKESWITCHBLOCK and PROJ, with their cofixpoint cases, are `vm_force.c`'s) runs the verified
 `step_<OP>` on a `struct vm_state` copied from the register locals before
 and back after, followed by `rocq_check_stack` where the verified dispatch
 calls it (APPLY*, APPTERM*); the labels `apply1..3` (targets of the
@@ -455,14 +461,17 @@ under the register macros of `vm_state.h`: `rocq_alloc_small` is
 `rocq_check_stack` is the text of upstream's `check_stack` block,
 `rocq_ensure_stack` is `CHECK_STACK(size)`; `caml_alloc_shr` and
 `caml_initialize` and `caml_modify` (the writes of CLOSURECOFIX and SETFIELD) are
-OCaml's; `rocq_bad_opcode` and `copy_alloc_id` (RefinedC's
+OCaml's; `rocq_caml_call{1,2,3}_vm`, the OCaml calls of the operations on
+arrays, are the bodies of upstream's `CHECKCAMLCALL*` around
+`caml_callback{,2,3}_exn` (`Setup_for_caml_call`, `Restore_after_caml_call`,
+`Handle_potential_exception`); `rocq_bad_opcode` and `copy_alloc_id` (RefinedC's
 `refinedc.h`, the identity) are the C
 compiler's side of the verified sources. `vm_slice.c`, `vm_ext.c`, `vm_fix.c`,
-`vm_cofix.c`, `vm_force.c`, `vm_loop.c` and their
+`vm_cofix.c`, `vm_force.c`, `vm_int63.c`, `vm_parray.c`, `vm_loop.c` and their
 headers are compiled unchanged, in their own translation units, with their
 own `vm_runtime.h` (an extra `foreign_stubs` stanza, `-Wno-attributes` for
-the RefinedC annotations); the other opcodes, primitives included, are
-upstream's code. **`switch`**: the control, upstream's interpreter with
+the RefinedC annotations); the other opcodes (floats, and `CHECKCAMLCALL3`
+of strings) are upstream's code. **`switch`**: the control, upstream's interpreter with
 switch dispatch and nothing else changed.
 
 Performance experiments, on the same verified sources as `hybrid`:
@@ -471,7 +480,7 @@ Performance experiments, on the same verified sources as `hybrid`:
 `-ccopt -flto=auto` (a `link_flags` field added to the release env of
 Rocq's root `dune`). **`hybrid-inline`**: one translation unit:
 `rocq_interp.c` `#include`s `vm_slice.c`, `vm_ext.c`, `vm_fix.c`, `vm_cofix.c`,
-`vm_force.c` and `vm_loop.c`, after declaring
+`vm_force.c`, `vm_int63.c`, `vm_parray.c` and `vm_loop.c`, after declaring
 their functions and the trusted functions `static inline
 __attribute__((always_inline))` (the definitions are `c/src`'s, unchanged)
 and saving the macros of the verified headers (`#pragma push_macro`,
