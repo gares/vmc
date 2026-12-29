@@ -93,9 +93,8 @@ Section safe_parray.
   Proof using.
     move=> Hsi Hv Ht. case: Hv Ht => /=.
     all: try (by move=> *).
-    - move=> t fs b ws Hb Ht' _ _ Hfs. eexists. split; first exact: Hb.
-      have Ht0 : 0 ≤ t.
-      { admit. (* INTERFACE: to remove, [Dyn.ccall_tst] with a byte tag *) }
+    - by move=> t [].
+    - move=> t fs b ws Hb Ht' _ _ [_ Ht0]. eexists. split; first exact: Hb.
       rw /= /parray_tag in Ht' |- *. lia.
     - move=> cp info env b c ws Hb _ _ _ _. eexists. split; first exact: Hb. done.
     - move=> cps env [|i] b cs ws Hb _ _ _ _ _ //= _. rw /ptr_word /=.
@@ -103,7 +102,7 @@ Section safe_parray.
     - move=> l b Hl _. case: Hsi => _ Hc. case: (Hc _ _ Hl) => ? [? [? [_ [Hb _]]]].
       eexists. split; first exact: Hb. done.
     - move=> es d b ws wd Hb _ _ _ _. eexists. split; first exact: Hb. done.
-  Admitted. (* INTERFACE: to remove *)
+  Qed.
 
   (** CHECKCAMLCALL*: the jump or the call. *)
   Lemma progress_ccall {m} op kk p sp accu env extra sto stk a e h o :
