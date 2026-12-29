@@ -78,6 +78,8 @@ Section safe_parray.
         first [ (eexists; reflexivity)
               | by exfalso; apply: Ht
               | match goal with H : h !! _ = Some _ |- _ => rw H; eexists; reflexivity end
+              | match goal with H : h !! ?b = Some _ |- context [ptr_word ?b (3 * Z.of_nat ?i)] =>
+                  destruct i as [|i]; [|by case: Ht]; rw /ptr_word /= H; eexists; reflexivity end
               | case: Hsi => _ Hc;
                 match goal with H : _ !! _ = Some _ |- _ =>
                   case: (Hc _ _ H) => ? [? [? [_ [Hb _]]]]; rw Hb; eexists; reflexivity end ]. }
