@@ -21,11 +21,13 @@ and `vm_compute`'s readback are not covered yet. Cofixpoints are covered:
 the lambda language, the compiler, the abstract machine, the memory model,
 the conversion test and the verified C loop have them. The main theorems
 below are about runs of the machine with the cofixpoint handlers
-(`ModelCofix.vm_step_co`) and the handlers of the operations on primitive
-integers, `ModelInt63.vm_step_pi`, from an initial store of cofixpoint
-cells. The runs of the C loop are runs of `ModelInt63.vm_step_pi`, under the
-precondition `ModelInt63.vm_safe_pi`
-([Repr/LoopInt63.v](theories/Repr/LoopInt63.v)). The exception is a global
+(`ModelCofix.vm_step_co`), the handlers of the operations on primitive
+integers (`ModelInt63.vm_step_pi`) and those of primitive arrays,
+`ModelParrayStep.vm_step_pa prog (clit prog)` (the adoption of the array
+literals `clit` of the code, and the calls of the operations on arrays),
+from an initial store of cofixpoint cells. The runs of the C loop are runs
+of `ModelParrayStep.vm_step_pa`, under the precondition
+`ModelParrayStep.vm_safe_pa`. The exception is a global
 constant whose value is a cofixpoint: the hypothesis on the loaded constants
 (`side_ok`) does not hold of an environment that declares one.
 
@@ -69,11 +71,11 @@ it assumes:
   memory-level state `σ0i`. Each side has its own compiler environment
   `gei`, because the values of the constants contain code positions that
   depend on the size of the program; `ge1` and `ge2` need not be related.
-  The run `rtc (vm_step_pi …) σ0i σ1i` ends in a state that is `final` with
+  The run `rtc (vm_step_pa …) σ0i σ1i` ends in a state that is `final` with
   result word `ri`. These two facts are the postcondition of the verified C
   loop
   [`rocq_interprete_slice`](c/src/vm_loop.c), whose runs are runs of
-  `vm_step_pi`.
+  `vm_step_pa`.
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2` for the problem `pb`.
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl1`, `Hrtbl2`,
@@ -168,9 +170,9 @@ lines above it.
 
 | Theorem | File | What it adds |
 |---|---|---|
-| `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_pi`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints. |
-| `vm_safe_pi_compiled`, `side_pre_pi` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_pi` (`vm_safe_co` with the primitive integer handlers) holds for compiled well-typed terms, so the loop can be called on them. |
-| `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_co` for a concrete closed program, on the state that the loader builds, from computed checks of the code. `vm_safe_check_open` is the same for a term in a context. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
+| `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_pa`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints, that never adopt an array literal (hypothesis `Sim.adopt_free`). |
+| `vm_safe_pi_compiled`, `side_pre_pi` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_pa` (`vm_safe_co` with the handlers of primitive integers and arrays) holds for compiled well-typed terms, so the loop can be called on them. It takes the computed check `ProgCheck.lit_check` of the array literals, and a heap without dangling pointer (`GC.wf_ptrs`), its one hypothesis on the arbitrary initial state. |
+| `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_pa` for a concrete closed program, on the state that the loader builds, from computed checks of the code (`ProgCheck.code_check`, `ProgCheck.lit_check`). `vm_safe_check_open` is the same for a term in a context. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
 | `vm_conv_safe_check` | [Main/VmSafeConv.v](theories/Main/VmSafeConv.v) | The precondition at every **re-entry of the conversion test**: for the two loaded programs, a comparison `conv3` of the two returned words is a `conv3_with run3_safe`, whose every run starts from a state satisfying `vm_safe_pi` (`ConvL3Pre.run3_pre`). Besides the hypotheses of `vm_safe_check` on each side, one computed check, `ProgCheck.reentry_check`, for an atom table of `na ≤ N` entries. `vm_conv_safe_check_open` is the same for terms in a context, `vm_conv_safe_open` for any OCaml side. [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v) applies them. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
@@ -220,19 +222,23 @@ point, and PCUIC reduction is the end.
    - The dispatch loop `rocq_interprete_slice`
      ([c/src/vm_loop.c](c/src/vm_loop.c)) keeps the invariant "the memory
      represents a state reached from the initial one". When it returns `r`,
-     the run `rtc vm_step_pi σ0 σ1` of the machine with cofixpoints and
-     primitive integers ([Repr/ModelInt63.v](theories/Repr/ModelInt63.v):
+     the run `rtc vm_step_pa σ0 σ1` of the machine with cofixpoints,
+     primitive integers and arrays
+     ([Repr/ModelParrayStep.v](theories/Repr/ModelParrayStep.v):
      `vm_step_co` of [Repr/ModelCofix.v](theories/Repr/ModelCofix.v) plus
-     the handlers of the primitive integer instructions, `handler_i`)
+     the handlers of the primitive integer instructions, `handler_i` of
+     [Repr/ModelInt63.v](theories/Repr/ModelInt63.v), the adoption of the
+     array literals and the calls of the operations on arrays)
      reaches a state `σ1` that is `final` with result `r`. Between handler
-     steps, `vm_step_pi` also allows collections. This is the run the main
+     steps, `vm_step_pa` also allows collections. This is the run the main
      theorems take.
-   - The loop requires `vm_safe_pi` of the initial state
-     ([Repr/ModelInt63.v](theories/Repr/ModelInt63.v),
-     [Repr/LoopInt63.v](theories/Repr/LoopInt63.v)): every reachable state
-     is final or makes a handler step of a verified opcode, within the
-     conditions of its C handler (`c_ok_pi`; for a check: its arguments are
-     not return addresses, on which the C's `Is_long` test would hold),
+   - The loop requires `vm_safe_pa` of the initial state
+     ([Repr/ModelParrayStep.v](theories/Repr/ModelParrayStep.v)): every
+     reachable state is final or makes a handler step of a verified opcode,
+     within the conditions of its C handler (`c_ok_pa`; for a check: its
+     arguments are not return addresses, on which the C's `Is_long` test
+     would hold; for a call of an operation on arrays: its arguments are on
+     the stack, and those it tests are integers or blocks),
      with enough free stack words. This is what makes the `default` case,
      which handles the unverified opcodes, unreachable. The hypotheses
      `vm_safe_co` of the machine without the checks
@@ -241,7 +247,9 @@ point, and PCUIC reduction is the end.
      imply it (`vm_safe_co_pi`, `vm_safe_full_pi`), and then the run of the
      loop, which its postcondition also gives with its ghost capacity
      (`reach_pi`), is a run `rtc vm_step_full σ0 σ1` of the full machine
-     (`reach_pi_full`), the run of `slice_theorem_full`.
+     (`reach_pi_full`), the run of `slice_theorem_full`, which is a run of
+     `vm_step_pa` when it never adopts an array literal
+     (`Slice.rtc_vm_step_full_pa`).
    - The memory is described with logical blocks that never move, plus an
      address map. The OCaml runtime (allocation, collections, stack checks)
      is given by trusted specifications in
@@ -313,7 +321,7 @@ memory words down to `convSpecη`:
   L3 words. It reads values with `whd_val`, and its re-entries into the
   interpreter (applying a closure to fresh variables, running the
   return-type code of a stuck match, running its branches, reducing a
-  fixpoint's types) are L3 states run by `vm_step_pi` to `final`, as
+  fixpoint's types) are L3 states run by `vm_step_pa` to `final`, as
   `vm.ml` runs them. It is independent of L1 and L2.
 - **From words to L1.** [`conv3_refines_typed`](theories/Main/ConvL3Typed.v)
   shows that `conv3` refines [`conv_val_m`](theories/Main/ConvM.v), the L1
@@ -475,6 +483,10 @@ take as assumptions.
     ([Machine/Capacity.v](theories/Machine/Capacity.v)), matching the C
     code, which reallocates the stack
     ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)).
+  - [`vm_safe_pa_of_l2`](theories/Refine/SafeParray.v) carries it to
+    `vm_safe_pa`, given the adoption invariant
+    ([`AdoptInv.adopt_inv_run`](theories/Refine/AdoptInv.v), from the
+    computed check `ProgCheck.lit_check`).
   - [`side_pre_pi`](theories/Main/Main.v) and
     [`vm_safe_pi_compiled`](theories/Main/SliceSafe.v) state the result
     for the programs of the main theorem. For a concrete program,
@@ -600,7 +612,7 @@ compared with Rocq's own on test terms
 ([How the trusted parts are tested](#how-the-trusted-parts-are-tested)). For
 the C code, RefinedC proves that if the interpreter is called in a state that
 satisfies its precondition and returns, the run that `vr_run` and `vr_final`
-assume exists. The precondition, `vm_safe_co`, holds of the twenty-one programs
+assume exists. The precondition, `vm_safe_pa`, holds of the twenty-one programs
 of these tests:
 [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) proves it on the
 loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
@@ -727,7 +739,7 @@ them; the next one says how each is tested.
     `subst_result`); an out-of-range universe variable, on which OCaml raises
     an exception, is excluded by its precondition. That precondition is met
     on the programs the theorems cover: the loop's precondition
-    `ModelInt63.vm_safe_pi` (`VmSafe.vm_ran_safe_open`, `Main.side_pre_pi`)
+    `ModelParrayStep.vm_safe_pa` (`VmSafe.vm_ran_safe_open`, `Main.side_pre_pi`)
     gives a step of SUBSTINSTANCE at every reachable state
     (`LoopInt63.safe_step_u`), and the machine takes it on compiled code
     (`Sim.compile_instance_run`, `Sim.subst_inst_levels_val`), whose
