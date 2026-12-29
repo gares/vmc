@@ -219,3 +219,90 @@ Proof.
 Qed.
 
 End Reroot.
+
+(** ** The six operations *)
+
+Lemma length_to_int_spec : forall (n : int),
+  SPEC (Parray_ml.length_to_int n) PRE \[] POST (fun (m : int) => \[m = n]).
+Proof. intros. eapply (@length_to_int_cf__ int _); xcf_post tt. xval. xsimpl. auto. Qed.
+
+Hint Extern 1 (RegisterSpec Parray_ml.length_to_int) => Provide length_to_int_spec : core.
+
+Section Ops.
+Context {A : Type} {EA : Enc A} {IA : Inhab A}.
+Implicit Types (D : loc -> list A) (d e : A) (n : int).
+
+Lemma get_spec : forall S D d (p : loc) n,
+  p \in S ->
+  SPEC (Parray_ml.get p n)
+    PRE (Fam S D d)
+    POST (fun (x : A) => \[x = lget (D p) d n] \* Fam S D d).
+Proof.
+  introv Hp. eapply (@get_cf__ A _); xcf_post tt.
+  unfold Fam at 1. xpull. intros M r a c [HI HS].
+  subst S. xapp (reroot_spec HI Hp). intros a' M' [-> [HI' Hd]].
+  pose proof (inv_root_dom HI') as Hp'.
+  xapp. xif; intros Hc; rew_bool_eq in Hc.
+  { xapp. xapp. { rewrite index_eq_inbound. exact Hc. }
+    unfold Fam. xsimpl (>> M' p a (D p)).
+    { unfold lget. case_if; tryfalse; auto. }
+    { split; auto. } }
+  { xchange (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp'). xapp.
+    xchange <- (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp').
+    rewrite (inv_root HI'). xmatch.
+    { xval. unfold Fam. xsimpl (>> M' p a (D p)).
+      { unfold lget. case_if; tryfalse; auto. }
+      { split; auto. } } }
+Qed.
+
+Lemma set_spec : forall S D d (p : loc) n e,
+  p \in S ->
+  SPEC (Parray_ml.set p n e)
+    PRE (Fam S D d)
+    POST (fun (t : loc) => \exists S' D', Fam S' D' d \*
+      \[S \c S' /\ t \in S' /\ (forall q, q \in S -> D' q = D q) /\ D' t = lset (D p) n e]).
+Proof.
+  introv Hp. eapply (@set_cf__ A _); xcf_post tt.
+  unfold Fam at 1. xpull. intros M r a c [HI HS].
+  subst S. xapp (reroot_spec HI Hp). intros a' M' [-> [HI' Hd]].
+  pose proof (inv_root_dom HI') as Hp'.
+  xapp. xif; intros Hc; rew_bool_eq in Hc.
+  { asserts Hix: (index (D p) n). { rewrite index_eq_inbound. exact Hc. }
+    xapp. xapp. { exact Hix. } xapp. { exact Hix. }
+    xchange (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp'). xapp.
+    xchange <- (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp').
+    rewrite (inv_root HI'). xapp. intros t.
+    xchange (@Group_heapdata_single _ t _ _ M' (@Ref (kind_ A) _) (Root a d) _). intros Hft.
+    asserts Htp: (t <> p). { intros ->. contradiction. }
+    xchange (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp'). xapp.
+    xchange (@Group_add _ t _ _ (M' \-- p) (@Ref (kind_ A) _) (Root a d) _).
+    rewrite (@update_remove_one_neq _ _ M' p t (Root a d) (fun E => Htp (eq_sym E))).
+    asserts Hp'': (p \indom (M'[t := Root a d])). { rewrite indom_upd. auto. }
+    xchange (@Group_add_again _ p _ _ (M'[t := Root a d]) (@Ref (kind_ A) _) (Updated n (D p)[n] t) Hp'').
+    set (D2 := fun x => If x = t then (D p)[n:=e] else D x).
+    asserts HI2: (Inv (M'[t := Root a d][p := Updated n (D p)[n] t]) t a ((D p)[n:=e]) d D2).
+    { eapply (inv_step D2 ((D p)[n]) HI' Htp).
+      { intros x Hx. unfold D2. case_if; auto. subst. contradiction. }
+      { unfold D2. case_if; auto. }
+      { exact Hc. }
+      { apply LibListZ.length_update. }
+      { rewrite LibListZ.update_update_same; [|exact Hix]. apply LibListZ.update_same. exact Hix. } }
+    asserts Hdom2: (dom (M'[t := Root a d][p := Updated n (D p)[n] t]) = dom M \u \{t}).
+    { rewrite (dom_upd _ Hp''), dom_update, Hd. reflexivity. }
+    xval. unfold Fam. xsimpl (>> (dom M \u \{t}) D2 (M'[t := Root a d][p := Updated n (D p)[n] t]) t a ((D p)[n:=e])).
+    { split; assumption. }
+    { splits.
+      { apply incl_prove. intros x Hx. rewrite set_in_union_eq. left. exact Hx. }
+      { rewrite set_in_union_eq. right. apply in_single_self. }
+      { intros q Hq. unfold D2. case_if; auto. subst q. rewrite <- Hd in Hq. contradiction. }
+      { unfold D2, lset. repeat case_if; tryfalse; auto. } } }
+  { xval. unfold Fam. xsimpl (>> (dom M) D M' p a (D p)).
+    { split; assumption. }
+    { splits.
+      { apply incl_prove. intros x Hx. exact Hx. }
+      { exact Hp. }
+      { intros q Hq. reflexivity. }
+      { unfold lset. case_if; tryfalse; auto. } } }
+Qed.
+
+End Ops.
