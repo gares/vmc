@@ -88,6 +88,20 @@ Test.ParraySound      Arrays.b13_sound
 Test.ParraySound      Arrays.safe_b1
 Test.ParraySound      Arrays.safe_b2
 Test.ParraySound      Arrays.safe_b3
+Test.ParrayOpsSound   Ops.blob_sound
+Test.ParrayOpsSound   Ops.get_sound
+Test.ParrayOpsSound   Ops.set_sound
+Test.ParrayOpsSound   Ops.make_sound
+Test.ParrayOpsSound   Ops.length_sound
+Test.ParrayOpsSound   Ops.default_sound
+Test.ParrayOpsSound   Ops.ran_stuck
+Test.ParrayOpsSound   Ops.safe_blob
+Test.ParrayOpsSound   Ops.safe_get
+Test.ParrayOpsSound   Ops.safe_set
+Test.ParrayOpsSound   Ops.safe_make
+Test.ParrayOpsSound   Ops.safe_length
+Test.ParrayOpsSound   Ops.safe_default
+Test.ParrayOpsSound   Ops.safe_stuck
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).
