@@ -91,8 +91,10 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
   echo "$theorems" | awk 'NF {printf "Print Assumptions VMC.%s.%s.\n", $1, $2}'
 } > "$tmp/Audit.v"
 
+# Rocq's timeout counts wall-clock time: on macOS keep the system from idling.
+awake=; command -v caffeinate >/dev/null && awake="caffeinate -i"
 (cd "$tmp" && . "$here/memcap.sh" &&
-  timeout "${TIMEOUT_SECS:-900}" opam exec --switch="$switch" -- \
+  $awake timeout "${TIMEOUT_SECS:-900}" opam exec --switch="$switch" -- \
     rocq c -set "Default Timeout=180" -R "$build" VMC Audit.v) > "$tmp/out" 2>&1 || {
   echo "assumptions: rocq failed:"; cat "$tmp/out"; exit 2; }
 
