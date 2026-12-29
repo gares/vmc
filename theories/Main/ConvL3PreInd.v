@@ -370,7 +370,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have Hbnd := Sim.vrel_block_bound _ _ _ _ _ _ _ _ _ _ Hv.
   have [ws [Ex [Hne Hvs]]] := Sim.vrel_block_inv _ _ _ _ _ _ _ _ _ _ Hv; subst x.
   move: Hx Hfx; rw /block_val; case: Nat.ltb_spec; rw /last_non_constant_constructor_tag => Ht Hx Hfx.
-  { inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | | | | ]; subst.
+  { inversion Hx as [|t0|t0 fs b0 ws' Hb Htg Hws Hncb| | | | | | | | | | ]; subst.
   + by inversion Hvs; subst.
   + have Hrd' := reads_of_f R sl X h _ _ _ Hvs Hws (fgn_block_fields _ _ _ _ Hfx).
     have Htc : Z.of_nat t <> Model.Closure_tag by rw /Model.Closure_tag; lia.
@@ -394,7 +394,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw (stdpp.decidable.bool_decide_false _ Htc).
     * by case: Htc. }
   (* a nested block: tag 245, the tag in field 0 *)
-  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | | | | ]; subst.
+  inversion Hx as [|t0|t0 fs b0 ws' Hb Htg Hws Hncb| | | | | | | | | | ]; subst.
   inversion Hws as [|? w0 ? ws'' Hw0 Hws']; subst.
   inversion Hw0; subst.
   have Hrd' := reads_of_f R sl X h _ _ _ Hvs Hws'
@@ -563,7 +563,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have [bat [tat [wsat [Ewa [Hbat Etat]]]]] : exists bat tat wsat, wa = Model.WPtr bat /\
       base.lookup bat h = Some (Model.Block tat wsat) /\ (tat = 6 \/ tat = 7)%Z.
   { case: Hat => [E|[r [w0 [E _]]]]; rw E in Hwat;
-      inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 _ _| | | | | | | | | | ]; subst.
+      inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Htg _ _| | | | | | | | | | ]; subst.
     - by exists b0, Values.atom_cofix_tag, ws0; split => //; split => //; left.
     - by exists b0, Values.atom_cofixevaluated_tag, ws0; split => //; split => //; right. }
   subst wa.
@@ -629,7 +629,7 @@ move: Hb'; rw Hb => -[*]; subst.
 have [Hfat _] := Hfs l cl (ex_intro _ _ Hlb) Hcl.
 exists md, lbls, tcs, FVT, fvs, l0, lb; do 7 (split => //).
 case: Hat => [E|[r [w1 [E _]]]]; rw E in Hwat Hfat;
-  inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Hfs0 _| | | | | | | | | | ]; subst;
+  inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Htg Hfs0 _| | | | | | | | | | ]; subst;
   move: Hb0; rw Hba => -[_ Efs]; subst; inversion Hfs0; subst;
   (split; [done | split; [done | by apply: (fgn_block_fields _ _ _ _ Hfat); left]]).
 Qed.

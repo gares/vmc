@@ -88,7 +88,7 @@ Ltac vm_normalize_lia := vm_compare_to_inequalities; vm_norm; vm_bounds_lia.
 
 (** The code a call jumps to, in the form of the specifications. *)
 Ltac vm_closure_code :=
-  let go := (eapply closure_code_ptr_word; [eassumption | simpl; eassumption | eassumption]) in
+  let go := (eapply closure_code_ptr_word; [eassumption | simpl; eassumption | eassumption | eassumption]) in
   first [ go | vm_refine_context; go ].
 
 (** The registers after a call or a return, in the form of the
@@ -329,7 +329,7 @@ Ltac accumulate_step :=
   | H : collect _ ?h ?h2, Hb : ?h !! ?be = Some _ |- handler _ _ _ _ =>
       have ? : h2 !! be = h !! be by (apply: collect_root; [exact H|set_solver])
   end;
-  apply: handler_accumulate2; [lia|by etrans|lia|eassumption|eassumption].
+  apply: handler_accumulate2; [lia|by etrans|eassumption|lia|eassumption|eassumption].
 
 (** A pop loop that copies into a block: the copied prefix grows by one. *)
 Ltac vm_block_fill_next_normalize :=

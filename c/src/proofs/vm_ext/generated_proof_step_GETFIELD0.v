@@ -50,7 +50,7 @@ Section proof_step_GETFIELD0.
     all: try by vm_field_read.
     all: try by vm_stack_lia.
     all: try by vm_normalize_lia.
-    all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|vm_lookup_lia].
+    all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|eassumption|vm_lookup_lia].
     all: print_sidecondition_goal "step_GETFIELD0".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_GETFIELD0".
   Qed.

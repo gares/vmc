@@ -100,6 +100,7 @@ have Hl fs : Values.list_all Values.value
   elim=> {fs} [|v Hv fs _ IH] //= /andP [Hp Hps] k /in_app_iff [/(Hv Hp)|/(IH Hps)] //.
 elim/Values.value_ind: x Hx => //=.
 all: try (by move=> t fs IH; apply: Hl).
+all: try (by move=> t fs IH /andP [_ H]; apply: Hl).
 all: try (by move=> k; case E: (fw k) => // [n] _ k' [<-|//]; exists n).
 all: by move=> cps fs IH i /andP [_ H]; apply: Hl.
 Qed.

@@ -36,7 +36,7 @@
       vmbytegen.ml's literals, genlambda.ml:197-203). *)
 From refinedc.typing Require Import typing.
 From VMC.Spec Require Import ArrOps.
-From VMC.Repr Require Import Model Types.
+From VMC.Repr Require Import Model TypesBlock.
 From VMC.Repr Require Export ParrayWords.
 Local Open Scope Z_scope.
 

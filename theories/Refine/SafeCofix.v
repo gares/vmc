@@ -274,23 +274,27 @@ Section safe_cofix.
         have [bm [tm [fm [ba [fa [fs [? [Hbm [Hfm [Hba [? [Hfs _]]]]]]]]]]]] :=
           cofix_atom_inv _ _ _ _ _ _ Hs Ha Ef Hni Etg Hna Hni2 (or_introl E6).
         subst a atom t.
+        have Htm : ordinary_block (Block tm fm).
+        { eapply repr_val_ordinary; [exact Hs|exact Ha|done|exact Hbm|..]; move=> * ?; subst; simpl in *; congruence. }
         have Ef0' : fs !! 0%nat = Some f2 by rw -nth_error_lookup; exact: Ef0.
         have [f [Hfa Hf2]] := Forall2_lookup_l _ _ _ _ _ Hfs Ef0'.
         have [c Hc] : ∃ c, ∀ pc stk a e x, closure_code (St pc stk a e x h) f = Some c
           by eapply code_val_inv'; eassumption.
         eexists MAKESWITCHBLOCK, _. split; first done. right.
         exact: (hz_makeswitchblock_cofix prog acc_pc gdp (p + 1) stk (WPtr bm) e (Z.of_nat extra) h
-                  sofs bm tm fm ba fa f c Hsofs eq_refl Hbm Hfm Hba Hfa (Hc _ _ _ _ _)).
+                  sofs bm tm fm ba fa f c Hsofs eq_refl Hbm Htm Hfm Hba Hfa (Hc _ _ _ _ _)).
       + case: (Z.eqb_spec t atom_cofixevaluated_tag) => [E7|N7]; simpl_exec.
         * case Ef1: (field atom 1) => [r|] // [<-].
           have [bm [tm [fm [ba [fa [fs [? [Hbm [Hfm [Hba [? [Hfs _]]]]]]]]]]]] :=
             cofix_atom_inv _ _ _ _ _ _ Hs Ha Ef Hni Etg Hna Hni2 (or_intror E7).
           subst a atom t.
+          have Htm : ordinary_block (Block tm fm).
+          { eapply repr_val_ordinary; [exact Hs|exact Ha|done|exact Hbm|..]; move=> * ?; subst; simpl in *; congruence. }
           have Ef1' : fs !! 1%nat = Some r by rw -nth_error_lookup; exact: Ef1.
           have [r3 [Hr3 _]] := Forall2_lookup_l _ _ _ _ _ Hfs Ef1'.
           eexists MAKESWITCHBLOCK, _. split; first done. right.
           exact: (hz_makeswitchblock_cofixeval prog acc_pc gdp (p + 1) stk (WPtr bm) e
-                    (Z.of_nat extra) h sofs bm tm fm ba fa r3 Hsofs eq_refl Hbm Hfm Hba Hr3).
+                    (Z.of_nat extra) h sofs bm tm fm ba fa r3 Hsofs eq_refl Hbm Htm Hfm Hba Hr3).
         * move=> _.
           have Hno : l2_nocofix MAKESWITCHBLOCK (M.mkState (Cpos p) sp accu env extra sto).
           { move=> atom' Ef' t' Et'.
@@ -391,7 +395,7 @@ Section safe_cofix.
       have Hop2 : operand prog (p + 1) = Some 2 := fetch_count_inv _ _ _ En.
       eexists SETFIELD, _. split; first done. right.
       apply: (hz_setfield prog acc_pc gdp (p + 1) (w :: rest) (WPtr b) e (Z.of_nat extra) h 2 b _
-                w rest Hop2 _ eq_refl Hb _ eq_refl); [lia|rw /=; lia].
+                w rest Hop2 _ eq_refl Hb _ _ eq_refl); [lia|done|rw /=; lia].
   Qed.
 
   Theorem progress_c_ok_co {m} σ s s' op :

@@ -253,7 +253,7 @@ Section sim_int63.
   Lemma res_wres_block {m} h r t ns b : res_wres r = WRblock t ns →
     h !! b = Some (Block t (map WInt ns)) → not_cell m b → repr_val m h (M.prim_value r) (WPtr b).
   Proof using Type.
-    case: r => [?|[]|[]|[] ?|[? ?]] //= [<- <-] Hb Hc; apply: RBlock Hc; try exact: Hb;
+    case: r => [?|[]|[]|[] ?|[? ?]] //= [<- <-] Hb Hc; apply: RBlock Hc; try exact: Hb; try done;
       repeat constructor.
   Qed.
 
@@ -299,10 +299,10 @@ Section sim_int63.
   Proof using Type.
     case=> {op σ0 σ'}
       [op pop pc stk env3 x h a b rest Hpop ->
-      |op pop pc stk accu3 env3 x h n bg gbl g c y3 rest Hpop -> Hnl Hn Hn0 Egd Hbg Hg Hc
+      |op pop pc stk accu3 env3 x h n bg gbl g c y3 rest Hpop -> Hnl Hn Hn0 Egd Hbg Hgo Hg Hc
       |op pop pc stk env3 x h a bs rest n Hpop _ _ _
       |op pop pc stk env3 x h a bs rest t ns b Hpop _ _ _ _
-      |op pop pc stk accu3 env3 x h n bg gbl g c ys rest Hpop _ _ _ _ _ _ _ _ _]
+      |op pop pc stk accu3 env3 x h n bg gbl g c ys rest Hpop _ _ _ _ _ _ _ _ _ _]
       Hsome pc2 sp accu env extra sto o Hna Hny /= Hpc Hst Ha He Hx Hgd Hs Hstep;
       (* the ten other operations: not [prim_op_of_opcode] *)
       try (exfalso; case: Hsome => ? /PrimInt.prim_op_of_opcode_disj; rw Hpop; done);
@@ -357,10 +357,10 @@ Section sim_int63.
   Proof using prog_acc prog_int32 gd_tailcall.
     case=> {op σ0 σ'}
       [op pop pc stk env3 x h a b rest Hpop ->
-      |op pop pc stk accu3 env3 x h n bg gbl g c y3 rest Hpop -> Hnl Hn Hn0 Egd Hbg Hg Hc
+      |op pop pc stk accu3 env3 x h n bg gbl g c y3 rest Hpop -> Hnl Hn Hn0 Egd Hbg Hgo Hg Hc
       |op pop pc stk env3 x h a bs rest n Hpop Hlen -> Hex
       |op pop pc stk env3 x h a bs rest t ns b Hpop Hlen -> Hex Hb
-      |op pop pc stk accu3 env3 x h n bg gbl g c ys rest Hpop Hlen -> Hnl Hn Hn0 Egd Hbg Hg Hc]
+      |op pop pc stk accu3 env3 x h n bg gbl g c ys rest Hpop Hlen -> Hnl Hn Hn0 Egd Hbg Hgo Hg Hc]
       Hnone pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep;
       (* the twenty operations of [prim_op_of_opcode] *)
       try by rw Hpop in Hnone.
@@ -629,6 +629,7 @@ Section sim_int63.
       + lia.
       + exact: Egdp.
       + exact: Hbg.
+      + exact: (repr_block_ordinary _ _ _ _ _ _ _ _ _ Hgd0 ltac:(by rw Egdp) Hbg).
       + by rw Nat2Z.id.
       + exact: Hc.
   Qed.
@@ -689,6 +690,7 @@ Section sim_int63.
       + lia.
       + exact: Egdp.
       + exact: Hbg.
+      + exact: (repr_block_ordinary _ _ _ _ _ _ _ _ _ Hgd0 ltac:(by rw Egdp) Hbg).
       + by rw Nat2Z.id.
       + exact: Hc.
   Qed.

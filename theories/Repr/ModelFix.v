@@ -16,42 +16,42 @@ Section handlers.
   (** ** ENVACC0..3, ENVACC, PUSHENVACC0..3, PUSHENVACC through [ptr_word] *)
   Lemma handler_envacc_n_ptr op n pc stk a e x h be k bl w m :
     (op, n) ∈ [(ENVACC0, 0%nat); (ENVACC1, 1%nat); (ENVACC2, 2%nat); (ENVACC3, 3%nat)] →
-    e = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! m = Some w →
+    e = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! m = Some w →
     m = (Z.to_nat k + 2 + n)%nat →
     handler_y prog acc gdp op (St pc stk a e x h) (St pc stk w e x h).
-  Proof. move=> ? ? ? ? Hw Em. subst m. by apply: hy_envacc_n_ptr. Qed.
+  Proof. move=> ? ? ? ? ? Hw Em. subst m. by apply: hy_envacc_n_ptr. Qed.
 
   Lemma handler_pushenvacc_n_ptr op n pc stk a e x h be k bl w m :
     (op, n) ∈ [(PUSHENVACC0, 0%nat); (PUSHENVACC1, 1%nat); (PUSHENVACC2, 2%nat); (PUSHENVACC3, 3%nat)] →
-    e = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! m = Some w →
+    e = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! m = Some w →
     m = (Z.to_nat k + 2 + n)%nat →
     handler_y prog acc gdp op (St pc stk a e x h) (St pc (a :: stk) w e x h).
-  Proof. move=> ? ? ? ? Hw Em. subst m. by apply: hy_pushenvacc_n_ptr. Qed.
+  Proof. move=> ? ? ? ? ? Hw Em. subst m. by apply: hy_pushenvacc_n_ptr. Qed.
 
   Lemma handler_envacc_ptr pc stk a e x h n be k bl w m :
     0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n →
-    e = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! m = Some w →
+    e = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! m = Some w →
     m = Z.to_nat (k + 2 + n) →
     handler_y prog acc gdp ENVACC (St pc stk a e x h) (St (pc + 1) stk w e x h).
-  Proof. move=> ? ? ? ? ? ? Hw Em. subst m. apply: (hy_envacc_ptr prog acc gdp pc stk a e x h n be k bl w) => //. by apply: operand_lookup. Qed.
+  Proof. move=> ? ? ? ? ? ? ? Hw Em. subst m. apply: (hy_envacc_ptr prog acc gdp pc stk a e x h n be k bl w) => //. by apply: operand_lookup. Qed.
 
   Lemma handler_pushenvacc_ptr pc stk a e x h n be k bl w m :
     0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n →
-    e = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! m = Some w →
+    e = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! m = Some w →
     m = Z.to_nat (k + 2 + n) →
     handler_y prog acc gdp PUSHENVACC (St pc stk a e x h) (St (pc + 1) (a :: stk) w e x h).
-  Proof. move=> ? ? ? ? ? ? Hw Em. subst m. apply: (hy_pushenvacc_ptr prog acc gdp pc stk a e x h n be k bl w) => //. by apply: operand_lookup. Qed.
+  Proof. move=> ? ? ? ? ? ? ? Hw Em. subst m. apply: (hy_pushenvacc_ptr prog acc gdp pc stk a e x h n be k bl w) => //. by apply: operand_lookup. Qed.
 
   (** PUSHENVACCMANY, with the fields of [env] from its field on. *)
   Lemma handler_pushenvaccmany_env pc stk a e x h first size be k bl w :
     0 ≤ pc → prog !! Z.to_nat pc = Some first → prog !! Z.to_nat (pc + 1) = Some size →
-    0 ≤ first → 1 ≤ size → e = ptr_word be k → 0 ≤ k → h !! be = Some bl →
+    0 ≤ first → 1 ≤ size → e = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl →
     bl.(blk_fields) !! Z.to_nat (k + first + 2) = Some w →
     (Z.to_nat (k + first + 2 + size) ≤ length bl.(blk_fields))%nat →
     handler_y prog acc gdp PUSHENVACCMANY (St pc stk a e x h)
       (St (pc + 2) (penv_stk first size (env_fields h e) a stk) w e x h).
   Proof.
-    move=> ? ? ? ? ? Ee ? Hbe ? ?.
+    move=> ? ? ? ? ? Ee ? Hbe ? ? ?.
     have -> : penv_stk first size (env_fields h e) a stk = penv_stk (k + first) size bl.(blk_fields) a stk.
     { rw Ee (env_fields_ptr_word _ _ _ _ Hbe) /penv_stk drop_drop.
       by have -> : (Z.to_nat k + Z.to_nat (first + 3) = Z.to_nat (k + first + 3))%nat by lia. }
@@ -68,7 +68,7 @@ Section pre.
     (op, n) ∈ [(ENVACC0, 2%nat); (ENVACC1, 3%nat); (ENVACC2, 4%nat); (ENVACC3, 5%nat);
                (PUSHENVACC0, 2%nat); (PUSHENVACC1, 3%nat); (PUSHENVACC2, 4%nat); (PUSHENVACC3, 5%nat)] →
     handler_y prog acc gdp op (St pc stk a e x h) σ' →
-    ∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + n < length bl.(blk_fields))%nat.
+    ∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (Z.to_nat k + n < length bl.(blk_fields))%nat.
   Proof.
     move=> Hop Hh. mem_inv Hop; inversion Hh; subst;
       repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end;
@@ -80,7 +80,7 @@ Section pre.
     op = ENVACC ∨ op = PUSHENVACC →
     handler_y prog acc gdp op (St pc stk a e x h) σ' → c_ok prog op (St pc stk a e x h) →
     ∃ n be k bl, operand prog pc = Some n ∧ 0 ≤ n ∧
-      e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat (k + 2 + n) < length bl.(blk_fields))%nat ∧
+      e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (Z.to_nat (k + 2 + n) < length bl.(blk_fields))%nat ∧
       2 + n < 2 ^ 31.
   Proof.
     move=> [->|->] Hh Hc; inversion Hh; subst;
@@ -96,22 +96,22 @@ Section apply.
   Context (prog : list Z).
 
   Lemma handler_apply_ptr pc stk b k e x h n bl c :
-    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ k → h !! b = Some bl →
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ k → h !! b = Some bl → ordinary_block bl →
     bl.(blk_fields) !! Z.to_nat k = Some (WCode c) →
     handler prog APPLY (St pc stk (ptr_word b k) e x h)
       (St c stk (ptr_word b k) (ptr_word b k) (n - 1) h).
   Proof.
-    move=> ? ? ? Hb Hf. apply: h_apply; first by apply: operand_lookup.
+    move=> ? ? ? Hb Ho Hf. apply: h_apply; first by apply: operand_lookup.
     exact: (closure_code_ptr_word (St pc stk (ptr_word b k) e x h) b k bl c).
   Qed.
 
   Lemma handler_apply_k_ptr op ws pc stk b k e x h bl c :
     (op, length ws) ∈ [(APPLY1, 1%nat); (APPLY2, 2%nat); (APPLY3, 3%nat); (APPLY4, 4%nat)] →
-    0 ≤ k → h !! b = Some bl → bl.(blk_fields) !! Z.to_nat k = Some (WCode c) →
+    0 ≤ k → h !! b = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat k = Some (WCode c) →
     handler prog op (St pc (ws ++ stk) (ptr_word b k) e x h)
       (St c (ws ++ [WRet pc; e; WInt x] ++ stk) (ptr_word b k) (ptr_word b k) (Z.of_nat (length ws) - 1) h).
   Proof.
-    move=> Hop ? Hb Hf.
+    move=> Hop ? Hb Ho Hf.
     have := h_apply_k prog op (length ws) pc (ws ++ stk) (ptr_word b k) e x h c Hop.
     rw take_app_length drop_app_length. apply; first by rw length_app; lia.
     exact: (closure_code_ptr_word (St pc (ws ++ stk) (ptr_word b k) e x h) b k bl c).
@@ -119,11 +119,11 @@ Section apply.
 
   Lemma handler_return_extra_ptr pc stk b k e x h n bl c :
     0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → (Z.to_nat n ≤ length stk)%nat → 0 < x →
-    0 ≤ k → h !! b = Some bl → bl.(blk_fields) !! Z.to_nat k = Some (WCode c) →
+    0 ≤ k → h !! b = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat k = Some (WCode c) →
     handler prog RETURN (St pc stk (ptr_word b k) e x h)
       (St c (drop (Z.to_nat n) stk) (ptr_word b k) (ptr_word b k) (x - 1) h).
   Proof.
-    move=> ? ? ? ? ? ? Hb Hf. apply: h_return_extra => //; first by apply: operand_lookup.
+    move=> ? ? ? ? ? ? Hb Ho Hf. apply: h_return_extra => //; first by apply: operand_lookup.
     exact: (closure_code_ptr_word (St pc stk (ptr_word b k) e x h) b k bl c).
   Qed.
 End apply.
@@ -136,7 +136,7 @@ Section pre_offset.
   Lemma pre_OFFSETCLOSURE1 op pc stk a e x h σ' :
     op = OFFSETCLOSURE1 ∨ op = PUSHOFFSETCLOSURE1 →
     handler_y prog acc gdp op (St pc stk a e x h) σ' →
-    ∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields)).
+    ∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields)).
   Proof.
     move=> [->|->] Hh; inversion Hh; subst;
       repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end; by do 3 eexists.
@@ -146,7 +146,7 @@ Section pre_offset.
     op = OFFSETCLOSURE ∨ op = PUSHOFFSETCLOSURE →
     handler_y prog acc gdp op (St pc stk a e x h) σ' → c_ok prog op (St pc stk a e x h) →
     ∃ n be k bl, operand prog pc = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧
-      e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧
+      e = ptr_word be k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧
       0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)).
   Proof.
     move=> [->|->] Hh Hc; inversion Hh; subst;
@@ -159,17 +159,17 @@ Section pre_offset.
       result up to an arithmetic equality (the C computes [k - n * 3]). *)
   Lemma handler_offsetclosure pc stk a e x h n be k bl k' :
     operand prog pc = Some n →
-    e = ptr_word be k → h !! be = Some bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
+    e = ptr_word be k → h !! be = Some bl → ordinary_block bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
     0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)) → k' = k - 3 * n →
     handler_y prog acc gdp OFFSETCLOSURE (St pc stk a e x h) (St (pc + 1) stk (ptr_word be k') e x h).
-  Proof. move=> ? ? ? ? ? ->. by apply: hy_offsetclosure. Qed.
+  Proof. move=> ? ? ? ? ? ? ->. by apply: hy_offsetclosure. Qed.
 
   Lemma handler_pushoffsetclosure pc stk a e x h n be k bl k' :
     operand prog pc = Some n →
-    e = ptr_word be k → h !! be = Some bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
+    e = ptr_word be k → h !! be = Some bl → ordinary_block bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
     0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)) → k' = k - 3 * n →
     handler_y prog acc gdp PUSHOFFSETCLOSURE (St pc stk a e x h) (St (pc + 1) (a :: stk) (ptr_word be k') e x h).
-  Proof. move=> ? ? ? ? ? ->. by apply: hy_pushoffsetclosure. Qed.
+  Proof. move=> ? ? ? ? ? ? ->. by apply: hy_pushoffsetclosure. Qed.
 End pre_offset.
 
 (** ** GRABREC *)
@@ -187,7 +187,7 @@ Definition grabrec_arg (h : gmap blk block) (w : word) : Prop :=
 Definition grabrec_pre (h : gmap blk block) (stk : list word) (e : word) (x rp : Z) : Prop :=
   (rp ≤ x → 0 ≤ rp ∧ ∃ w, stk !! Z.to_nat rp = Some w ∧ grabrec_arg h w ∧
      (is_accu_word h w ≠ Some true →
-        ∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧
+        ∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧
           bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧
           0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields))) ∧
      (is_accu_word h w = Some true →
@@ -273,12 +273,12 @@ Section grabrec_c.
   Lemma handler_grabrec' pc stk accu env x h rp w be k bl info pc' k' :
     operand prog pc = Some rp → 0 ≤ rp ≤ x → stk !! Z.to_nat rp = Some w →
     is_accu_word h w ≠ Some true → grabrec_arg h w →
-    env = ptr_word be k → 0 ≤ k → h !! be = Some bl →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl →
     bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) → - 2 ^ 31 + 2 ≤ info < 2 ^ 31 →
     0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields)) → pc' = pc + 2 → k' = k + info - 2 →
     handler_y prog acc gdp GRABREC (St pc stk accu env x h) (St pc' stk accu (ptr_word be k') x h).
   Proof.
-    move=> Hop Hrp Hw Hna Harg -> Hk Hbe Hi Hinfo Hr -> ->.
+    move=> Hop Hrp Hw Hna Harg -> Hk Hbe Hbo Hi Hinfo Hr -> ->.
     apply: (hy_grabrec prog acc gdp pc stk accu _ x h rp w be k bl info); try done.
     move: Hna Harg. case: w {Hw} => //= b Hna [bl' [Hb _]]. move: Hna. rw Hb /=.
     by case: (bool_decide _).

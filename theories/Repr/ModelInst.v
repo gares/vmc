@@ -103,13 +103,13 @@ Fixpoint wsubst_levels (h : gmap blk block) (li lu : list word) : option (list w
 Inductive handler_u (prog : list Z) (gdp : iroots) : opcode → state → state → Prop :=
 | hu_same pc stk accu env x h n bg gbl wu qi li qu lu :
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some wu →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some wu →
     inst_words h accu = Some (qi, li) → inst_words h wu = Some (qu, lu) →
     wsubst_levels h li lu = Some lu →
     handler_u prog gdp SUBSTINSTANCE (St pc stk accu env x h) (St (pc + 1) stk wu env x h)
 | hu_fresh pc stk accu env x h n bg gbl wu qi li qu lu lr bp bl :
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some wu →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some wu →
     inst_words h accu = Some (qi, li) → inst_words h wu = Some (qu, lu) →
     wsubst_levels h li lu = Some lr → lr ≠ lu →
     h !! bp = None → h !! bl = None → bp ≠ bl →
@@ -137,7 +137,7 @@ Qed.
 (** The premises of a step of [handler_u], as the C handler reads them. *)
 Lemma handler_u_pre prog gdp op pc stk a e x h σ' :
   handler_u prog gdp op (St pc stk a e x h) σ' →
-  ∃ n bg gbl wu, operand prog pc = Some n ∧ 0 ≤ n ∧ ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧
+  ∃ n bg gbl wu, operand prog pc = Some n ∧ 0 ≤ n ∧ ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ ordinary_block gbl ∧
     gbl.(blk_fields) !! Z.to_nat n = Some wu ∧
     ∃ qi li qu lu lr, inst_words h a = Some (qi, li) ∧ inst_words h wu = Some (qu, lu) ∧
       wsubst_levels h li lu = Some lr.
@@ -227,35 +227,35 @@ End Kept.
     the step of [handler_u]. The words read are those of blocks reachable
     from the roots, which the collection keeps. *)
 Lemma subst_result_step prog gdp pc stk a e x h h1 w h2 n bg gbl wu :
-  operand prog pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg → h !! bg = Some gbl →
+  operand prog pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl →
   gbl.(blk_fields) !! Z.to_nat n = Some wu →
   collect (a :: e :: stk ++ ir_list gdp) h h1 → subst_result h h1 a wu w h2 →
   handler_u prog gdp SUBSTINSTANCE (St pc stk a e x h1) (St (pc + 1) stk w e x h2).
 Proof.
-  move=> Hn Hn0 Hg Hb Hf Hcol [qi [li [qu [lu [lr [Ha [Hu [Hs Hr]]]]]]]].
+  move=> Hn Hn0 Hg Hb Ho Hf Hcol [qi [li [qu [lu [lr [Ha [Hu [Hs Hr]]]]]]]].
   have [R [HR [Hc Hk]]] := collect_kept _ _ _ Hcol.
   have Hgk : kept_in R (WPtr bg).
   { apply: HR. rw -Hg /ir_list. set_solver. }
   have Hb1 : h1 !! bg = Some gbl by rw (Hk bg (Hgk bg eq_refl)).
   have Hwu : kept_in R wu.
-  { case: gbl Hb Hf Hb1 => t fs Hb Hf _ /=. apply: (kept_field _ _ _ _ _ _ Hc (Hgk bg eq_refl) Hb).
+  { clear Ho. case: gbl Hb Hf Hb1 => t fs Hb Hf _ /=. apply: (kept_field _ _ _ _ _ _ Hc (Hgk bg eq_refl) Hb).
     exact: list_elem_of_lookup_2 Hf. }
   have [Ha1 _] := inst_words_kept _ _ _ Hc Hk _ _ _ (HR a ltac:(set_solver)) Ha.
   have [Hu1 Hlu] := inst_words_kept _ _ _ Hc Hk _ _ _ Hwu Hu.
   have Hs1 : wsubst_levels h1 li lu = Some lr by rw (wsubst_levels_kept _ _ _ Hc Hk li lu Hlu).
   case: Hr => [[? [-> ->]]|[Hne [bp [bl [-> [Hp [Hl [Hpl ->]]]]]]]].
-  - subst lr. exact: hu_same Hn Hn0 Hg Hb1 Hf Ha1 Hu1 Hs1.
-  - exact: hu_fresh Hn Hn0 Hg Hb1 Hf Ha1 Hu1 Hs1 Hne Hp Hl Hpl.
+  - subst lr. exact: hu_same Hn Hn0 Hg Hb1 Ho Hf Ha1 Hu1 Hs1.
+  - exact: hu_fresh Hn Hn0 Hg Hb1 Ho Hf Ha1 Hu1 Hs1 Hne Hp Hl Hpl.
 Qed.
 
 (** The postcondition of [step_SUBSTINSTANCE] (c/src/vm_ext.h). *)
 Lemma handler_u_of_call prog gdp pc stk a e x h h1 w h2 n bg gbl wu :
   0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg → h !! bg = Some gbl →
-  gbl.(blk_fields) !! Z.to_nat n = Some wu →
+  ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some wu →
   collect (a :: e :: stk ++ ir_list gdp) h h1 → subst_result h h1 a wu w h2 →
   ∃ h1', gc_step_full gdp (St pc stk a e x h) (St pc stk a e x h1') ∧
     handler_u prog gdp SUBSTINSTANCE (St pc stk a e x h1') (St (pc + 1) stk w e x h2).
 Proof.
-  move=> Hpc Hn Hn0 Hg Hb Hf Hc Hs. exists h1. split; first by split.
+  move=> Hpc Hn Hn0 Hg Hb Ho Hf Hc Hs. exists h1. split; first by split.
   apply: subst_result_step; [exact: operand_lookup|..]; eassumption.
 Qed.

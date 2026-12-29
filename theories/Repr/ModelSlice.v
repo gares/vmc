@@ -109,28 +109,28 @@ Proof. move=> Hb. rw /ptr_word. case_bool_decide as E; rw /env_fields /= Hb //. 
 
 Lemma pre_ACCUMULATE prog pc0 stk a e x h σ' :
   handler prog ACCUMULATE (St pc0 stk a e x h) σ' →
-  ∃ be benv c e' x' rest, e = WPtr be ∧ h !! be = Some benv ∧ 0 ≤ x ∧
+  ∃ be benv c e' x' rest, e = WPtr be ∧ h !! be = Some benv ∧ ordinary_block benv ∧ 0 ≤ x ∧
     drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest.
 Proof. move=> Hh. vm_inv Hh. by do 6 eexists. Qed.
 
 Lemma handler_accumulate' prog pc stk a be x h benv b c e' x' rest :
-  h !! be = Some benv → 0 ≤ x →
+  h !! be = Some benv → ordinary_block benv → 0 ≤ x →
   drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest → h !! b = None →
   handler prog ACCUMULATE (St pc stk a (WPtr be) x h)
     (St c (drop (Z.to_nat (x + 1) + 3) stk) (WPtr b) e' x'
         (<[b := Block Closure_tag (env_fields h (WPtr be) ++ take (Z.to_nat (x + 1)) stk)]> h)).
 Proof.
-  move=> Hbe ? Hd ?. rw /env_fields /= Hbe /= -drop_drop Hd /=.
+  move=> Hbe ? ? Hd ?. rw /env_fields /= Hbe /= -drop_drop Hd /=.
   exact: h_accumulate.
 Qed.
 
 Lemma handler_accumulate2 prog pc stk a be x h benv b c e' x' rest m :
-  m = Z.to_nat (x + 1) → h !! be = Some benv → 0 ≤ x →
+  m = Z.to_nat (x + 1) → h !! be = Some benv → ordinary_block benv → 0 ≤ x →
   drop m stk = WRet c :: e' :: WInt x' :: rest → h !! b = None →
   handler prog ACCUMULATE (St pc stk a (WPtr be) x h)
     (St c (drop (m + 3) stk) (WPtr b) e' x'
         (<[b := Block Closure_tag (blk_fields benv ++ take m stk)]> h)).
-Proof. move=> -> Hbe ? Hd ?. rw -drop_drop Hd /=. exact: h_accumulate. Qed.
+Proof. move=> -> Hbe ? ? Hd ?. rw -drop_drop Hd /=. exact: h_accumulate. Qed.
 
 (** ** MAKEBLOCK *)
 Lemma pre_MAKEBLOCK prog pc0 stk a e x h σ' :
@@ -147,15 +147,15 @@ Qed.
 
 (** Both cases, in the form of the C post-condition. *)
 Lemma handler_makeblock' prog pc stk a e x h ws tag b :
-  0 ≤ pc → prog !! Z.to_nat pc = Some ws → prog !! Z.to_nat (pc + 1) = Some tag → 0 ≤ ws →
+  0 ≤ pc → prog !! Z.to_nat pc = Some ws → prog !! Z.to_nat (pc + 1) = Some tag → tag < 256 → 0 ≤ ws →
   (Z.to_nat ws - 1 ≤ length stk)%nat → h !! b = None →
   handler prog MAKEBLOCK (St pc stk a e x h)
     (St (pc + 2) (drop (Z.to_nat ws - 1) stk) (if bool_decide (ws = 0) then WAtom tag else WPtr b) e x
         (if bool_decide (ws = 0) then h else <[b := Block tag (a :: take (Z.to_nat ws - 1) stk)]> h)).
 Proof.
-  move=> ? Hw Ht ? ? ?. case_bool_decide as Hz.
+  move=> ? Hw Ht ? ? ? ?. case_bool_decide as Hz.
   - subst. rw /= drop_0. apply: h_makeblock_0; apply operand_lookup => //; lia.
-  - apply: h_makeblock => //; try (apply operand_lookup => //; lia). lia.
+  - apply: h_makeblock => //; try (apply operand_lookup => //; lia); rw /parray_tag; lia.
 Qed.
 
 Lemma handler_makeblock_zero prog pc stk a e x h tag :
@@ -168,12 +168,11 @@ Qed.
 
 Lemma handler_makeblock_pos prog pc stk a e x h ws tag b :
   ws ≠ 0 → 0 ≤ ws → 0 ≤ pc → prog !! Z.to_nat pc = Some ws → prog !! (Z.to_nat pc + 1)%nat = Some tag →
-  (Z.to_nat ws - 1 ≤ length stk)%nat → h !! b = None →
+  tag < 256 → (Z.to_nat ws - 1 ≤ length stk)%nat → h !! b = None →
   handler prog MAKEBLOCK (St pc stk a e x h)
     (St (pc + 2) (drop (Z.to_nat ws - 1) stk) (WPtr b) e x
         (<[b := Block tag (a :: take (Z.to_nat ws - 1) stk)]> h)).
 Proof.
-  move=> ? ? ? ? Ht ? ?. apply: h_makeblock => //; try (apply operand_lookup => //; lia).
-  - apply operand_lookup; [lia|]. by rw Z2Nat.inj_add.
-  - lia.
+  move=> ? ? ? ? Ht ? ? ?. apply: h_makeblock => //; try (apply operand_lookup => //; lia).
+  all: first [ (apply operand_lookup; [lia|]; by rw Z2Nat.inj_add) | (rw /parray_tag; lia) | lia ].
 Qed.

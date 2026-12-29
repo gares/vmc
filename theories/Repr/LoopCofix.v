@@ -446,7 +446,7 @@ Lemma pre_MAKESWITCHBLOCK_co prog acc gdp pc stk a e x h σ' :
   0 ≤ pc →
   handler_co prog acc gdp MAKESWITCHBLOCK (St (pc + 1) stk a e x h) σ' →
   c_ok_co prog MAKESWITCHBLOCK (St (pc + 1) stk a e x h) →
-  ∃ bm tm fm bat t afs, a = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ fm !! 2%nat = Some (WPtr bat) ∧
+  ∃ bm tm fm bat t afs, a = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ tm < parray_tag ∧ fm !! 2%nat = Some (WPtr bat) ∧
     h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧
     (t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
        ∃ tofs sofs annot sz bg gbl an,
@@ -454,13 +454,13 @@ Lemma pre_MAKESWITCHBLOCK_co prog acc gdp pc stk a e x h σ' :
        operand prog (pc + 1 + 2) = Some annot ∧ operand prog (pc + 1 + 3) = Some sz ∧
        0 ≤ annot ∧ 0 ≤ sz ∧ sz + 5 ≤ 2 ^ 31 ∧
        0 ≤ pc + 1 + tofs ≤ Z.of_nat (length prog) ∧ 0 ≤ pc + 1 + 1 + sofs ≤ Z.of_nat (length prog) ∧
-       ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧
-       (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
+       ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ ordinary_block gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧
+       (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
           (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat)) ∧
     (t = Atom_cofix_tag →
        ∃ sofs f bf k bl c, 0 ≤ pc + 1 ∧ operand prog (pc + 1 + 1) = Some sofs ∧
        0 ≤ pc + 1 + 1 + sofs ≤ Z.of_nat (length prog) ∧ tm = Closure_tag ∧ bm ≠ bat ∧
-       afs !! 0%nat = Some f ∧ f = ptr_word bf k ∧ 0 ≤ k ∧ h !! bf = Some bl ∧
+       afs !! 0%nat = Some f ∧ f = ptr_word bf k ∧ 0 ≤ k ∧ h !! bf = Some bl ∧ ordinary_block bl ∧
        bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1 ∧
        0 ≤ x ≤ tagged_max) ∧
     (t = Atom_cofixevaluated_tag →
@@ -472,8 +472,8 @@ Proof.
   - exfalso. inversion Hh; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
   - destruct (pre_MAKESWITCHBLOCK prog acc gdp _ _ _ _ _ _ _ Hh Hc)
       as (tofs & sofs & annot & sz & bm & tm & fm & bat & t & afs & bg & gbl & an &
-          ? & ? & ? & ? & ? & ? & ? & ? & ? & Ea & Hbm & Hfm & Hbat & Ht & Ht1 & Ht2 & Hg & Hgb & Han & Hsz).
-    exists bm, tm, fm, bat, t, afs. split_and!; try operand_done; try lia.
+          ? & ? & ? & ? & ? & ? & ? & ? & ? & Ea & Hbm & Htm & Hfm & Hbat & Ht & Ht1 & Ht2 & Hg & Hgb & Hgo & Han & Hsz).
+    exists bm, tm, fm, bat, t, afs. split_and!; try operand_done; try done; try lia.
     move=> _ _; exists tofs, sofs, annot, sz, bg, gbl, an; split_and!; (done || lia).
   - simpl in Hz1, Hz2. inversion Hh; subst.
     + (* forcing *)
@@ -486,7 +486,7 @@ Proof.
       end.
       have [Hx [Htm Hlen]] := Hz2 _ _ _ _ _ eq_refl Hbm' Hfm' Hba'.
       have Hsb := Hz1 _ Hso. case: (operand_inv _ _ _ Hso) => _ Hl.
-      case: (closure_code_inv _ _ _ Hcl') => bf [k [bl [Ef [Hk [Hbf Hc']]]]].
+      case: (closure_code_inv_o _ _ _ Hcl') => bf [k [bl [Ef [Hk [Hbf [Hbo Hc']]]]]].
       have Hne : bm ≠ ba.
       { move=> E. subst ba. rw Hbm' in Hba'. case: Hba' => Et _. tag_absurd. }
       exists bm, tm, fm, ba, Atom_cofix_tag, fa. split_and!; try operand_done; try tag_absurd.
@@ -532,7 +532,7 @@ Proof.
           rename Hcl into Hcl'
       end.
       have [Hx Hlen] := Hz2 _ _ _ _ eq_refl Hbm' Hfm' Hba'.
-      case: (closure_code_inv _ _ _ Hcl') => bf [k [bl [Ef [Hk [Hbf Hc']]]]].
+      case: (closure_code_inv_o _ _ _ Hcl') => bf [k [bl [Ef [Hk [Hbf [Hbo Hc']]]]]].
       have Hne : bm ≠ ba.
       { move=> E. subst ba. rw Hbm' in Hba'. case: Hba' => Et _. tag_absurd. }
       exists n, bm, Closure_tag, fm. do 5 (split; first (done || lia || (unfold Closure_tag; lia))).
@@ -559,7 +559,7 @@ Qed.
 Lemma pre_SETFIELD_co prog acc gdp pc stk a e x h σ' :
   handler_co prog acc gdp SETFIELD (St pc stk a e x h) σ' →
   ∃ n b bl w rest, operand prog pc = Some n ∧ 0 ≤ n ∧
-    a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat ∧ stk = w :: rest.
+    a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat ∧ stk = w :: rest.
 Proof.
   case=> [ [ [Hh | Hh] | Hh] | Hh]; inversion Hh; subst;
     repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.

@@ -64,30 +64,30 @@ Section handlers.
   Lemma hx_appterm_lookup pc stk b j e x x' h nargs slot bl c :
     0 ≤ pc → prog !! Z.to_nat pc = Some nargs → prog !! Z.to_nat (pc + 1) = Some slot →
     0 ≤ nargs ≤ slot → (Z.to_nat slot ≤ length stk)%nat →
-    0 ≤ j → h !! b = Some bl → bl.(blk_fields) !! Z.to_nat j = Some (WCode c) → x' = x + nargs - 1 →
+    0 ≤ j → h !! b = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat j = Some (WCode c) → x' = x + nargs - 1 →
     handler_x prog APPTERM (St pc stk (ptr_word b j) e x h)
       (St c (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) (ptr_word b j) (ptr_word b j) x' h).
   Proof.
-    move=> ? ? ? ? ? ? Hb Hf ->. apply: hx_appterm => //; try (apply operand_lookup => //; lia).
+    move=> ? ? ? ? ? ? Hb Ho Hf ->. apply: hx_appterm => //; try (apply operand_lookup => //; lia).
     by apply: (closure_code_ptr_word (St pc stk (ptr_word b j) e x h) b j bl c).
   Qed.
 
   Lemma hx_pushfields_lookup pc stk b e x h n bl :
-    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → h !! b = Some bl →
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → h !! b = Some bl → ordinary_block bl →
     (Z.to_nat n ≤ length bl.(blk_fields))%nat →
     handler_x prog PUSHFIELDS (St pc stk (WPtr b) e x h)
       (St (pc + 1) (take (Z.to_nat n) (env_fields h (WPtr b)) ++ stk) (WPtr b) e x h).
   Proof.
-    move=> ? ? ? Hb ?. rw /env_fields /= Hb /=. apply: hx_pushfields => //. by apply operand_lookup.
+    move=> ? ? ? Hb ? ?. rw /env_fields /= Hb /=. apply: hx_pushfields => //. by apply operand_lookup.
   Qed.
 
   Lemma hx_restart_env pc stk a be x x' h bl e' :
-    h !! be = Some bl → (3 ≤ length bl.(blk_fields))%nat → bl.(blk_fields) !! 2%nat = Some e' →
+    h !! be = Some bl → ordinary_block bl → (3 ≤ length bl.(blk_fields))%nat → bl.(blk_fields) !! 2%nat = Some e' →
     x' = x + (Z.of_nat (length bl.(blk_fields)) - 3) →
     handler_x prog RESTART (St pc stk a (WPtr be) x h)
       (St pc (drop 3 (env_fields h (WPtr be)) ++ stk) a e' x' h).
   Proof.
-    move=> Hb Hl He ->. rw /env_fields /= Hb /=. destruct bl as [tag fs]; simpl in *.
+    move=> Hb Ho Hl He ->. rw /env_fields /= Hb /=. destruct bl as [tag fs]; simpl in *.
     destruct fs as [|f0 [|f1 [|e2 args]]]; simpl in *; try lia. case: He => <-.
     have -> : x + (Z.of_nat (S (S (S (length args)))) - 3) = x + Z.of_nat (length args) by lia.
     by apply: hx_restart.
@@ -111,19 +111,19 @@ Section pre_lemmas.
     handler_x prog APPTERM (St pc stk a e x h) σ' → c_ok prog APPTERM (St pc stk a e x h) →
     ∃ nargs slot b k bl c, operand prog pc = Some nargs ∧
       operand prog (pc + 1) = Some slot ∧ 0 ≤ nargs ≤ slot ∧ (Z.to_nat slot ≤ length stk)%nat ∧
-      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
+      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
       0 ≤ x ≤ tagged_max.
   Proof. move=> Hh Hc. pre_inv. do 6 eexists; split_and!; try operand_done; lia. Qed.
 
   Lemma pre_PUSHFIELDS pc stk a e x h σ' :
     handler_x prog PUSHFIELDS (St pc stk a e x h) σ' → c_ok prog PUSHFIELDS (St pc stk a e x h) →
     ∃ n b bl, operand prog pc = Some n ∧ 0 ≤ n ∧
-      a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n ≤ length bl.(blk_fields))%nat.
+      a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (Z.to_nat n ≤ length bl.(blk_fields))%nat.
   Proof. move=> Hh _. pre_inv. do 3 eexists; split_and!; operand_done. Qed.
 
   Lemma pre_RESTART pc stk a e x h σ' :
     handler_x prog RESTART (St pc stk a e x h) σ' → c_ok prog RESTART (St pc stk a e x h) →
-    ∃ be bl, e = WPtr be ∧ h !! be = Some bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧
+    ∃ be bl, e = WPtr be ∧ h !! be = Some bl ∧ ordinary_block bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧
       Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 ∧ 0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh [Hx Hc]. pre_inv. do 2 eexists; split_and!; try done; try lia.

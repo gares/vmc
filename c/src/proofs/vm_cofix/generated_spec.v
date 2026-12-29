@@ -165,22 +165,22 @@ Section spec.
 
   (* Specifications for function [step_OFFSETCLOSURE1]. *)
   Definition type_of_step_OFFSETCLOSURE1  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields))⌝)
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields))⌝)
       → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)⌝ ∗ ⌜∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_PUSHOFFSETCLOSURE1]. *)
   Definition type_of_step_PUSHOFFSETCLOSURE1  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields))⌝ ∗ ⌜(1 ≤ stack_free L stk)%nat⌝)
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields))⌝ ∗ ⌜(1 ≤ stack_free L stk)%nat⌝)
       → ∃ w : word, (void); (p ◁ₗ (((L, pc0, a :: stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 (a :: stk) w e x h)) ∗ ⌜∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)⌝ ∗ ⌜∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)⌝.
 
   (* Specifications for function [step_OFFSETCLOSURE]. *)
   Definition type_of_step_OFFSETCLOSURE  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n be k bl, vl_operand L pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧                  e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧                  0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))⌝)
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n be k bl, vl_operand L pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧                  e = ptr_word be k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧                  0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))⌝)
       → ∃ (n, w) : Z * word, (void); (p ◁ₗ (((L, pc0 + 1, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) stk w e x h)) ∗ ⌜vl_operand L pc0 = Some n⌝ ∗ ⌜∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)⌝ ∗ ⌜∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)⌝.
 
   (* Specifications for function [step_PUSHOFFSETCLOSURE]. *)
   Definition type_of_step_PUSHOFFSETCLOSURE  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n be k bl, vl_operand L pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧                  e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧                  0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))⌝ ∗ ⌜(1 ≤ stack_free L stk)%nat⌝)
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n be k bl, vl_operand L pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧                  e = ptr_word be k ∧ h !! be = Some bl ∧ ordinary_block bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧                  0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))⌝ ∗ ⌜(1 ≤ stack_free L stk)%nat⌝)
       → ∃ (n, w) : Z * word, (void); (p ◁ₗ (((L, pc0 + 1, a :: stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) (a :: stk) w e x h)) ∗ ⌜vl_operand L pc0 = Some n⌝ ∗ ⌜∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)⌝ ∗ ⌜∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)⌝.
 
   (* Specifications for function [rocq_grabrec_partial]. *)
@@ -205,7 +205,7 @@ Section spec.
 
   (* Specifications for function [rocq_grabrec_env]. *)
   Definition type_of_rocq_grabrec_env  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜0 ≤ pc0⌝ ∗ ⌜pc0 + 1 ≤ Z.of_nat (length (vl_prog L))⌝ ∗ ⌜∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧                  bl.(blk_fields) !! truncn (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧                  0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields))⌝)
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜0 ≤ pc0⌝ ∗ ⌜pc0 + 1 ≤ Z.of_nat (length (vl_prog L))⌝ ∗ ⌜∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ ordinary_block bl ∧                  bl.(blk_fields) !! truncn (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧                  0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields))⌝)
       → ∃ e2 : word, (void); (p ◁ₗ (((L, pc0 + 1, stk, a, e2, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) stk a e2 x h)) ∗ ⌜∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧                  bl.(blk_fields) !! truncn (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧                  0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields)) ∧ e2 = ptr_word be (k + info - 2)⌝.
 
   (* Specifications for function [rocq_grabrec_accumulator]. *)
@@ -255,7 +255,7 @@ Section spec.
 
   (* Specifications for function [step_SETFIELD]. *)
   Definition type_of_step_SETFIELD  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n b bl w rest, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧                  a = WPtr b ∧ h !! b = Some bl ∧ (truncn n < length bl.(blk_fields))%nat ∧ stk = w :: rest⌝)
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n b bl w rest, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧                  a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (truncn n < length bl.(blk_fields))%nat ∧ stk = w :: rest⌝)
       → ∃ n : Z, (void); ⌜vl_operand L pc0 = Some n⌝ ∗ (p ◁ₗ (((L, pc0 + 1, drop 1 stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) (drop 1 stk) a e x (setfield_heap h a n (default (WInt 0) (head stk))))) ∗ ⌜∀ acc, handler_z (vl_prog L) acc (vl_gdp L) SETFIELD (St pc0 stk a e x h)                  (St (pc0 + 1) (drop 1 stk) a e x (setfield_heap h a n (default (WInt 0) (head stk))))⌝.
 
   (* Specifications for function [rocq_closurecofix_accu]. *)

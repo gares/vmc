@@ -56,6 +56,18 @@ Record state := St {
   st_heap : gmap blk block;
 }.
 
+(** The pseudo-tags of the blocks of primitive arrays (Repr/ModelParray.v):
+    an array handle, [Block parray_tag (d :: l)], and the OCaml closure of
+    an operation, [Block camlprim_tag [WInt i]]. Their memory is not a
+    header and fields (Repr/Types.v, [heap_own]): the handlers read only the
+    blocks of a real tag, [ordinary_block]. *)
+Definition parray_tag : Z := 256.
+Definition camlprim_tag : Z := 257.
+Definition ordinary_block (bl : block) : Prop := bl.(blk_tag) < parray_tag.
+
+Global Instance ordinary_block_dec bl : Decision (ordinary_block bl).
+Proof. unfold ordinary_block. apply _. Defined.
+
 (** Constants of the OCaml runtime used by the slice. *)
 Definition Closure_tag : Z := 247.
 Definition Max_young_wosize : Z := 256.
@@ -84,14 +96,14 @@ Definition closure_code (σ : state) (w : word) : option Z :=
   match w with
   | WPtr b =>
       match σ.(st_heap) !! b with
-      | Some (Block _ (WCode c :: _)) => Some c
+      | Some (Block t (WCode c :: _)) => if bool_decide (t < parray_tag) then Some c else None
       | _ => None
       end
   | WInfix b k =>
       (* a function of a block of mutually recursive closures: its code
          pointer is the field the pointer points to *)
       match σ.(st_heap) !! b with
-      | Some bl => if bool_decide (0 < k) then
+      | Some bl => if bool_decide (0 < k ∧ ordinary_block bl) then
                      match bl.(blk_fields) !! Z.to_nat k with Some (WCode c) => Some c | _ => None end
                    else None
       | _ => None
@@ -106,20 +118,37 @@ Lemma closure_code_inv σ w c :
 Proof.
   rw /closure_code. case: w => // b.
   - case E: (st_heap σ !! b) => [[tg fs0]|] //.
-    case: fs0 E => [|w fs] E //. case: w E => // c' E [<-].
+    case: fs0 E => [|w fs] E //. case: w E => // c' E. case_bool_decide => // [[<-]].
     by exists b, 0, (Block tg (WCode c' :: fs)).
   - move=> k. case E: (st_heap σ !! b) => [bl|] //. case_bool_decide as Hk => //.
     case Ef: (blk_fields bl !! Z.to_nat k) => [[]|] // [<-].
     exists b, k, bl. rw /ptr_word bool_decide_false; [lia|]. split_and! => //. lia.
 Qed.
 
+(** The block of a closure is ordinary. *)
+Lemma closure_code_ordinary σ w c b k bl :
+  closure_code σ w = Some c → w = ptr_word b k → σ.(st_heap) !! b = Some bl → ordinary_block bl.
+Proof.
+  move=> + Hw Hb. subst w. rw /closure_code /ptr_word. case_bool_decide.
+  - rw Hb. case: bl Hb => tg [|w fs] //= _. case: w => //= ?. case_bool_decide => //.
+  - rw Hb. case_bool_decide => //. naive_solver.
+Qed.
+
+Lemma closure_code_inv_o σ w c :
+  closure_code σ w = Some c → ∃ b k bl, w = ptr_word b k ∧ 0 ≤ k ∧ σ.(st_heap) !! b = Some bl ∧
+    ordinary_block bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c).
+Proof.
+  move=> H. have [b [k [bl [Hw [Hk [Hb Hf]]]]]] := closure_code_inv _ _ _ H.
+  exists b, k, bl. split_and! => //. exact: closure_code_ordinary H Hw Hb.
+Qed.
+
 Lemma closure_code_ptr_word σ b k bl c :
-  0 ≤ k → σ.(st_heap) !! b = Some bl → bl.(blk_fields) !! Z.to_nat k = Some (WCode c) →
+  0 ≤ k → σ.(st_heap) !! b = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat k = Some (WCode c) →
   closure_code σ (ptr_word b k) = Some c.
 Proof.
-  move=> Hk Hb Hf. rw /ptr_word /closure_code. case_bool_decide as E.
-  - subst k. rw Hb. case: bl Hb Hf => tg [|w fs] //= _ [->]. done.
-  - rw Hb bool_decide_true; [lia|]. by rw Hf.
+  move=> Hk Hb Ho Hf. rw /ptr_word /closure_code. case_bool_decide as E.
+  - subst k. rw Hb. case: bl Hb Ho Hf => tg [|w fs] //= _ Ho [->]. by rw bool_decide_true.
+  - rw Hb bool_decide_true; [split=> //; lia|]. by rw Hf.
 Qed.
 
 Inductive handler (prog : list Z) : opcode → state → state → Prop :=
@@ -140,7 +169,7 @@ Inductive handler (prog : list Z) : opcode → state → state → Prop :=
 (* MAKEBLOCK1..4 tag: the new block holds accu and the next n-1 stack words *)
 | h_makeblock_n op n pc stk accu env x h tag b :
     (op, n) ∈ [(MAKEBLOCK1, 1%nat); (MAKEBLOCK2, 2%nat); (MAKEBLOCK3, 3%nat); (MAKEBLOCK4, 4%nat)] →
-    operand prog pc = Some tag →
+    operand prog pc = Some tag → tag < parray_tag →
     (n - 1 ≤ length stk)%nat →
     h !! b = None →
     handler prog op (St pc stk accu env x h)
@@ -151,7 +180,7 @@ Inductive handler (prog : list Z) : opcode → state → state → Prop :=
     operand prog pc = Some 0 → operand prog (pc + 1) = Some tag →
     handler prog MAKEBLOCK (St pc stk accu env x h) (St (pc + 2) stk (WAtom tag) env x h)
 | h_makeblock pc stk accu env x h wosize tag b :
-    operand prog pc = Some wosize → operand prog (pc + 1) = Some tag →
+    operand prog pc = Some wosize → operand prog (pc + 1) = Some tag → tag < parray_tag →
     0 < wosize → (Z.to_nat wosize - 1 ≤ length stk)%nat →
     h !! b = None →
     handler prog MAKEBLOCK (St pc stk accu env x h)
@@ -201,7 +230,7 @@ Inductive handler (prog : list Z) : opcode → state → state → Prop :=
     handler prog RETURN (St pc stk accu env x h) (St c rest accu e x' h)
 (* SWITCH sizes: jump table indexed by the tag (blocks) or the integer *)
 | h_switch_block pc stk accu env x h sizes b tag fs idx ofs :
-    operand prog pc = Some sizes → 0 ≤ sizes → accu = WPtr b → h !! b = Some (Block tag fs) →
+    operand prog pc = Some sizes → 0 ≤ sizes → accu = WPtr b → h !! b = Some (Block tag fs) → tag < parray_tag →
     idx = (if bool_decide (tag = Closure_tag) then 0 else tag) →
     operand prog (pc + 1 + Z.shiftr sizes 8 + idx) = Some ofs →
     handler prog SWITCH (St pc stk accu env x h) (St (pc + 1 + ofs) stk accu env x h)
@@ -216,7 +245,7 @@ Inductive handler (prog : list Z) : opcode → state → state → Prop :=
     handler prog SWITCH (St pc stk accu env x h) (St (pc + 1 + ofs) stk accu env x h)
 (* ACCUMULATE: copy env's block and append extra_args + 1 stack words, then return *)
 | h_accumulate pc stk accu env x h be benv b c e x' rest :
-    env = WPtr be → h !! be = Some benv → 0 ≤ x →
+    env = WPtr be → h !! be = Some benv → ordinary_block benv → 0 ≤ x →
     drop (Z.to_nat (x + 1)) stk = WRet c :: e :: WInt x' :: rest →
     h !! b = None →
     handler prog ACCUMULATE (St pc stk accu env x h)
@@ -281,19 +310,19 @@ Inductive handler_x (prog : list Z) : opcode → state → state → Prop :=
 (* accu = Field(env, 2 + n) *)
 | hx_envacc_n op n pc stk accu env x h be bl w :
     (op, n) ∈ [(ENVACC0, 0%nat); (ENVACC1, 1%nat); (ENVACC2, 2%nat); (ENVACC3, 3%nat)] →
-    env = WPtr be → h !! be = Some bl → bl.(blk_fields) !! (2 + n)%nat = Some w →
+    env = WPtr be → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! (2 + n)%nat = Some w →
     handler_x prog op (St pc stk accu env x h) (St pc stk w env x h)
 | hx_envacc pc stk accu env x h n be bl w :
     operand prog pc = Some n → 0 ≤ n →
-    env = WPtr be → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (2 + n) = Some w →
+    env = WPtr be → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat (2 + n) = Some w →
     handler_x prog ENVACC (St pc stk accu env x h) (St (pc + 1) stk w env x h)
 | hx_pushenvacc_n op n pc stk accu env x h be bl w :
     (op, n) ∈ [(PUSHENVACC0, 0%nat); (PUSHENVACC1, 1%nat); (PUSHENVACC2, 2%nat); (PUSHENVACC3, 3%nat)] →
-    env = WPtr be → h !! be = Some bl → bl.(blk_fields) !! (2 + n)%nat = Some w →
+    env = WPtr be → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! (2 + n)%nat = Some w →
     handler_x prog op (St pc stk accu env x h) (St pc (accu :: stk) w env x h)
 | hx_pushenvacc pc stk accu env x h n be bl w :
     operand prog pc = Some n → 0 ≤ n →
-    env = WPtr be → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (2 + n) = Some w →
+    env = WPtr be → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat (2 + n) = Some w →
     handler_x prog PUSHENVACC (St pc stk accu env x h) (St (pc + 1) (accu :: stk) w env x h)
 (* PUSH_RETADDR ofs: push the frame (pc + ofs, env, extra_args) *)
 | hx_push_retaddr pc stk accu env x h ofs :
@@ -316,22 +345,23 @@ Inductive handler_x (prog : list Z) : opcode → state → state → Prop :=
 (* RESTART: push the arguments saved by GRAB, restore its environment *)
 | hx_restart pc stk accu env x h be tag f0 f1 e args :
     env = WPtr be → h !! be = Some (Block tag (f0 :: f1 :: e :: args)) →
+    tag < parray_tag →
     handler_x prog RESTART (St pc stk accu env x h)
       (St pc (args ++ stk) accu e (x + Z.of_nat (length args)) h)
 (* PUSHFIELDS n: push the first n fields of accu *)
 | hx_pushfields pc stk accu env x h n b bl :
     operand prog pc = Some n → 0 ≤ n →
-    accu = WPtr b → h !! b = Some bl → (Z.to_nat n ≤ length bl.(blk_fields))%nat →
+    accu = WPtr b → h !! b = Some bl → ordinary_block bl → (Z.to_nat n ≤ length bl.(blk_fields))%nat →
     handler_x prog PUSHFIELDS (St pc stk accu env x h)
       (St (pc + 1) (take (Z.to_nat n) bl.(blk_fields) ++ stk) accu env x h)
 (* accu = Field(accu, n) *)
 | hx_getfield_n op n pc stk accu env x h b bl w :
     (op, n) ∈ [(GETFIELD0, 0%nat); (GETFIELD1, 1%nat)] →
-    accu = WPtr b → h !! b = Some bl → bl.(blk_fields) !! n = Some w →
+    accu = WPtr b → h !! b = Some bl → ordinary_block bl → bl.(blk_fields) !! n = Some w →
     handler_x prog op (St pc stk accu env x h) (St pc stk w env x h)
 | hx_getfield pc stk accu env x h n b bl w :
     operand prog pc = Some n → 0 ≤ n →
-    accu = WPtr b → h !! b = Some bl → bl.(blk_fields) !! Z.to_nat n = Some w →
+    accu = WPtr b → h !! b = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat n = Some w →
     handler_x prog GETFIELD (St pc stk accu env x h) (St (pc + 1) stk w env x h)
 (* integer constants *)
 | hx_const_n op n pc stk accu env x h :
@@ -671,11 +701,11 @@ Section lemmas.
 
   Lemma handler_makeblock_n op ws pc stk a e x h tag b :
     (op, S (length ws)) ∈ [(MAKEBLOCK1, 1%nat); (MAKEBLOCK2, 2%nat); (MAKEBLOCK3, 3%nat); (MAKEBLOCK4, 4%nat)] →
-    0 ≤ pc → prog !! Z.to_nat pc = Some tag → h !! b = None →
+    0 ≤ pc → prog !! Z.to_nat pc = Some tag → tag < parray_tag → h !! b = None →
     handler prog op (St pc (ws ++ stk) a e x h)
       (St (pc + 1) stk (WPtr b) e x (<[b := Block tag (a :: ws)]> h)).
   Proof.
-    move=> Hop ???.
+    move=> Hop ????.
     have := h_makeblock_n prog op (S (length ws)) pc (ws ++ stk) a e x h tag b Hop.
     rw /= Nat.sub_0_r drop_app_length take_app_length. apply => //.
     - by apply operand_lookup.
@@ -683,27 +713,27 @@ Section lemmas.
   Qed.
 
   Lemma handler_apply pc stk b e x h n tg c fs :
-    0 ≤ pc → prog !! Z.to_nat pc = Some n → h !! b = Some (Block tg (WCode c :: fs)) →
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → h !! b = Some (Block tg (WCode c :: fs)) → tg < parray_tag →
     handler prog APPLY (St pc stk (WPtr b) e x h) (St c stk (WPtr b) (WPtr b) (n - 1) h).
-  Proof. move=> ? ? Hb. apply: h_apply; [by apply operand_lookup|by rw /closure_code /= Hb]. Qed.
+  Proof. move=> ? ? Hb ?. apply: h_apply; [by apply operand_lookup|by rw /closure_code /= Hb bool_decide_true]. Qed.
 
   Lemma handler_apply_k op ws pc stk b e x h tg c fs :
     (op, length ws) ∈ [(APPLY1, 1%nat); (APPLY2, 2%nat); (APPLY3, 3%nat); (APPLY4, 4%nat)] →
-    h !! b = Some (Block tg (WCode c :: fs)) →
+    h !! b = Some (Block tg (WCode c :: fs)) → tg < parray_tag →
     handler prog op (St pc (ws ++ stk) (WPtr b) e x h)
       (St c (ws ++ [WRet pc; e; WInt x] ++ stk) (WPtr b) (WPtr b) (Z.of_nat (length ws) - 1) h).
   Proof.
-    move=> Hop Hb. have := h_apply_k prog op (length ws) pc (ws ++ stk) (WPtr b) e x h c Hop.
-    rw take_app_length drop_app_length. apply; [rw length_app; lia|by rw /closure_code /= Hb].
+    move=> Hop Hb ?. have := h_apply_k prog op (length ws) pc (ws ++ stk) (WPtr b) e x h c Hop.
+    rw take_app_length drop_app_length. apply; [rw length_app; lia|by rw /closure_code /= Hb bool_decide_true].
   Qed.
 
   Lemma handler_return_extra pc stk b e x h n tg c fs :
     0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → (Z.to_nat n ≤ length stk)%nat → 0 < x →
-    h !! b = Some (Block tg (WCode c :: fs)) →
+    h !! b = Some (Block tg (WCode c :: fs)) → tg < parray_tag →
     handler prog RETURN (St pc stk (WPtr b) e x h)
       (St c (drop (Z.to_nat n) stk) (WPtr b) (WPtr b) (x - 1) h).
   Proof.
-    move=> ? ? ? ? ? Hb. apply: h_return_extra => //; [by apply operand_lookup|by rw /closure_code /= Hb].
+    move=> ? ? ? ? ? Hb ?. apply: h_return_extra => //; [by apply operand_lookup|by rw /closure_code /= Hb bool_decide_true].
   Qed.
 
   Lemma handler_return pc stk a e x h n c e' x' rest :
@@ -718,11 +748,11 @@ Section lemmas.
 
   Lemma handler_return_extra' pc stk b e x h n tg c fs :
     0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → (Z.to_nat n ≤ length stk)%nat → 0 < x →
-    h !! b = Some (Block tg (WCode c :: fs)) →
+    h !! b = Some (Block tg (WCode c :: fs)) → tg < parray_tag →
     handler prog RETURN (St pc stk (WPtr b) e x h)
       (St c (ret_stack pc x stk) (WPtr b) (WPtr b) (x - 1) h).
   Proof.
-    move=> ? Hn ? ? ? ?. rw /ret_stack bool_decide_true // list_lookup_total_alt Hn /= Nat.add_0_r.
+    move=> ? Hn ? ? ? ? ?. rw /ret_stack bool_decide_true // list_lookup_total_alt Hn /= Nat.add_0_r.
     exact: handler_return_extra.
   Qed.
 
@@ -796,7 +826,7 @@ Inductive save_stack (h : gmap blk block) (a : word) (stk : list word) :
     nat → word → gmap blk block → Prop :=
 | ss_atom : save_stack h a stk 0 (WAtom 0) h
 | ss_block sz ba abl f1 bs :
-    (0 < sz)%nat → a = WPtr ba → h !! ba = Some abl → abl.(blk_fields) !! 1%nat = Some f1 →
+    (0 < sz)%nat → a = WPtr ba → h !! ba = Some abl → ordinary_block abl → abl.(blk_fields) !! 1%nat = Some f1 →
     (saved_ofs f1 + sz ≤ length stk)%nat → h !! bs = None →
     save_stack h a stk sz (WPtr bs)
       (<[bs := Block Default_tag (take sz (drop (saved_ofs f1) stk))]> h).
@@ -831,9 +861,9 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
     operand prog pc = Some tofs → operand prog (pc + 1) = Some sofs →
     operand prog (pc + 2) = Some annot → operand prog (pc + 3) = Some sz →
     0 ≤ annot → 0 ≤ sz →
-    accu = WPtr bm → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some atom →
+    accu = WPtr bm → h !! bm = Some (Block tm fm) → tm < parray_tag → fm !! 2%nat = Some atom →
     word_tag h atom = Some t → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some a →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat annot = Some a →
     save_stack h a stk (Z.to_nat sz) sv h1 →
     NoDup [bt; bw; bz; ba; bc] → Forall (λ b, h1 !! b = None) [bt; bw; bz; ba; bc] →
     handler_y prog acc gdp MAKESWITCHBLOCK (St pc stk accu env x h)
@@ -854,7 +884,7 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
 | hy_pushenvaccmany pc stk accu env x h first size be bl w :
     operand prog pc = Some first → operand prog (pc + 1) = Some size →
     0 ≤ first → 1 ≤ size →
-    env = WPtr be → h !! be = Some bl →
+    env = WPtr be → h !! be = Some bl → ordinary_block bl →
     bl.(blk_fields) !! Z.to_nat (first + 2) = Some w →
     (Z.to_nat (first + 2 + size) ≤ length bl.(blk_fields))%nat →
     handler_y prog acc gdp PUSHENVACCMANY (St pc stk accu env x h)
@@ -873,12 +903,12 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
    (the C does not check it; the compiler emits relocation indices). *)
 | hy_getglobal pc stk accu env x h n bg gbl w :
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp GETGLOBAL (St pc stk accu env x h) (St (pc + 1) stk w env x h)
 (* PUSHGETGLOBAL n (rocq_interp.c:956-960): *--sp = accu, then GETGLOBAL. *)
 | hy_pushgetglobal pc stk accu env x h n bg gbl w :
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp PUSHGETGLOBAL (St pc stk accu env x h)
       (St (pc + 1) (accu :: stk) w env x h)
 (* MAKEACCU n (rocq_interp.c:1380-1402): the accumulator
@@ -890,7 +920,7 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
    builds [MAKEACCU n] for indices of the table, [relaccu_code]). *)
 | hy_makeaccu pc stk accu env x h n ba abl w b c e x' rest :
     operand prog pc = Some n → 0 ≤ n → 0 ≤ x →
-    ir_atoms gdp = WPtr ba → h !! ba = Some abl → abl.(blk_fields) !! Z.to_nat n = Some w →
+    ir_atoms gdp = WPtr ba → h !! ba = Some abl → ordinary_block abl → abl.(blk_fields) !! Z.to_nat n = Some w →
     drop (Z.to_nat (x + 1)) stk = WRet c :: e :: WInt x' :: rest →
     h !! b = None →
     handler_y prog acc gdp MAKEACCU (St pc stk accu env x h)
@@ -903,7 +933,7 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
    the projection, a field index). *)
 | hy_proj pc stk accu env x h n b bl w :
     operand prog pc = Some n → 0 ≤ n →
-    accu = WPtr b → h !! b = Some bl → bl.(blk_tag) ≠ Closure_tag →
+    accu = WPtr b → h !! b = Some bl → ordinary_block bl → bl.(blk_tag) ≠ Closure_tag →
     bl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp PROJ (St pc stk accu env x h) (St (pc + 1) stk w env x h)
 (* PROJ n on an accumulator whose atom [Field(accu, 2)] is neither a cofix
@@ -955,7 +985,7 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
 | hy_grabrec pc stk accu env x h rp w be k bl info :
     operand prog pc = Some rp → 0 ≤ rp ≤ x →
     stk !! Z.to_nat rp = Some w → is_accu_word h w = Some false →
-    env = ptr_word be k → 0 ≤ k → h !! be = Some bl →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl →
     bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) → - 2 ^ 31 + 2 ≤ info < 2 ^ 31 →
     0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields)) →
     handler_y prog acc gdp GRABREC (St pc stk accu env x h)
@@ -1002,23 +1032,23 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
 (* OFFSETCLOSURE1 (rocq_interp.c:952-955): accu = rocq_env - 3 words, the
    previous function of the block *)
 | hy_offsetclosure1 pc stk accu env x h be k bl :
-    env = ptr_word be k → h !! be = Some bl → 0 ≤ k - 3 → k < Z.of_nat (length bl.(blk_fields)) →
+    env = ptr_word be k → h !! be = Some bl → ordinary_block bl → 0 ≤ k - 3 → k < Z.of_nat (length bl.(blk_fields)) →
     handler_y prog acc gdp OFFSETCLOSURE1 (St pc stk accu env x h)
       (St pc stk (ptr_word be (k - 3)) env x h)
 | hy_pushoffsetclosure1 pc stk accu env x h be k bl :
-    env = ptr_word be k → h !! be = Some bl → 0 ≤ k - 3 → k < Z.of_nat (length bl.(blk_fields)) →
+    env = ptr_word be k → h !! be = Some bl → ordinary_block bl → 0 ≤ k - 3 → k < Z.of_nat (length bl.(blk_fields)) →
     handler_y prog acc gdp PUSHOFFSETCLOSURE1 (St pc stk accu env x h)
       (St pc (accu :: stk) (ptr_word be (k - 3)) env x h)
 (* OFFSETCLOSURE n (rocq_interp.c:934-938): accu = rocq_env - 3n words *)
 | hy_offsetclosure pc stk accu env x h n be k bl :
     operand prog pc = Some n →
-    env = ptr_word be k → h !! be = Some bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
+    env = ptr_word be k → h !! be = Some bl → ordinary_block bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
     0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)) →
     handler_y prog acc gdp OFFSETCLOSURE (St pc stk accu env x h)
       (St (pc + 1) stk (ptr_word be (k - 3 * n)) env x h)
 | hy_pushoffsetclosure pc stk accu env x h n be k bl :
     operand prog pc = Some n →
-    env = ptr_word be k → h !! be = Some bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
+    env = ptr_word be k → h !! be = Some bl → ordinary_block bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
     0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)) →
     handler_y prog acc gdp PUSHOFFSETCLOSURE (St pc stk accu env x h)
       (St (pc + 1) (accu :: stk) (ptr_word be (k - 3 * n)) env x h)
@@ -1029,24 +1059,24 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
    [Field(rocq_env, i)] is field [k + i] of the block. *)
 | hy_envacc_n_ptr op n pc stk accu env x h be k bl w :
     (op, n) ∈ [(ENVACC0, 0%nat); (ENVACC1, 1%nat); (ENVACC2, 2%nat); (ENVACC3, 3%nat)] →
-    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
     handler_y prog acc gdp op (St pc stk accu env x h) (St pc stk w env x h)
 | hy_envacc_ptr pc stk accu env x h n be k bl w :
     operand prog pc = Some n → 0 ≤ n →
-    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
     handler_y prog acc gdp ENVACC (St pc stk accu env x h) (St (pc + 1) stk w env x h)
 | hy_pushenvacc_n_ptr op n pc stk accu env x h be k bl w :
     (op, n) ∈ [(PUSHENVACC0, 0%nat); (PUSHENVACC1, 1%nat); (PUSHENVACC2, 2%nat); (PUSHENVACC3, 3%nat)] →
-    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
     handler_y prog acc gdp op (St pc stk accu env x h) (St pc (accu :: stk) w env x h)
 | hy_pushenvacc_ptr pc stk accu env x h n be k bl w :
     operand prog pc = Some n → 0 ≤ n →
-    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
     handler_y prog acc gdp PUSHENVACC (St pc stk accu env x h) (St (pc + 1) (accu :: stk) w env x h)
 | hy_pushenvaccmany_ptr pc stk accu env x h first size be k bl w :
     operand prog pc = Some first → operand prog (pc + 1) = Some size →
     0 ≤ first → 1 ≤ size →
-    env = ptr_word be k → 0 ≤ k → h !! be = Some bl →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → ordinary_block bl →
     bl.(blk_fields) !! Z.to_nat (k + first + 2) = Some w →
     (Z.to_nat (k + first + 2 + size) ≤ length bl.(blk_fields))%nat →
     handler_y prog acc gdp PUSHENVACCMANY (St pc stk accu env x h)

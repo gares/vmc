@@ -50,7 +50,7 @@ Section proof_step_ENVACC1.
     all: try by vm_field_read.
     all: try by vm_stack_lia.
     all: try by vm_normalize_lia.
-    all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].
+    all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
     all: try by vm_stack_push_lia.
     all: print_sidecondition_goal "step_ENVACC1".

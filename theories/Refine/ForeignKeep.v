@@ -406,7 +406,7 @@ Section run.
       apply: HP HPu _ _ Hx => b' Hb'. apply: rc_field Hr Hb _ Hb'.
       apply: Hin. exact: list_elem_of_lookup_2 Hu. }
     move=> Hv. elim/repr_val_ind': Hv
-      => [n|t|t fs b ws' Hb _ IH Hn|cp info env b c ws' Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
+      => [n|t|t fs b ws' Hb _ _ IH Hn|cp info env b c ws' Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
          |cps env i b cs ws' Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n
          |es d b ws' wd Hb _ IH _ IHd Hn|op b Hb Hn] Hw x //=.
     - exact: Hfs Hb (λ u H, H) (Hw b erefl) IH (λ v u H, H) x.
@@ -548,7 +548,7 @@ Section run.
         ∃ w, (∀ b, word_blk w = Some b → reach (st_heap σ) ws b) ∧ repr_val m (st_heap σ) v w.
     { move=> ws Hws v /list_elem_of_In /list_elem_of_lookup [j Hj].
       move: Hws. inversion Hg; subst => Hws; first done.
-      case: (Forall2_lookup_l _ _ _ _ _ H3 Hj) => u [Hu Hvu]. exists u. split=> // b' Hb'.
+      case: (Forall2_lookup_l _ _ _ _ _ H4 Hj) => u [Hu Hvu]. exists u. split=> // b' Hb'.
       apply: (rc_field _ _ b _ u b' (rc_root _ _ _ b Hws erefl) H2) => //.
       exact: list_elem_of_lookup_2 Hu. }
     have Hsp : ∀ ws, (∀ w, w ∈ st_stack σ → w ∈ ws) → ∀ v, SVal v ∈ M.st_sp s →
@@ -704,7 +704,7 @@ Section run.
     move=> H. elim/repr_val_ind': H => /=.
     - by constructor.
     - by constructor.
-    - move=> t fs b ws Hb _ IH Hnc HS. apply: RBlock => //; [exact: Hfs IH HS|exact: Hn].
+    - move=> t fs b ws Hb Htg _ IH Hnc HS. apply: RBlock => //; [exact: Hfs IH HS|exact: Hn].
     - move=> cp info env b c ws Hb Hc _ IH Hnc HS. apply: RClos => //; [exact: Hfs IH HS|exact: Hn].
     - move=> k Hk _. constructor. move: Hk. case: (fw k) => //= b [Hb Hnc]. split=> //. exact: Hn.
     - move=> cp b c Hb Hc Hnc _. apply: RCode => //. exact: Hn.

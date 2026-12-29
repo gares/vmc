@@ -75,7 +75,8 @@ Ltac arr_is_accu_side :=
   | H : is_Some _ |- _ => destruct H
   | H : ∃ _ : block, _ |- _ => destruct H as [? [? ?]]
   end;
-  unfold parray_tag, Closure_tag in *;
+  repeat match goal with H : pseudo_hdr _ _ |- _ => destruct H as [ [? ?] | [? ?] ] end;
+  unfold ordinary_block, parray_tag, camlprim_tag, Closure_tag in *;
   try lia;
   try (eexists; split; [eassumption|]);
   try unfold is_accu_word; simpl;
@@ -98,11 +99,11 @@ Proof. move=> ???. exact: cc_accu. Qed.
 Lemma ccall_call_2 prog gdp k pc stk a e x h n bg gbl wf op h1 w h2 pc' stk' :
   arr_call_result op h1 (take k (a :: stk)) w h2 → ocaml_prim_word h wf op → arr_nargs op = k →
   collect (a :: e :: stk ++ ir_list gdp) h h1 →
-  operand prog (pc + 1) = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg → h !! bg = Some gbl →
+  operand prog (pc + 1) = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl →
   gbl.(blk_fields) !! Z.to_nat n = Some wf →
   (k - 1 ≤ length stk)%nat → pc' = pc + 2 → stk' = drop (k - 1) stk →
   ccall_call prog gdp k (St pc stk a e x h) (St pc' stk' w e x h2).
-Proof. move=> ?????????? -> ->. exact: ccall_call_intro. Qed.
+Proof. move=> ??????????? -> ->. exact: ccall_call_intro. Qed.
 
 Lemma ccall_operand_succ prog i n :
   0 ≤ i → prog !! (Z.to_nat i + 1)%nat = Some n → operand prog (i + 1) = Some n.

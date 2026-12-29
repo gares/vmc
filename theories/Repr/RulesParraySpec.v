@@ -29,7 +29,7 @@ Definition arr_tested (h : gmap blk block) (w : word) : Prop :=
 
 Inductive ccall_call (prog : list Z) (gdp : iroots) (k : nat) : state → state → Prop :=
 | ccall_call_intro pc stk a e x h n bg gbl wf op h1 w h2 :
-    operand prog (pc + 1) = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg → h !! bg = Some gbl →
+    operand prog (pc + 1) = Some n → 0 ≤ n → ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl →
     gbl.(blk_fields) !! Z.to_nat n = Some wf → ocaml_prim_word h wf op → arr_nargs op = k →
     (k - 1 ≤ length stk)%nat →
     collect (a :: e :: stk ++ ir_list gdp) h h1 →

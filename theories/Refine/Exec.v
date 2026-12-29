@@ -77,22 +77,33 @@ Lemma frame_of_ok stk c e x' rest :
   frame_of stk = Some (c, e, x', rest) → stk = WRet c :: e :: WInt x' :: rest.
 Proof. by case: stk => [|[] // ? [|? [|[] // ? ?]]] //= [<- <- <- <-]. Qed.
 
+(** The block at [b], when it is ordinary: the handlers read no other. *)
+Definition hblk (h : gmap blk block) (b : blk) : option block :=
+  bl ← h !! b; guard (ordinary_block bl);; Some bl.
+
+Lemma hblk_ok h b bl : hblk h b = Some bl → h !! b = Some bl ∧ ordinary_block bl.
+Proof.
+  rw /hblk. case: (h !! b) => [bl'|] //=. case: (decide (ordinary_block bl')) => Ho.
+  - rw option_guard_True //= => -[<-]. done.
+  - by rw option_guard_False.
+Qed.
+
 (** Field [i] of the block of the global data. *)
 Definition gfield (h : gmap blk block) (i : Z) : option word :=
   guard (0 ≤ i);;
-  match ir_gdata gdp with WPtr bg => gbl ← h !! bg; blk_fields gbl !! Z.to_nat i | _ => None end.
+  match ir_gdata gdp with WPtr bg => gbl ← hblk h bg; blk_fields gbl !! Z.to_nat i | _ => None end.
 
 (** [Field(w, k)] for a pointer [w] to a block. *)
 Definition bfield (h : gmap blk block) (w : word) (i : nat) : option word :=
-  match w with WPtr b => bl ← h !! b; blk_fields bl !! i | _ => None end.
+  match w with WPtr b => bl ← hblk h b; blk_fields bl !! i | _ => None end.
 
 (** [Field(env, 2 + n)]. *)
 Definition envfield (h : gmap blk block) (e : word) (n : nat) : option word :=
-  '(b, k) ← ptr_of e; bl ← h !! b; blk_fields bl !! (Z.to_nat k + 2 + n)%nat.
+  '(b, k) ← ptr_of e; bl ← hblk h b; blk_fields bl !! (Z.to_nat k + 2 + n)%nat.
 
 (** [rocq_env - 3 n] words. *)
 Definition offset_env (h : gmap blk block) (e : word) (n : Z) : option word :=
-  '(b, k) ← ptr_of e; bl ← h !! b;
+  '(b, k) ← ptr_of e; bl ← hblk h b;
   guard (0 ≤ k < Z.of_nat (length bl.(blk_fields)));;
   guard (0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)));;
   Some (ptr_word b (k - 3 * n)).
@@ -121,7 +132,7 @@ Definition exec_pushenvacc (n : nat) (σ : state) : option state :=
 
 Definition exec_makeblock_n (n : nat) (σ : state) : option state :=
   let 'St pc stk a e x h := σ in
-  tag ← opd pc; guard (n - 1 ≤ length stk)%nat;;
+  tag ← opd pc; guard (tag < parray_tag);; guard (n - 1 ≤ length stk)%nat;;
   Some (St (pc + 1) (drop (n - 1) stk) (WPtr (next h)) e x
           (<[next h := Block tag (a :: take (n - 1) stk)]> h)).
 
@@ -129,7 +140,7 @@ Definition exec_makeblock (σ : state) : option state :=
   let 'St pc stk a e x h := σ in
   n ← opd pc; tag ← opd (pc + 1);
   if bool_decide (n = 0) then Some (St (pc + 2) stk (WAtom tag) e x h)
-  else guard (0 < n);; guard (Z.to_nat n - 1 ≤ length stk)%nat;;
+  else guard (tag < parray_tag);; guard (0 < n);; guard (Z.to_nat n - 1 ≤ length stk)%nat;;
        Some (St (pc + 2) (drop (Z.to_nat n - 1) stk) (WPtr (next h)) e x
                (<[next h := Block tag (a :: take (Z.to_nat n - 1) stk)]> h)).
 
@@ -168,7 +179,7 @@ Definition exec_switch (σ : state) : option state :=
   match a with
   | WInt n => ofs ← opd (pc + 1 + n); Some (St (pc + 1 + ofs) stk a e x h)
   | WPtr b =>
-      guard (0 ≤ sizes);; bl ← h !! b;
+      guard (0 ≤ sizes);; bl ← hblk h b;
       ofs ← opd (pc + 1 + Z.shiftr sizes 8 +
                  (if bool_decide (blk_tag bl = Closure_tag) then 0 else blk_tag bl));
       Some (St (pc + 1 + ofs) stk a e x h)
@@ -183,7 +194,7 @@ Definition exec_accumulate (σ : state) : option state :=
   let 'St pc stk a e x h := σ in
   match e with
   | WPtr be =>
-      benv ← h !! be; guard (0 ≤ x);;
+      benv ← hblk h be; guard (0 ≤ x);;
       '(c, e', x', rest) ← frame_of (drop (Z.to_nat (x + 1)) stk);
       Some (St c rest (WPtr (next h)) e' x'
          (<[next h := Block Closure_tag (blk_fields benv ++ take (Z.to_nat (x + 1)) stk)]> h))
@@ -201,7 +212,7 @@ Definition exec_pushenvaccmany (σ : state) : option state :=
   let 'St pc stk a e x h := σ in
   first ← opd pc; size ← opd (pc + 1);
   guard (0 ≤ first);; guard (1 ≤ size);;
-  '(be, k) ← ptr_of e; bl ← h !! be;
+  '(be, k) ← ptr_of e; bl ← hblk h be;
   w ← blk_fields bl !! Z.to_nat (k + first + 2);
   guard (Z.to_nat (k + first + 2 + size) ≤ length (blk_fields bl))%nat;;
   Some (St (pc + 2) (take (Z.to_nat size - 1) (drop (Z.to_nat (k + first + 3)) (blk_fields bl)) ++ a :: stk)
@@ -222,7 +233,7 @@ Definition exec_restart (σ : state) : option state :=
   let 'St pc stk a e x h := σ in
   match e with
   | WPtr be =>
-      match h !! be with
+      match hblk h be with
       | Some (Block _ (_ :: _ :: e' :: args)) =>
           Some (St pc (args ++ stk) a e' (x + Z.of_nat (length args)) h)
       | _ => None
@@ -235,7 +246,7 @@ Definition exec_pushfields (σ : state) : option state :=
   n ← opd pc; guard (0 ≤ n);;
   match a with
   | WPtr b =>
-      bl ← h !! b; guard (Z.to_nat n ≤ length (blk_fields bl))%nat;;
+      bl ← hblk h b; guard (Z.to_nat n ≤ length (blk_fields bl))%nat;;
       Some (St (pc + 1) (take (Z.to_nat n) (blk_fields bl) ++ stk) a e x h)
   | _ => None
   end.
@@ -277,7 +288,7 @@ Definition exec_proj (σ : state) : option state :=
   n ← opd pc; guard (0 ≤ n);;
   match a with
   | WPtr b =>
-      bl ← h !! b;
+      bl ← hblk h b;
       if bool_decide (blk_tag bl = Closure_tag) then
         atom_tag_ok h a;;
         let ba := next h in let bc := Pos.succ ba in
@@ -321,7 +332,7 @@ Definition exec_grabrec (σ : state) : option state :=
     Some (St c stk3 (WPtr (next h2)) e' x'
        (<[next h2 := Block Closure_tag (WCode acc :: WInt 2 :: WPtr (next h1) :: rest)]> h2))
   else
-    '(be, k) ← ptr_of e; bl ← h !! be;
+    '(be, k) ← ptr_of e; bl ← hblk h be;
     match blk_fields bl !! Z.to_nat (k + 1) with
     | Some (WInt info) =>
         guard (- 2 ^ 31 + 2 ≤ info < 2 ^ 31);;
@@ -424,37 +435,37 @@ Lemma enter_inv σ stk x σ' : enter σ stk x = Some σ' →
 Proof. rw /enter. case: (closure_code _ _) => [c|] //= [<-]. by exists c. Qed.
 
 Lemma envfield_inv h e n w : envfield h e n = Some w →
-  ∃ b k bl, e = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ blk_fields bl !! (Z.to_nat k + 2 + n)%nat = Some w.
+  ∃ b k bl, e = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ blk_fields bl !! (Z.to_nat k + 2 + n)%nat = Some w.
 Proof.
-  rw /envfield. case E: (ptr_of e) => [[b k]|] //=. case Eb: (h !! b) => [bl|] //= Hw.
+  rw /envfield. case E: (ptr_of e) => [[b k]|] //=. case Eb: (hblk h b) => [bl|] //=; move/hblk_ok: Eb => [Eb Ebo] Hw.
   have [-> Hk] := ptr_of_ok _ _ _ E. by exists b, k, bl.
 Qed.
 
 Lemma bfield_inv h a n w : bfield h a n = Some w →
-  ∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ blk_fields bl !! n = Some w.
-Proof. case: a => //= b. case Eb: (h !! b) => [bl|] //= Hw. by exists b, bl. Qed.
+  ∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ blk_fields bl !! n = Some w.
+Proof. case: a => //= b. case Eb: (hblk h b) => [bl|] //=; move/hblk_ok: Eb => [Eb Ebo] Hw. by exists b, bl. Qed.
 
 Lemma gfield_inv h n w : gfield h n = Some w →
-  0 ≤ n ∧ ∃ bg gbl, ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ blk_fields gbl !! Z.to_nat n = Some w.
+  0 ≤ n ∧ ∃ bg gbl, ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ ordinary_block gbl ∧ blk_fields gbl !! Z.to_nat n = Some w.
 Proof.
   rw /gfield. guards. case Eg: (ir_gdata gdp) => [|bg| | | |] //=.
-  case Eb: (h !! bg) => [gbl|] //= Hw. split=> //. by exists bg, gbl.
+  case Eb: (hblk h bg) => [gbl|] //=; move/hblk_ok: Eb => [Eb Ebo] Hw. split=> //. by exists bg, gbl.
 Qed.
 
 Lemma offset_env_inv h e n w : offset_env h e n = Some w →
-  ∃ b k bl, e = ptr_word b k ∧ h !! b = Some bl ∧ 0 ≤ k < Z.of_nat (length (blk_fields bl)) ∧
+  ∃ b k bl, e = ptr_word b k ∧ h !! b = Some bl ∧ ordinary_block bl ∧ 0 ≤ k < Z.of_nat (length (blk_fields bl)) ∧
     0 ≤ k - 3 * n < Z.of_nat (length (blk_fields bl)) ∧ w = ptr_word b (k - 3 * n).
 Proof.
-  rw /offset_env. case E: (ptr_of e) => [[b k]|] //=. case Eb: (h !! b) => [bl|] //=.
+  rw /offset_env. case E: (ptr_of e) => [[b k]|] //=. case Eb: (hblk h b) => [bl|] //=; move/hblk_ok: Eb => [Eb Ebo].
   guards; move=> [<-]. have [-> _] := ptr_of_ok _ _ _ E. by exists b, k, bl.
 Qed.
 
 Lemma atom_tag_inv h a : atom_tag_ok h a = Some tt →
-  ∃ b bl atom t, a = WPtr b ∧ h !! b = Some bl ∧ blk_fields bl !! 2%nat = Some atom ∧
+  ∃ b bl atom t, a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ blk_fields bl !! 2%nat = Some atom ∧
     word_tag h atom = Some t ∧ t ≠ Atom_cofix_tag ∧ t ≠ Atom_cofixevaluated_tag.
 Proof.
   rw /atom_tag_ok. case E: (bfield h a 2) => [atom|] //=. case Et: (word_tag h atom) => [t|] //=.
-  guards; move=> _. have [b [bl [? [? ?]]]] := bfield_inv _ _ _ _ E.
+  guards; move=> _. have [b [bl [? [? [? ?]]]]] := bfield_inv _ _ _ _ E.
   by exists b, bl, atom, t.
 Qed.
 
@@ -481,8 +492,8 @@ Lemma exec_envacc_ok op n σ σ' :
   exec_envacc n σ = Some σ' → ok op σ σ'.
 Proof.
   move=> Hop. case: σ => pc stk a e x h /=. case E: (envfield h e n) => [w|] //= [<-].
-  have [b [k [bl [He [Hk [Hb Hw]]]]]] := envfield_inv _ _ _ _ E.
-  right. exact: hy_envacc_n_ptr Hop He Hk Hb Hw.
+  have [b [k [bl [He [Hk [Hb [Hbo Hw]]]]]]] := envfield_inv _ _ _ _ E.
+  right. exact: hy_envacc_n_ptr Hop He Hk Hb Hbo Hw.
 Qed.
 
 Lemma exec_pushenvacc_ok op n σ σ' :
@@ -490,8 +501,8 @@ Lemma exec_pushenvacc_ok op n σ σ' :
   exec_pushenvacc n σ = Some σ' → ok op σ σ'.
 Proof.
   move=> Hop. case: σ => pc stk a e x h /=. case E: (envfield h e n) => [w|] //= [<-].
-  have [b [k [bl [He [Hk [Hb Hw]]]]]] := envfield_inv _ _ _ _ E.
-  right. exact: hy_pushenvacc_n_ptr Hop He Hk Hb Hw.
+  have [b [k [bl [He [Hk [Hb [Hbo Hw]]]]]]] := envfield_inv _ _ _ _ E.
+  right. exact: hy_pushenvacc_n_ptr Hop He Hk Hb Hbo Hw.
 Qed.
 
 Lemma exec_makeblock_n_ok op n σ σ' :
@@ -545,7 +556,7 @@ Lemma exec_switch_ok σ σ' : exec_switch σ = Some σ' → ok SWITCH σ σ'.
 Proof.
   case: σ => pc stk a e x h /=. case E: (opd pc) => [sizes|] //=. case: a => [n|b|t|?|?|? ?] //=.
   - case Eo: (opd _) => [ofs|] //= [<-]. left; left. exact: h_switch_int.
-  - guards. case Eb: (h !! b) => [[tag fs]|] //=. case Eo: (opd _) => [ofs|] //= [<-].
+  - guards. case Eb: (hblk h b) => [[tag fs]|] //=; move/hblk_ok: Eb => [Eb Ebo]. case Eo: (opd _) => [ofs|] //= [<-].
     left; left. exact: h_switch_block.
   - guards. case Eo: (opd _) => [ofs|] //= [<-]. left; left. exact: h_switch_atom.
 Qed.
@@ -553,7 +564,7 @@ Qed.
 Lemma exec_accumulate_ok σ σ' : exec_accumulate σ = Some σ' → ok ACCUMULATE σ σ'.
 Proof.
   case: σ => pc stk a e x h /=. case: e => [?|be|?|?|?|? ?] //=.
-  case Eb: (h !! be) => [benv|] //=. guards.
+  case Eb: (hblk h be) => [benv|] //=; move/hblk_ok: Eb => [Eb Ebo]. guards.
   case Ef: (frame_of _) => [[[[c e'] x'] rest]|] //= [<-].
   left; left. apply: h_accumulate => //; [exact: frame_of_ok Ef|exact: next_fresh].
 Qed.
@@ -568,7 +579,7 @@ Lemma exec_pushenvaccmany_ok σ σ' : exec_pushenvaccmany σ = Some σ' → ok P
 Proof.
   case: σ => pc stk a e x h /=. case E: (opd pc) => [f|] //=. case Es: (opd (pc + 1)) => [s|] //=.
   guards. case Ep: (ptr_of e) => [[be k]|] //=. have [He Hk] := ptr_of_ok _ _ _ Ep.
-  case Eb: (h !! be) => [bl|] //=. case Ew: (_ !! _) => [w|] //=. guards; move=> [<-].
+  case Eb: (hblk h be) => [bl|] //=; move/hblk_ok: Eb => [Eb Ebo]. case Ew: (_ !! _) => [w|] //=. guards; move=> [<-].
   right. exact: hy_pushenvaccmany_ptr.
 Qed.
 
@@ -589,13 +600,13 @@ Qed.
 Lemma exec_restart_ok σ σ' : exec_restart σ = Some σ' → ok RESTART σ σ'.
 Proof.
   case: σ => pc stk a e x h /=. case: e => [?|be|?|?|?|? ?] //=.
-  case Eb: (h !! be) => [[tag [|f0 [|f1 [|e' args]]]]|] //= [<-]. left; right. exact: hx_restart.
+  case Eb: (hblk h be) => [[tag [|f0 [|f1 [|e' args]]]]|] //=; move/hblk_ok: Eb => [Eb Ebo] [<-]. left; right. exact: hx_restart.
 Qed.
 
 Lemma exec_pushfields_ok σ σ' : exec_pushfields σ = Some σ' → ok PUSHFIELDS σ σ'.
 Proof.
   case: σ => pc stk a e x h /=. case E: (opd pc) => [n|] //=. guards.
-  case: a => [?|b|?|?|?|? ?] //=. case Eb: (h !! b) => [bl|] //=. guards; move=> [<-].
+  case: a => [?|b|?|?|?|? ?] //=. case Eb: (hblk h b) => [bl|] //=; move/hblk_ok: Eb => [Eb Ebo]. guards; move=> [<-].
   left; right. exact: hx_pushfields.
 Qed.
 
@@ -603,8 +614,8 @@ Lemma exec_save_ok h an stk sz sv h1 : exec_save h an stk sz = Some (sv, h1) →
 Proof.
   rw /exec_save. case: bool_decide_reflect => [->|Hsz]; first by move=> [<- <-]; constructor.
   case E: (bfield h an 1) => [f1|] //=. guards; move=> [<- <-].
-  have [b [bl [-> [Hb Hf]]]] := bfield_inv _ _ _ _ E.
-  apply: (ss_block _ _ _ _ _ _ _ _ _ eq_refl Hb Hf) => //; [lia|exact: next_fresh].
+  have [b [bl [-> [Hb [Hbo Hf]]]]] := bfield_inv _ _ _ _ E.
+  apply: (ss_block _ _ _ _ _ _ _ _ _ eq_refl Hb Hbo Hf) => //; [lia|exact: next_fresh].
 Qed.
 
 Lemma exec_makeswitchblock_ok σ σ' : exec_makeswitchblock σ = Some σ' → ok MAKESWITCHBLOCK σ σ'.
@@ -613,8 +624,8 @@ Proof.
   case E2: (opd (pc + 2)) => [annot|] //=. case E3: (opd (pc + 3)) => [sz|] //=. guards.
   case Ea: (atom_tag_ok h a) => [[]|] //=. case Eg: (gfield h annot) => [an|] //=.
   case Es: (exec_save h an stk (Z.to_nat sz)) => [[sv h1]|] //= [<-].
-  have [bm [[tm fm] [atom [t [-> [Hbm [Hfm [Ht [Ht6 Ht7]]]]]]]]] := atom_tag_inv _ _ Ea.
-  have [Han [bg [gbl [Hg [Hbg Hw]]]]] := gfield_inv _ _ _ Eg.
+  have [bm [[tm fm] [atom [t [-> [Hbm [Htm [Hfm [Ht [Ht6 Ht7]]]]]]]]]] := atom_tag_inv _ _ Ea.
+  have [Han [bg [gbl [Hg [Hbg [Hgo Hw]]]]]] := gfield_inv _ _ _ Eg.
   right. eapply hy_makeswitchblock; try eassumption; [done|exact: exec_save_ok Es| |].
   - by rw !NoDup_cons !elem_of_cons !elem_of_nil; split_and!; try (exact: NoDup_nil_2); lia.
   - by repeat constructor; apply: next_fresh_ge; lia.
@@ -624,7 +635,7 @@ Lemma exec_getglobal_ok (push : bool) σ σ' :
   exec_getglobal push σ = Some σ' → ok (if push then PUSHGETGLOBAL else GETGLOBAL) σ σ'.
 Proof.
   case: σ => pc stk a e x h /=. case E: (opd pc) => [n|] //=. case Eg: (gfield h n) => [w|] //= [<-].
-  have [Hn [bg [gbl [Hg [Hbg Hw]]]]] := gfield_inv _ _ _ Eg.
+  have [Hn [bg [gbl [Hg [Hbg [Hgo Hw]]]]]] := gfield_inv _ _ _ Eg.
   by right; case: push; [apply: hy_pushgetglobal|apply: hy_getglobal]; eassumption.
 Qed.
 
@@ -632,16 +643,16 @@ Lemma exec_makeaccu_ok σ σ' : exec_makeaccu σ = Some σ' → ok MAKEACCU σ �
 Proof.
   case: σ => pc stk a e x h /=. case E: (opd pc) => [n|] //=. guards.
   case Eb: (bfield _ _ _) => [w|] //=. case Ef: (frame_of _) => [[[[c e'] x'] rest]|] //= [<-].
-  have [ba [abl [Ha [Hba Hw]]]] := bfield_inv _ _ _ _ Eb.
+  have [ba [abl [Ha [Hba [Hbo Hw]]]]] := bfield_inv _ _ _ _ Eb.
   right. eapply hy_makeaccu; try eassumption; [exact: frame_of_ok Ef|exact: next_fresh].
 Qed.
 
 Lemma exec_proj_ok σ σ' : exec_proj σ = Some σ' → ok PROJ σ σ'.
 Proof.
   case: σ => pc stk a e x h. rw /exec_proj. case E: (opd pc) => [n|] //=. guards.
-  case: a => [?|b|?|?|?|? ?] //. case Eb: (h !! b) => [bl|] //=. case: bool_decide_reflect => Ht.
+  case: a => [?|b|?|?|?|? ?] //. case Eb: (hblk h b) => [bl|] //=; move/hblk_ok: Eb => [Eb Ebo]. case: bool_decide_reflect => Ht.
   - case Ea: (atom_tag_ok h (WPtr b)) => [[]|] //= [<-].
-    have [bm [[tm fm] [atom [t [[<-] [Hbm [Hfm [Htt [Ht6 Ht7]]]]]]]]] := atom_tag_inv _ _ Ea.
+    have [bm [[tm fm] [atom [t [[<-] [Hbm [Htm [Hfm [Htt [Ht6 Ht7]]]]]]]]]] := atom_tag_inv _ _ Ea.
     move: Hbm. rw Eb => -[?]. subst bl. rw /= in Ht. subst tm.
     right. eapply hy_proj_accu; try eassumption; try done; [lia|exact: next_fresh|apply: next_fresh_ge; lia].
   - case Ew: (_ !! _) => [w|] //= [<-]. right. exact: hy_proj.
@@ -673,7 +684,7 @@ Proof.
     + exact: collect_id.
     + exact: next_fresh.
   - case Ep: (ptr_of e) => [[be k]|] //=. have [He Hk] := ptr_of_ok _ _ _ Ep.
-    case Eb: (h !! be) => [bl|] //=. case Ef: (_ !! _) => [[info| | | | |]|] //=.
+    case Eb: (hblk h be) => [bl|] //=; move/hblk_ok: Eb => [Eb Ebo]. case Ef: (_ !! _) => [[info| | | | |]|] //=.
     guards. move=> [<-]. right. exact: hy_grabrec.
 Qed.
 
@@ -683,7 +694,7 @@ Lemma exec_offset_ok h e n w pc stk a x : offset_env h e n = Some w →
   (n = 1 → ok OFFSETCLOSURE1 (St pc stk a e x h) (St pc stk w e x h) ∧
      ok PUSHOFFSETCLOSURE1 (St pc stk a e x h) (St pc (a :: stk) w e x h)).
 Proof.
-  move=> /offset_env_inv [b [k [bl [He [Hb [Hk [Hk' ->]]]]]]]. split.
+  move=> /offset_env_inv [b [k [bl [He [Hb [Hbo [Hk [Hk' ->]]]]]]]]. split.
   - by move=> Hn; split; right; [apply: hy_offsetclosure|apply: hy_pushoffsetclosure]; eassumption.
   - move=> ?. subst n. rw Z.mul_1_r in Hk' |- *.
     by split; right; [apply: hy_offsetclosure1|apply: hy_pushoffsetclosure1]; try eassumption; lia.
@@ -695,10 +706,10 @@ Lemma exec_getfield_ok h a n w pc stk e x : bfield h a n = Some w →
   (∀ i, opd pc = Some i → 0 ≤ i → n = Z.to_nat i →
      ok GETFIELD (St pc stk a e x h) (St (pc + 1) stk w e x h)).
 Proof.
-  move=> /bfield_inv [b [bl [Ha [Hb Hw]]]]. split_and!.
-  - move=> ?. subst n. left; right. apply: hx_getfield_n Ha Hb Hw. by in_list.
-  - move=> ?. subst n. left; right. apply: hx_getfield_n Ha Hb Hw. by in_list.
-  - move=> i Hi H0 ?. subst n. left; right. exact: hx_getfield Hi H0 Ha Hb Hw.
+  move=> /bfield_inv [b [bl [Ha [Hb [Hbo Hw]]]]]. split_and!.
+  - move=> ?. subst n. left; right. apply: hx_getfield_n Ha Hb Hbo Hw. by in_list.
+  - move=> ?. subst n. left; right. apply: hx_getfield_n Ha Hb Hbo Hw. by in_list.
+  - move=> i Hi H0 ?. subst n. left; right. exact: hx_getfield Hi H0 Ha Hb Hbo Hw.
 Qed.
 
 (** The opcodes with an operand [n] that then read as one of the above. *)
@@ -711,12 +722,12 @@ Proof.
   move=> Hn H0. rw /exec_acc /exec_pushacc /exec_envacc /exec_pushenvacc. split_and!.
   - case E: (stk !! _) => [w|] //= [<-]. left; left. exact: h_acc.
   - case E: (_ !! _) => [w|] //= [<-]. left; right. exact: hx_pushacc.
-  - case E: (envfield _ _ _) => [w|] //= [<-]. have [b [k [bl [He [Hk [Hb Hw]]]]]] := envfield_inv _ _ _ _ E.
+  - case E: (envfield _ _ _) => [w|] //= [<-]. have [b [k [bl [He [Hk [Hb [Hbo Hw]]]]]]] := envfield_inv _ _ _ _ E.
     have Ek : Z.to_nat (k + 2 + n) = (Z.to_nat k + 2 + Z.to_nat n)%nat by lia.
-    rw -Ek in Hw. right. exact: hy_envacc_ptr Hn H0 He Hk Hb Hw.
-  - case E: (envfield _ _ _) => [w|] //= [<-]. have [b [k [bl [He [Hk [Hb Hw]]]]]] := envfield_inv _ _ _ _ E.
+    rw -Ek in Hw. right. exact: hy_envacc_ptr Hn H0 He Hk Hb Hbo Hw.
+  - case E: (envfield _ _ _) => [w|] //= [<-]. have [b [k [bl [He [Hk [Hb [Hbo Hw]]]]]]] := envfield_inv _ _ _ _ E.
     have Ek : Z.to_nat (k + 2 + n) = (Z.to_nat k + 2 + Z.to_nat n)%nat by lia.
-    rw -Ek in Hw. right. exact: hy_pushenvacc_ptr Hn H0 He Hk Hb Hw.
+    rw -Ek in Hw. right. exact: hy_pushenvacc_ptr Hn H0 He Hk Hb Hbo Hw.
 Qed.
 
 Lemma exec_const_ok op n pc stk a e x h :
@@ -736,11 +747,11 @@ Lemma exec_substinstance_ok σ σ' :
   exec_substinstance σ = Some σ' → handler_u prog gdp SUBSTINSTANCE σ σ'.
 Proof.
   case: σ => pc stk a e x h /=. case E: (opd pc) => [n|] //=. case Eg: (gfield h n) => [wu|] //=.
-  have [Hn [bg [gbl [Hg [Hbg Hw]]]]] := gfield_inv _ _ _ Eg.
+  have [Hn [bg [gbl [Hg [Hbg [Hgo Hw]]]]]] := gfield_inv _ _ _ Eg.
   case Ea: (inst_words h a) => [[qi li]|] //=. case Eu: (inst_words h wu) => [[qu lu]|] //=.
   case Es: (wsubst_levels h li lu) => [lr|] //=. case: bool_decide_reflect => [?|Hne] [<-].
-  - subst lr. exact: hu_same E Hn Hg Hbg Hw Ea Eu Es.
-  - apply: hu_fresh E Hn Hg Hbg Hw Ea Eu Es Hne _ _ _; [apply: next_fresh_ge; lia|exact: next_fresh|lia].
+  - subst lr. exact: hu_same E Hn Hg Hbg Hgo Hw Ea Eu Es.
+  - apply: hu_fresh E Hn Hg Hbg Hgo Hw Ea Eu Es Hne _ _ _; [apply: next_fresh_ge; lia|exact: next_fresh|lia].
 Qed.
 
 Lemma exec_op_full op σ σ' : op ≠ SUBSTINSTANCE → exec_op op σ = Some σ' → ok op σ σ'.

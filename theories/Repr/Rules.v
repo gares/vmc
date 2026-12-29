@@ -28,6 +28,43 @@ Ltac vm_find_block_solve :=
 Global Hint Extern 10 (LiEntails _ _ (li_tactic (vm_find_block _ _) _)) =>
   eapply vm_find_block_tac; [vm_find_block_solve|shelve] : li_entails.
 
+(** Lithium tactic: whether the block [bl] is ordinary ([true]) or of a
+    pseudo-tag ([false]), proved from the context; when neither is, both
+    cases are proved, each with its hypothesis. *)
+Definition vm_ordinary {Σ} (bl : block) (T : bool → iProp Σ) : iProp Σ :=
+  T (bool_decide (ordinary_block bl)).
+Arguments vm_ordinary : simpl never.
+Global Typeclasses Opaque vm_ordinary.
+
+Lemma vm_ordinary_true {Σ} Δ M bl (T : bool → iProp Σ) :
+  ordinary_block bl → LiEntailsShelved Δ M (T true) → LiEntails Δ M (li_tactic (vm_ordinary bl) T).
+Proof. rw /LiEntails /LiEntailsShelved /li_tactic /vm_ordinary => Ho. by rw bool_decide_true. Qed.
+
+Lemma vm_ordinary_false {Σ} Δ M bl (T : bool → iProp Σ) :
+  ¬ ordinary_block bl → LiEntailsShelved Δ M (T false) → LiEntails Δ M (li_tactic (vm_ordinary bl) T).
+Proof. rw /LiEntails /LiEntailsShelved /li_tactic /vm_ordinary => Ho. by rw bool_decide_false. Qed.
+
+Lemma vm_ordinary_both {Σ} Δ M bl (T : bool → iProp Σ) :
+  (ordinary_block bl → LiEntailsShelved Δ M (T true)) →
+  (¬ ordinary_block bl → LiEntailsShelved Δ M (T false)) →
+  LiEntails Δ M (li_tactic (vm_ordinary bl) T).
+Proof.
+  rw /LiEntails /LiEntailsShelved /li_tactic /vm_ordinary => H1 H2.
+  case: (decide (ordinary_block bl)) => Ho; [rw bool_decide_true //; exact: H1 | rw bool_decide_false //; exact: H2].
+Qed.
+
+Ltac vm_ordinary_prove :=
+  first [ assumption
+        | solve [unfold ordinary_block in *; simpl in *; unfold parray_tag, Closure_tag in *; lia]
+        | solve [unfold ordinary_block; simpl; vm_compute; reflexivity] ].
+Ltac vm_ordinary_refute :=
+  first [ assumption
+        | solve [unfold ordinary_block in *; simpl in *; unfold parray_tag, camlprim_tag in *; lia] ].
+Global Hint Extern 10 (LiEntails _ _ (li_tactic (vm_ordinary _) _)) =>
+  first [ eapply vm_ordinary_true; [vm_ordinary_prove|shelve]
+        | eapply vm_ordinary_false; [vm_ordinary_refute|shelve]
+        | eapply vm_ordinary_both; intro; shelve ] : li_entails.
+
 (** The VM stack array after a handler: every slot not written ([ig]) keeps
     its type or, if it was popped, becomes uninitialised. *)
 Definition stack_le `{!typeG Σ} (ig : list nat) (l1 l2 : list type) : Prop :=
@@ -179,21 +216,43 @@ Section rules.
   Definition find_in_context_heap_inst := [instance find_in_context_heap with FICSyntactic].
   Global Existing Instance find_in_context_heap_inst | 1.
 
+  (** The first field of a pseudo-tag block taken out of the heap: no
+      resource, only a location from which its header is reached
+      ([type_place_hdr_byte_anchor]). *)
+  Program Definition hdr_anchor : type := {|
+    ty_own β l := True%I;
+    ty_has_op_type _ _ := False;
+    ty_own_val _ := True%I;
+  |}.
+  Solve Obligations with try done.
+  Next Obligation. by iIntros. Qed.
+
   (** [(value* )v] for a [v] that points to a block. The int-to-pointer cast
       needs the allocation to be alive. A block of the heap is taken out of
       [heap_own] (its header gives liveness; [subsume_heap_own_delete] puts
-      it back); a block that is not in the heap (a fresh one, or one taken
-      out already) must have its header in the context. *)
+      it back): an ordinary block as its header and fields, a pseudo-tag
+      block as the header its trusted resource shows ([pseudo_own_open]);
+      a block that is not in the heap (a fresh one, or one taken out
+      already) must have its header in the context. *)
   Lemma type_cast_vmword_ptr v L b T :
     (⌜b ∈ dom (vl_addr L)⌝ -∗
      find_in_context (FindHeap L) (λ h,
        li_tactic (vm_find_block h b) (λ ob,
          match ob with
          | Some blk =>
-             heap_own L (delete b h) -∗
-             block_hdr (addr_of L b) (length blk.(blk_fields)) blk.(blk_tag) -∗
-             (addr_of L b) ◁ₗ array value_ly (blk.(blk_fields) `at_type` vmword L) -∗
-             T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b)))
+             li_tactic (vm_ordinary blk) (λ o,
+               if o then
+                 heap_own L (delete b h) -∗
+                 block_hdr (addr_of L b) (length blk.(blk_fields)) blk.(blk_tag) -∗
+                 (addr_of L b) ◁ₗ array value_ly (blk.(blk_fields) `at_type` vmword L) -∗
+                 T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b)))
+               else
+                 heap_own L (delete b h) -∗ ∀ n t,
+                 ⌜pseudo_hdr blk t⌝ -∗
+                 block_hdr (addr_of L b) n t -∗
+                 pseudo_rest L (addr_of L b) blk n t -∗
+                 (addr_of L b) ◁ₗ hdr_anchor -∗
+                 T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b))))
          | None =>
              heap_own L h -∗
              ((∃ n t, block_hdr (addr_of L b) n t) ∗ True) ∧
@@ -204,11 +263,17 @@ Section rules.
     iIntros "HT Hv". unfold vmword; simpl_type. iDestruct "Hv" as (Hb) "Hv".
     iDestruct ("HT" with "[//]") as (h) "[Hh HT]". iRevert "HT".
     rw /li_tactic /vm_find_block. case Hlk: (h !! b) => [blk|]; iIntros "HT".
-    - unfold heap_own, block_own.
-      iDestruct (big_sepM_delete with "Hh") as "[[_ [Hhdr Harr]] Hh]"; first done.
-      iApply (type_cast_intptr_ptr with "[-Hv] Hv"). iSplit.
-      + iSplitL; [by iApply block_hdr_alive|done].
-      + iApply ("HT" with "Hh Hhdr Harr").
+    - unfold heap_own.
+      iDestruct (big_sepM_delete with "Hh") as "[[_ Hb] Hh]"; first done.
+      rw /vm_ordinary. case: (decide (ordinary_block blk)) => Ho.
+      + rw bool_decide_true //. rw blk_own_ordinary //. iDestruct "Hb" as "[Hhdr Harr]".
+        iApply (type_cast_intptr_ptr with "[-Hv] Hv"). iSplit.
+        * iSplitL; [by iApply block_hdr_alive|done].
+        * iApply ("HT" with "Hh Hhdr Harr").
+      + rw bool_decide_false //. rw blk_own_pseudo //. iDestruct (pseudo_own_open with "Hb") as (n t Ht) "[Hhdr Hr]".
+        iApply (type_cast_intptr_ptr with "[-Hv] Hv"). iSplit.
+        * iSplitL; [by iApply block_hdr_alive|done].
+        * iApply ("HT" with "Hh [//] Hhdr Hr"). by rw /ty_own /=.
     - iDestruct ("HT" with "Hh") as "HT".
       iApply (type_cast_intptr_ptr with "[HT] Hv"). iSplit.
       + iDestruct "HT" as "[[[%n [%t Hh]] _] _]".
@@ -218,22 +283,43 @@ Section rules.
   Definition type_cast_vmword_ptr_inst := [instance type_cast_vmword_ptr].
   Global Existing Instance type_cast_vmword_ptr_inst.
 
+  (** The rest of the memory of a pseudo-tag block taken out of the heap. *)
+  Definition FindPseudoRest (L : vmlay) (l : loc) (bl : block) :=
+    {| fic_A := Z * Z; fic_Prop '(n, t) := pseudo_rest L l bl n t; |}.
+  Lemma find_in_context_pseudo_rest L l bl T :
+    find_in_context (FindPseudoRest L l bl) T :- pattern: n t, pseudo_rest L l bl n t; return T (n, t).
+  Proof. iDestruct 1 as (n t) "[Hb HT]". iExists (n, t). iFrame. Qed.
+  Definition find_in_context_pseudo_rest_inst := [instance find_in_context_pseudo_rest with FICSyntactic].
+  Global Existing Instance find_in_context_pseudo_rest_inst | 1.
+
   (** Putting a block taken out by [type_cast_vmword_ptr] back into the heap. *)
   Lemma subsume_heap_own_delete A M L1 h1 b (L2 : A → vmlay) h2 T :
     li_tactic (vm_find_block h1 b) (λ ob,
       match ob with
       | Some blk =>
           ⌜b ∈ dom (vl_addr L1)⌝ ∗
-          block_hdr (addr_of L1 b) (length blk.(blk_fields)) blk.(blk_tag) ∗
-          (addr_of L1 b) ◁ₗ array value_ly (blk.(blk_fields) `at_type` vmword L1) ∗
-          subsume (heap_own L1 h1) M (λ x, heap_own (L2 x) (h2 x)) T
+          li_tactic (vm_ordinary blk) (λ o,
+            if o then
+              block_hdr (addr_of L1 b) (length blk.(blk_fields)) blk.(blk_tag) ∗
+              (addr_of L1 b) ◁ₗ array value_ly (blk.(blk_fields) `at_type` vmword L1) ∗
+              subsume (heap_own L1 h1) M (λ x, heap_own (L2 x) (h2 x)) T
+            else
+              find_in_context (FindPseudoRest L1 (addr_of L1 b) blk) (λ '(n, t),
+                block_hdr (addr_of L1 b) n t ∗
+                subsume (heap_own L1 h1) M (λ x, heap_own (L2 x) (h2 x)) T))
       | None => False
       end)
     ⊢ subsume (heap_own L1 (delete b h1)) M (λ x : A, heap_own (L2 x) (h2 x)) T.
   Proof.
     rw /li_tactic /vm_find_block. case Hlk: (h1 !! b) => [blk|]; [|by iIntros "[]"].
-    iIntros "(% & Hhdr & Harr & Hsub) Hh". iApply "Hsub".
-    unfold heap_own, block_own. iApply (big_sepM_delete _ h1 b blk); first done. by iFrame.
+    iIntros "(% & HT) Hh". rw /vm_ordinary.
+    case: (decide (ordinary_block blk)) => Ho.
+    - rw bool_decide_true //. iDestruct "HT" as "(Hhdr & Harr & Hsub)".
+      iApply "Hsub". unfold heap_own. iApply (big_sepM_delete _ h1 b blk); first done.
+      iFrame. iSplit; first done. rw blk_own_ordinary //. iFrame.
+    - rw bool_decide_false //. iDestruct "HT" as ([n t]) "[Hr [Hhdr Hsub]]".
+      iApply "Hsub". unfold heap_own. iApply (big_sepM_delete _ h1 b blk); first done.
+      iFrame. iSplit; first done. rw blk_own_pseudo //. rw /pseudo_rest. by iApply "Hr".
   Qed.
   Definition subsume_heap_own_delete_inst := [instance subsume_heap_own_delete].
   Global Existing Instance subsume_heap_own_delete_inst | 3.
@@ -535,21 +621,21 @@ Section rules.
 
   (** Adding a freshly initialised block to the heap. *)
   Lemma heap_own_insert L h b blk :
-    h !! b = None → b ∈ dom (vl_addr L) →
+    h !! b = None → b ∈ dom (vl_addr L) → ordinary_block blk →
     heap_own L h -∗ block_own L (addr_of L b) blk -∗ heap_own L (<[b := blk]> h).
   Proof.
-    iIntros (Hb Hdom) "Hh Hblk". rw /heap_own big_sepM_insert //. by iFrame.
+    iIntros (Hb Hdom Ho) "Hh Hblk". rw /heap_own big_sepM_insert // blk_own_ordinary //. by iFrame.
   Qed.
 
   Lemma subsume_heap_own_insert A M L1 L2 h1 h2 b tag fields T:
     (∃ x, ⌜L1 = L2 x⌝ ∗ ⌜h1 = h2 x⌝ ∗ ⌜h1 !! b x = None⌝ ∗ ⌜b x ∈ dom (vl_addr L1)⌝ ∗
        block_hdr (addr_of L1 (b x)) (length (fields x)) (tag x) ∗
-       (addr_of L1 (b x)) ◁ₗ array value_ly ((fields x `at_type` vmword L1)%I) ∗ T x)
+       (addr_of L1 (b x)) ◁ₗ array value_ly ((fields x `at_type` vmword L1)%I) ∗ ⌜tag x < 256⌝ ∗ T x)
     ⊢ subsume (heap_own L1 h1) M
         (λ x : A, heap_own (L2 x) (<[b x := Block (tag x) (fields x)]> (h2 x))) T.
   Proof.
-    iIntros "(%x & -> & -> & % & % & Hhdr & Harr & HT) Hh !>". iExists x. iFrame "HT".
-    iApply (heap_own_insert with "Hh"); [done|done|]. iFrame.
+    iIntros "(%x & -> & -> & % & % & Hhdr & Harr & % & HT) Hh !>". iExists x. iFrame "HT".
+    iApply (heap_own_insert with "Hh"); [done|done|done|]. iFrame.
   Qed.
   Definition subsume_heap_own_insert_inst := [instance subsume_heap_own_insert].
   Global Existing Instance subsume_heap_own_insert_inst | 5.

@@ -292,7 +292,7 @@ Section sim_cofix.
             have -> : (length sto + j - length sto = j)%nat by lia.
             by rw list_lookup_fmap Hc.
           * exact: La Hb Hbx.
-          * rw /=. apply: RBlock; first exact: Lx Hbx Hbf.
+          * rw /=. apply: RBlock; [exact: Lx Hbx Hbf|done| |].
             { constructor; last done. apply: RClos; [exact: Lf Hbf Hc|done|exact: Henv|].
               apply: Hncf; [apply: Hff|apply: Hna_f]; exact: list_elem_of_lookup_2 Hbf. }
             apply: Hncf; [apply: Hfx|apply: Hna_x]; exact: list_elem_of_lookup_2 Hbx.
@@ -331,7 +331,7 @@ Section sim_cofix.
              stk' Hlen ts cs Hbt HC Hlas Hlfs Hlxs Hnd Hfresh Hba pc2 sp accu env extra sto o /=.
       exact: refine_closurecofix.
     (* SETFIELD: a write into the block of a cell *)
-    - move=> pc stk accu3 env3 x h n b [t fs] w rest Hn Hn0 -> Hb Hlen ->
+    - move=> pc stk accu3 env3 x h n b [t fs] w rest Hn Hn0 -> Hb Hbo Hlen ->
              pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep.
       case: Hpc Hstep => [[-> Hf] Hstep|[_ //]]. move: Hstep; dec Hf.
       rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
@@ -350,7 +350,7 @@ Section sim_cofix.
         * exact: store_inv_set_atom Hs Hl Hb Esa Haw.
       + rw /=. apply: (repr_gd_ext gd acc_pc fw gdp) Hgd => v r _. exact: Hext.
     (* MAKESWITCHBLOCK, forcing a cofixpoint *)
-    - move=> pc stk accu3 env3 x h sofs bm tm fm ba fa f c Hsofs -> Hbm Hfm Hba Hfa Hcode
+    - move=> pc stk accu3 env3 x h sofs bm tm fm ba fa f c Hsofs -> Hbm Htm Hfm Hba Hfa Hcode
              pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep.
       subst x. case: Hpc Hstep => [[-> Hf] Hstep|[_ //]]. move: Hstep; dec Hf.
       rw !fetch_operand Hsofs. case Etofs: (operand prog pc) => [tofs|] //; simpl_exec.
@@ -377,7 +377,7 @@ Section sim_cofix.
         constructor; [done|exact: Hst].
       + have := Forall2_length _ _ _ Hargs. rw /= length_drop. lia.
     (* MAKESWITCHBLOCK on an evaluated cofixpoint *)
-    - move=> pc stk accu3 env3 x h sofs bm tm fm ba fa r Hsofs -> Hbm Hfm Hba Hfa
+    - move=> pc stk accu3 env3 x h sofs bm tm fm ba fa r Hsofs -> Hbm Htm Hfm Hba Hfa
              pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep.
       subst x. case: Hpc Hstep => [[-> Hf] Hstep|[_ //]]. move: Hstep; dec Hf.
       rw !fetch_operand Hsofs. case Etofs: (operand prog pc) => [tofs|] //; simpl_exec.
