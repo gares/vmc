@@ -20,6 +20,8 @@ From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine CodeBound.
 From VMC.Repr Require Import Model ModelCofix ModelInt63 ModelInst ModelParrayStep.
 From VMC.Repr Require GC.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import ParrayWords RulesParraySpec.
 From VMC.Refine Require Import Repr Sim SimSwitch SimCofix ProgCheck.
 From VMC.Refine Require Load.
 Local Open Scope Z_scope.
@@ -451,9 +453,200 @@ Proof.
         apply: okw_ptr. by simplify_map_eq.
 Qed.
 
+Lemma handler_pi_wf prog acc gdp op σ σ' : handler_pi prog acc gdp op σ σ' →
+  GC.wf_ptrs σ (ir_list gdp) → GC.wf_ptrs σ' (ir_list gdp).
+Proof.
+  move=> [[[[H|H]|H]|H]|[H|H]].
+  - exact: handler_wf H.
+  - exact: handler_x_wf H.
+  - exact: handler_y_wf H.
+  - exact: handler_z_wf H.
+  - exact: handler_i_wf H.
+  - exact: handler_u_wf H.
+Qed.
+
+Section ArrEval.
+Context {A : Type} (P : A → Prop).
+
+Lemma nth_P (l : list A) d n : P d → (∀ x, x ∈ l → P x) → P (nth n l d).
+Proof.
+  elim: l n => [|y l IH] [|n] Hd Hl //=; [apply: Hl; exact: list_elem_of_here|].
+  apply: IH => // x Hx. apply: Hl. exact: list_elem_of_further.
+Qed.
+
+Lemma list_set_P (l : list A) n e : P e → (∀ x, x ∈ l → P x) → ∀ x, x ∈ list_set l n e → P x.
+Proof.
+  elim: l n => [|y l IH] [|n] He Hl x //=; first by move=> /elem_of_nil.
+  - by move=> /elem_of_nil.
+  - move=> /elem_of_cons [->//|Hx]. apply: Hl. exact: list_elem_of_further Hx.
+  - move=> /elem_of_cons [->|Hx]; first by apply: Hl; exact: list_elem_of_here.
+    apply: (IH n) Hx => // z Hz. apply: Hl. exact: list_elem_of_further.
+Qed.
+
+Lemma arr_eval_P ai (aa : A → option (list A * A)) op ws r :
+  (∀ t l d, aa t = Some (l, d) → P d ∧ ∀ x, x ∈ l → P x) → (∀ w, w ∈ ws → P w) →
+  arr_eval ai aa op ws = Some r →
+  match r with ARval v => P v | ARint _ => True | ARarr l d => P d ∧ ∀ x, x ∈ l → P x end.
+Proof.
+  move=> Ha Hw.
+  case: op; case: ws Hw => [|a [|b [|c [|? ?]]]] Hw //=;
+    repeat match goal with |- context [match ?x with _ => _ end] =>
+      let E := fresh "E" in case E: x => // end;
+    move=> [<-]; repeat match goal with p : (list A * A)%type |- _ => destruct p end.
+  all: repeat match goal with H : (_, _) = (_, _) |- _ => case: H => <- <- end.
+  all: try (move=> <-); rw ?/arr_make ?/arr_get ?/arr_set.
+  all: try match goal with H : _ = Some (?l, ?d) |- _ => have [Hd Hl] := Ha _ _ _ H end.
+  - split; first by apply: Hw; set_solver.
+    move=> x /list_elem_of_In Hx. rw (repeat_spec _ _ _ Hx). apply: Hw. set_solver.
+  - exact: nth_P.
+  all: repeat match goal with H : ?x = ?y |- _ => is_var y; subst y end.
+  - by case: E0 => _ <-.
+  - split=> //. apply: list_set_P => //. apply: Hw. set_solver.
+  - by split.
+Qed.
+End ArrEval.
+
+Lemma arr_handle_ok h t l d : heap_ptrs h → arr_handle h t = Some (l, d) →
+  okw h d ∧ ∀ w, w ∈ l → okw h w.
+Proof.
+  move=> Hh. rw /arr_handle. repeat case_match => //. case=> <- <-. subst.
+  split; first (apply: heap_ptrs_okw; [exact: Hh|eassumption|exact: list_elem_of_here]).
+  move=> v Hv. apply: heap_ptrs_okw; [exact: Hh|eassumption|exact: list_elem_of_further].
+Qed.
+
+Lemma arr_plain_ok h t l d : heap_ptrs h → arr_plain h t = Some (l, d) →
+  okw h d ∧ ∀ w, w ∈ l → okw h w.
+Proof.
+  move=> Hh. rw /arr_plain. repeat case_match => //. subst.
+  case Ea: (arr_elems h w0) => [l'|] //= [<- <-].
+  split; first (apply: heap_ptrs_okw; [exact: Hh|exact: H6|set_solver]).
+  move: Ea. rw /arr_elems. case: w0 H6 => //.
+  - move=> a _. case Ear: (h !! a) => [[tg l'']|] //. case: tg Ear => // Ear [<-] w Hw.
+    apply: heap_ptrs_okw; [exact: Hh|exact: Ear|exact: Hw].
+  - move=> z _. case: z => // [[<-]] ? /elem_of_nil //.
+Qed.
+
+Lemma arr_view_ok op h t l d : heap_ptrs h → arr_view op h t = Some (l, d) →
+  okw h d ∧ ∀ w, w ∈ l → okw h w.
+Proof.
+  move=> Hh. case: op; rw /arr_view; try exact: arr_handle_ok Hh.
+  all: rw /arr_ro; case E: (arr_handle h t) => [r|]; [move=> [Hr]; subst r; exact: arr_handle_ok Hh E|exact: arr_plain_ok Hh].
+Qed.
+
+Lemma arr_call_result_wf op h1 ws w h2 :
+  heap_ptrs h1 → (∀ v, v ∈ ws → okw h1 v) → arr_call_result op h1 ws w h2 →
+  heap_ptrs h2 ∧ okw h2 w ∧ ∀ v, okw h1 v → okw h2 v.
+Proof.
+  move=> Hh Hws. rw arr_call_result_unseal /arr_call_result_def /arr_eval_words.
+  case E: (arr_eval _ _ _ _) => [r|] //.
+  have := arr_eval_P (okw h1) _ _ _ _ _ (λ t l d, arr_view_ok op h1 t l d Hh) Hws E.
+  case: r {E} => [v|i|l d] /=.
+  - move=> Hv [-> ->]. by split.
+  - move=> _ [-> ->]. by split.
+  - move=> [Hd Hl] [[_ [-> ->]]|[_ [b [Hb [-> ->]]]]].
+    + split=> //. split=> //. case: ws Hws => [|v ws] Hws /=; first exact: okw_nonptr.
+      apply: Hws. exact: list_elem_of_here.
+    + have Hs : h1 ⊆ <[b := Block parray_tag (d :: l)]> h1 by exact: insert_subseteq.
+      split; last split; last by move=> v; exact: okw_weaken Hs.
+      * apply: heap_ptrs_insert' => // v /= /elem_of_cons [->|Hv]; apply: okw_weaken Hs _;
+          [exact: Hd|exact: Hl].
+      * apply: okw_ptr. exact: lookup_insert_eq.
+Qed.
+
+Lemma heap_ptrs_of_fields h :
+  (∀ b bl w, h !! b = Some bl → w ∈ blk_fields bl → okw h w) → heap_ptrs h.
+Proof. move=> Hf b bl Hb. apply/ptrs_in_okw => w. exact: Hf Hb. Qed.
+
+Lemma ccall_step_wf prog gdp k nt σ σ' : ccall_step prog gdp k nt σ σ' →
+  GC.wf_ptrs σ (ir_list gdp) → GC.wf_ptrs σ' (ir_list gdp).
+Proof.
+  case=> [pc stk a e x h w ofs _ _ _ [Hr Hh] //|pc stk a e x h σ'' _].
+  case=> {σ''} pc' stk' a' e' x' h0 n bg gbl wf op h1 w h2 _ _ _ _ _ _ _ _ _ Hc Hres.
+  move=> /wf_ptrs_words [Hr Hf].
+  have [Hr1 [Hh1 _]] := collect_wf _ _ _ Hr (heap_ptrs_of_fields _ Hf) Hc.
+  have Hws : ∀ v, v ∈ take k (a' :: stk') → okw h1 v.
+  { move=> v /(subseteq_take _ _ _) Hv. apply: Hr1. move: Hv. rw !elem_of_cons elem_of_app. tauto. }
+  have [Hh2 [Hw Hold]] := arr_call_result_wf _ _ _ _ _ Hh1 Hws Hres.
+  apply: wf_ptrs_intro => // v /= /elem_of_cons [->//|Hv]. apply: Hold. apply: Hr1.
+  move: Hv. rw !elem_of_cons !elem_of_app. move=> [->|[Hv|Hv]]; [by right; left| |by do 2 right; right].
+  do 2 right. left. exact: subseteq_drop Hv.
+Qed.
+
+Lemma adopt_wf stk env gdp h k war d l b :
+  h !! k = Some (Block 0 [war; d]) → arr_elems h war = Some l →
+  adopt_ok (stk ++ env :: ir_list gdp) h k war d → h !! b = None →
+  (∀ w, w ∈ WPtr k :: env :: stk ++ ir_list gdp → okw h w) → heap_ptrs h →
+  let h' := <[b := Block parray_tag (d :: l)]> (delete k (match war with WPtr ar => delete ar h | _ => h end)) in
+  (∀ w, w ∈ WPtr b :: env :: stk ++ ir_list gdp → okw h' w) ∧ heap_ptrs h'.
+Proof.
+  move=> Hk Hl [[Rk Fk] Har] Hb Hr Hh h'.
+  set H := delete k (match war with WPtr ar => delete ar h | _ => h end).
+  have HbH : H !! b = None.
+  { rw /H lookup_delete_None. right. case: (war) => // ?. rw lookup_delete_None. by right. }
+  have Hs : H ⊆ h' by exact: insert_subseteq.
+  have Hold : ∀ w, okw h w → word_blk w ≠ Some k → (∀ ar, war = WPtr ar → word_blk w ≠ Some ar) → okw H w.
+  { move=> w Hw Nk Na b' Hb'. rw /H lookup_delete_is_Some.
+    split; first by move=> Ek; apply: Nk; rw Hb' Ek.
+    case: (war) Na => [?|ar|?|?|?|? ?] Na; try exact: Hw Hb'. rw lookup_delete_is_Some.
+    split; last exact: Hw Hb'.
+    move=> Ea. apply: (Na ar) => //. by rw Hb' Ea. }
+  have HinH : ∀ b' bl, H !! b' = Some bl → h !! b' = Some bl ∧ b' ≠ k ∧ ∀ ar, war = WPtr ar → b' ≠ ar.
+  { move=> b' bl. rw /H lookup_delete_Some => -[Nk]. case: (war) => [?|ar|?|?|?|? ?] //=;
+      try (move=> ?; split=> //; split=> //).
+    rw lookup_delete_Some => -[Na Hb']. split=> //. split=> // ? [<-]. done. }
+  have Hfk : ∀ w, w ∈ [war; d] → okw h w by move=> w; exact: heap_ptrs_okw Hh Hk.
+  have Hd : okw H d.
+  { apply: Hold; first by apply: Hfk; set_solver.
+    - apply: (Fk k) => //; set_solver.
+    - move=> ar Ea. have [Ra _] := Har ar Ea. apply: Ra. set_solver. }
+  have Hel : ∀ w, w ∈ l → okw H w.
+  { case Ew: war Hl => [?|ar|t|?|?|? ?] //=.
+    - case Ear: (h !! ar) => [[tg l']|] //. case: tg Ear => // Ear [<-] w Hw.
+      have Hka : ar ≠ k.
+      { move=> Ek. apply: (Fk k _ (WPtr ar) Hk) => //=; last by rw Ek.
+        rw Ew. exact: list_elem_of_here. }
+      apply: Hold.
+      + exact: heap_ptrs_okw Hh Ear Hw.
+      + exact: (Fk ar _ _ Ear) Hw.
+      + move=> ar' Ea. move: Ea. rw Ew => -[<-]. have [_ Fa] := Har ar Ew.
+        apply: (Fa ar (Block 0 l') w) => //. by rw lookup_delete_ne.
+    - case: t Ew => // _ [<-] ? /elem_of_nil //. }
+  split.
+  - move=> w /elem_of_cons [->|Hw]; first by apply: okw_ptr; exact: lookup_insert_eq.
+    apply: okw_weaken Hs _. apply: Hold.
+    + apply: Hr. move: Hw. rw !elem_of_cons !elem_of_app. tauto.
+    + apply: Rk. move: Hw. rw !elem_of_cons !elem_of_app elem_of_cons. tauto.
+    + move=> ar Ea. have [Ra _] := Har ar Ea. apply: Ra. move: Hw. rw !elem_of_cons !elem_of_app elem_of_cons. tauto.
+  - apply: heap_ptrs_insert' => //.
+    + move=> b' bl /HinH [Hb' [Nk Na]]. apply/ptrs_in_okw => w Hw. apply: Hold.
+      * exact: heap_ptrs_okw Hh Hb' Hw.
+      * exact: (Fk b' _ _ Hb') Hw.
+      * move=> ar Ea. have [_ Fa] := Har ar Ea. apply: (Fa b' _ _ _ _ Hw) => //.
+        by rw lookup_delete_ne.
+    + move=> w /= /elem_of_cons [->|Hw]; apply: okw_weaken Hs _; [exact: Hd|exact: Hel].
+Qed.
+
+Lemma gc_step_wf gdp σ σ' : gc_step_full gdp σ σ' →
+  GC.wf_ptrs σ (ir_list gdp) → GC.wf_ptrs σ' (ir_list gdp).
+Proof.
+  case: σ => pc stk a e x h [Hc ->] /wf_ptrs_words [Hr Hf] /=.
+  have [Hr1 [Hh1 _]] := collect_wf _ _ _ Hr (heap_ptrs_of_fields _ Hf) Hc.
+  exact: wf_ptrs_intro.
+Qed.
+
 Lemma wf_ptrs_run prog lit acc gdp σ σ' :
   GC.wf_ptrs σ (ir_list gdp) → rtc (vm_step_pa prog lit acc gdp) σ σ' → GC.wf_ptrs σ' (ir_list gdp).
-Proof using. Admitted. (* INTERFACE: to prove *)
+Proof.
+  move=> + Hrun. elim: Hrun => // {}σ σ1 σ2 [[op [_ Hs]]|Hgc] _ IH Hw; apply: IH; last exact: gc_step_wf Hgc Hw.
+  have Hf : GC.wf_ptrs (Loop.fetched σ) (ir_list gdp) by move: Hw; case: (σ).
+  move: Hf. case: Hs => {op σ1} [op σ0 σ1 _ Hh|pc stk env x h k war d l b _ _ Hk Hl Ha Hb|op k nt σ0 σ1 _ Hc].
+  - exact: handler_pi_wf Hh.
+  - move=> /wf_ptrs_words [Hr Hf].
+    have [Hr' Hh'] := adopt_wf stk env gdp h k war d l b Hk Hl Ha Hb Hr
+      (heap_ptrs_of_fields _ Hf).
+    exact: wf_ptrs_intro.
+  - exact: ccall_step_wf Hc.
+Qed.
 
 Lemma load_mem_wf_ptrs acc_pc fw gd N envv gdp σ0 :
   forallb (Load.plain fw) gd = true → Load.plain fw envv = true →
