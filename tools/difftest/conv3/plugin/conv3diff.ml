@@ -722,8 +722,14 @@ let makeaccu n =
    ([obj_of_atom]). *)
 let accumulate_index = code_index (Obj.raw_field (Obj.repr (Vmvalues.val_of_rel 0)) 0)
 
+(* The model re-enters the machine only on a heap without dangling pointer
+   ([GC.heap_ptrs]). The heap here is OCaml's own, which this plugin cannot
+   walk: the condition is assumed of it, not checked. *)
+let heap_closed () = true
+
 let ops = { M.so_code = code; M.so_accumulate = accumulate_index; M.so_fresh = fresh; M.so_alloc = alloc; M.so_apply = apply;
-            M.so_type = tysw; M.so_branch = branch; M.so_fixtype = fixtype; M.so_makeaccu = makeaccu }
+            M.so_type = tysw; M.so_branch = branch; M.so_fixtype = fixtype; M.so_makeaccu = makeaccu;
+            M.so_ptrs = heap_closed }
 
 (* ------------------------------------------------------------------------ *)
 (* The three sides *)

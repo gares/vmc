@@ -53,7 +53,10 @@ what `fresh_ok` and `run3` relate (`oracles_ok`, and `ok_fixtype` for the
 types), and that `so_accumulate` is `sd_acc` (`ok_accumulate`). It also
 assumes that the decoder of variables gives the same level in a heap that
 extends the one it read (`dec_rel_mono`): the fresh variables of
-`mk_cofix_body3` are made before the blocks that hold them. `so_makeaccu`
+`mk_cofix_body3` are made before the blocks that hold them. `so_ptrs`, the
+condition that the heap of a re-entry has no dangling pointer
+(`GC.heap_ptrs`), is assumed of OCaml's heap: the plugin answers `true`
+without walking it. `so_makeaccu`
 needs no assumption: the checker reads the code at the position it
 returns, and checks that it is `MAKEACCU` followed by the level, which is
 `makeaccu_at`. The checker builds the copy of a block of fixpoints itself,
