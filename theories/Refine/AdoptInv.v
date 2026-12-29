@@ -933,6 +933,49 @@ Proof.
     apply: (step_mb2 _ _ _ _ σ _ ar) => //; rw Epc0 //. by have -> : p - 2 + 1 = p - 1 by lia.
 Qed.
 
+(** ** The literal sequences of a checked code *)
+
+Lemma lit_entries c gd : lit_check c gd = true → M.clit c ≠ [] →
+  (∀ p, In p (M.clit c) → lit_at_ok c p = true) ∧ lit_entries_ok c gd = true.
+Proof.
+  rw /lit_check => /andb_prop [/forallb_forall H1]. case: (M.clit c) H1 => // ? ? H1 H2 _.
+Qed.
+
+Lemma lit_seq c gd p : lit_check c gd = true → M.clit c ≠ [] → In p (M.clit c) →
+  M.fetch c (p - 2) = Some (Z.of_nat (opcode_number MAKEBLOCK2)) ∧ M.fetch c (p - 1) = Some 0 ∧
+  M.fetch c p = Some (Z.of_nat (opcode_number MAKEBLOCK1)) ∧
+  lit_start c p ∈ lit_bounds c ∧ lit_start c p < p - 2 ∧ mb_start c (lit_start c p) ∧
+  ∃ i, M.decode c (Cpos (lit_start c p)) = Some (i, p - 2) ∧ ∀ nc nb, i ≠ M.Iswitch nc nb.
+Proof.
+  move=> Hc Hne Hp. have [Ha He] := lit_entries _ _ Hc Hne.
+  have Hb : lit_start c p ∈ lit_bounds c.
+  { move: He; rw /lit_entries_ok => /andb_prop [_ /forallb_forall H]. exact: bool_decide_eq_true_1 (H _ Hp). }
+  move: (Ha _ Hp) Hb. rw /lit_at_ok /lit_start. cbv zeta.
+  case E: (existsb _ _ && _) =>
+    /andb_prop [/andb_prop [/andb_prop [/andb_prop [/is_word_ok F1 /is_word_ok F2] /is_word_ok F3] /is_word_ok F4] Hst] Hb;
+    do 4 (split=> //).
+  - case/andb_prop: E => /existsb_exists [o [Ho /is_word_ok Fo]] /is_word_ok F5.
+    split; first lia.
+    have F5' : M.fetch c (p - 4 + 1) = Some 0 by have -> : p - 4 + 1 = p - 3 by lia.
+    case: Ho => [Eo|[Eo|[Eo|[]]]]; subst o.
+    all: split; [eexists; split; [by rw -fetch_operand|split; [rw /mb_ops; set_solver|by []]]|].
+    all: rw /M.decode; cbn beta iota; rw Fo; cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta.
+    all: rw F5'; cbn beta iota; have -> : p - 4 + 1 + 1 = p - 2 by lia.
+    1: case: (M.is_lit c (p - 4) && (0 =? 0)).
+    all: eexists; split; first reflexivity.
+    all: by move=> ? ?.
+  - rw Bool.orb_false_l in Hst. case/andb_prop: Hst => /andb_prop [/is_word_ok Fo Hn] /is_word_ok F5.
+    case Fn: (M.fetch c (p - 4)) Hn => [n|] // /Z.leb_le Hn.
+    split; first lia. split.
+    { exists MAKEBLOCK. split; first by rw -fetch_operand. split; first by rw /mb_ops; set_solver.
+      move=> _. exists n. split; last lia. rw -fetch_operand. by have -> : p - 5 + 1 = p - 4 by lia. }
+    rw /M.decode; cbn beta iota; rw Fo; cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta.
+    have -> : p - 5 + 1 = p - 4 by lia. rw /M.fetch_count Fn; cbn beta iota.
+    case: Z.ltb_spec => Hn0; first lia. cbn beta iota.
+    have -> : p - 4 + 1 = p - 3 by lia. rw F5; cbn beta iota. have -> : p - 4 + 2 = p - 2 by lia.
+    eexists; split; [reflexivity|by move=> ? ?].
+Qed.
+
 Lemma adopt_inv_reentry {na m} (B : Z → bool) (prog : M.code) gd acc_pc fw gdp σ0 s0 :
   operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)) →
   Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog →
