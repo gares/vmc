@@ -306,7 +306,6 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   + by constructor.
 Qed.
 
-(* lot H *)
 Lemma whd_val3_reads_f_arr (R : rside) sl X h w es e d :
   side_ok ge D G R -> rsnap ge G R sl X h -> fgn_store (rs_fw R) (sn_m X) h (sn_sto X) ->
   rreads_fgn ge R sl X h w (Varr es e) ->

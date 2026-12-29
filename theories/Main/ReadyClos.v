@@ -605,13 +605,22 @@ move=> Hd; inversion Hd as [| | | |? tacc ? σ mfix ? ? ? ts d Hdacc Hdρ Hdefs 
   rw length_map in Hlen'; by do 3 (split => //); right.
 Qed.
 
-(* lot H *)
 Lemma typed_vready_arr K es d :
   Forall (fun v => typed_at Σ sl K v -> ok K v -> swok v -> vready Σ sl K v) es ->
   (typed_at Σ sl K d -> ok K d -> swok d -> vready Σ sl K d) ->
   typed_at Σ sl K (Varr es d) -> ok K (Varr es d) -> swok (Varr es d) -> vready Σ sl K (Varr es d).
 Proof using wfΣ HPT MB SR sl.
-Admitted. (* INTERFACE: to prove *)
+move=> IHes IHd [Ξ [t [HK [Hd [Hw Hsl]]]]]; rw ok_arr => /andP [Hoe Hod] /= /andP [Hse Hsd].
+have [u [ty [td [ts [Et [Hts Htd]]]]]] :
+    exists u ty td ts, t = arr_lit u ty td ts /\ Forall2 (den Σ K) es ts /\ den Σ K d td.
+{ move: Hd; rw /den /reindex /= => H; inversion H; subst.
+  do 4 eexists; split; first reflexivity.
+  by split; [exact/Forall2_den_reindex|]. }
+subst t; have := wt_arr_lit Σ _ _ _ _ _ _ _ Hw => /(_ wfΣ HPT MB) [Hwd Hwl].
+apply: rd_arr.
+- exact: list_ready HK Hsl IHes Hts Hwl Hoe Hse.
+- by apply: IHd => //; exists Ξ, td.
+Qed.
 
 Lemma typed_vready_all K :
   (forall v, typed_at Σ sl K v -> ok K v -> swok v -> vready Σ sl K v) /\
