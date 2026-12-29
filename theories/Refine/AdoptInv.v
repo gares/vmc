@@ -767,6 +767,172 @@ End LoadWf.
 
 (** ** Adoption *)
 
+Lemma no_ref_sub ws h h' own t : h' ⊆ h → no_ref ws h own t → no_ref ws h' own t.
+Proof. move=> Hs [H1 H2]. split=> // b bl w Hb. apply: H2. exact: lookup_weaken Hb Hs. Qed.
+
+(** A fresh block, whose fields are words of [h], is named by nothing. *)
+Lemma no_ref_fresh ws h h0 b bl :
+  GC.heap_ptrs h → h0 ⊆ h → h !! b = None → (∀ w, w ∈ ws → okw h w) →
+  (∀ w, w ∈ blk_fields bl → okw h w) → no_ref ws (<[b := bl]> h0) None b.
+Proof.
+  move=> Hh Hs Hb Hws Hbl.
+  have Hn : ∀ w, okw h w → word_blk w ≠ Some b by move=> w Hw E; case: (Hw _ E); rw Hb => ? [].
+  split; first by move=> w /Hws /Hn.
+  move=> b' bl' w. case: (decide (b' = b)) => [->|Ne].
+  - rw lookup_insert_eq => -[<-] _ /Hbl /Hn //.
+  - rw lookup_insert_ne // => Hb' _ Hw. apply: Hn. exact: heap_ptrs_okw Hh (lookup_weaken _ _ _ _ Hb' Hs) Hw.
+Qed.
+
+Definition mb_ops : list opcode := [MAKEBLOCK; MAKEBLOCK1; MAKEBLOCK2; MAKEBLOCK3].
+
+Local Ltac not_mb :=
+  repeat match goal with H : (?a, _) = (?b, _) |- _ => is_var a; (have ? : a = b by congruence); clear H; subst a end;
+  match goal with H : _ ∈ mb_ops |- _ => move: H end; rw /mb_ops !elem_of_cons elem_of_nil; intuition discriminate.
+
+Local Ltac split_in :=
+  repeat match goal with
+  | H : _ ∈ _ :: _ |- _ => apply elem_of_cons in H as [H|H]; try discriminate H
+  | H : _ ∈ [] |- _ => by apply not_elem_of_nil in H
+  end.
+
+Lemma handler_pi_mb prog acc gdp op σ σ' : op ∈ mb_ops → handler_pi prog acc gdp op σ σ' → handler prog op σ σ'.
+Proof.
+  move=> Hop [[[[H|H]|H]|H]|[H|H]] //; exfalso.
+  1,2,3: case: H Hop => *; split_in.
+  1-76: not_mb.
+  - case: H Hop => *; match goal with H : _ ∈ mb_ops |- _ => move: H end.
+    all: rw /mb_ops !elem_of_cons elem_of_nil => -[|[|[|[|[]]]]] E; subst.
+    all: match goal with H : prim_op_of_opcode _ = _ |- _ => discriminate H | H : prim_op_of_opcode_g _ = _ |- _ => discriminate H end.
+  - move: H Hop => /ModelInst.handler_u_op ->; rw /mb_ops !elem_of_cons elem_of_nil; intuition discriminate.
+Qed.
+
+Lemma handler_mb prog op pc stk a e x h σ' : op ∈ mb_ops → handler prog op (St pc stk a e x h) σ' →
+  (op = MAKEBLOCK ∧ operand prog pc = Some 0) ∨
+  ∃ n tag b pc', (op = MAKEBLOCK2 → n = 2%nat ∧ pc' = pc + 1 ∧ operand prog pc = Some tag) ∧
+    (n - 1 ≤ length stk)%nat ∧ h !! b = None ∧
+    σ' = St pc' (drop (n - 1) stk) (WPtr b) e x (<[b := Block tag (a :: take (n - 1) stk)]> h).
+Proof.
+  move=> Hop H. inversion H; subst; try (exfalso; split_in; not_mb).
+  - right. exists n, tag, b, (pc + 1). split; last done. move=> E; subst op. split_in.
+    match goal with H : (_, _) = (_, _) |- _ => by case: H => -> end.
+  - by left.
+  - right. by exists (Z.to_nat wosize), tag, b, (pc + 2).
+Qed.
+
+Lemma arr_elems_okw h w l : GC.heap_ptrs h → arr_elems h w = Some l → ∀ v, v ∈ l → okw h v.
+Proof.
+  move=> Hh. case: w => //= [ar|t].
+  - case E: (h !! ar) => [[tg l']|] //. case: tg E => // E [<-] v Hv. exact: heap_ptrs_okw Hh E Hv.
+  - case: t => // [[<-]] v /elem_of_nil [].
+Qed.
+
+Lemma op_of_operand prog q op op' :
+  operand prog q = Some (Z.of_nat (opcode_number op)) → operand prog q = Some (Z.of_nat (opcode_number op')) →
+  op' = op.
+Proof. move=> -> [/Nat2Z.inj E]. exact: opcode_number_inj. Qed.
+
+(** A MAKEBLOCK of at least one field at [q]. *)
+Definition mb_start (prog : list Z) (q : Z) : Prop :=
+  ∃ op, operand prog q = Some (Z.of_nat (opcode_number op)) ∧ op ∈ mb_ops ∧
+    (op = MAKEBLOCK → ∃ n, operand prog (q + 1) = Some n ∧ 1 ≤ n).
+
+Lemma camlcall_kn_mb op k nt : op ∈ mb_ops → camlcall_kn op = Some (k, nt) → False.
+Proof. rw /mb_ops !elem_of_cons elem_of_nil => -[|[|[|[|[]]]]] -> //. Qed.
+
+Lemma step_mb_fresh prog lit acc gdp σ σ' :
+  mb_start prog (st_pc σ) → step_pa prog lit acc gdp σ σ' → GC.wf_ptrs σ (ir_list gdp) →
+  ∃ b, st_accu σ' = WPtr b ∧ no_ref (st_stack σ' ++ st_env σ' :: ir_list gdp) (st_heap σ') None b.
+Proof.
+  case: σ => pc stk a e x h /= [op [Hop [Hmb Hn]]] [op' [Hop' Hh]] Hwf.
+  have ? := op_of_operand _ _ _ _ Hop Hop'. subst op'.
+  have Hh0 : GC.heap_ptrs h := proj2 Hwf. have [Hr Hf] := wf_ptrs_words _ _ _ _ _ _ _ Hwf.
+  rw /Loop.fetched /= in Hh. inversion Hh; subst.
+  - have [[Eo E]|[n [tag [b [pc' [_ [Hl [Hb ->]]]]]]]] := handler_mb _ _ _ _ _ _ _ _ _ Hmb (handler_pi_mb _ _ _ _ _ _ Hmb H0).
+    + have [n [E' Hn1]] := Hn Eo. rw E' in E. case: E => E. lia.
+    + exists b. split=> //=. apply: (no_ref_fresh _ h) => //.
+      * move=> w Hw. apply: Hr. move: Hw. rw elem_of_app elem_of_cons => -[Hw|[->|Hw]]; last set_solver; last set_solver.
+        have := subseteq_drop _ _ _ Hw. set_solver.
+      * move=> w /= /elem_of_cons [->|Hw]; apply: Hr; first set_solver.
+        have := subseteq_take _ _ _ Hw. set_solver.
+  - exists b. split=> //=. apply: (no_ref_fresh _ h) => //.
+    + case: (war) => *; try exact: delete_subseteq. etransitivity; exact: delete_subseteq.
+    + move=> w Hw. apply: Hr. set_solver.
+    + move=> w /= /elem_of_cons [->|Hw].
+      * match goal with H : h !! _ = Some (Block 0 [_; _]) |- _ => apply: (heap_ptrs_okw _ _ _ _ Hh0 H) end. set_solver.
+      * match goal with H : arr_elems h _ = Some _ |- _ => exact: arr_elems_okw Hh0 H _ Hw end.
+  - match goal with H : camlcall_kn _ = Some _ |- _ => by case: (camlcall_kn_mb _ _ _ Hmb H) end.
+Qed.
+
+Lemma step_mb2 prog lit acc gdp σ σ' ar :
+  operand prog (st_pc σ) = Some (Z.of_nat (opcode_number MAKEBLOCK2)) → operand prog (st_pc σ + 1) = Some 0 →
+  step_pa prog lit acc gdp σ σ' → GC.wf_ptrs σ (ir_list gdp) → st_accu σ = WPtr ar →
+  no_ref (st_stack σ ++ st_env σ :: ir_list gdp) (st_heap σ) None ar →
+  ∀ k war d, st_accu σ' = WPtr k → st_heap σ' !! k = Some (Block 0 [war; d]) →
+    adopt_ok (st_stack σ' ++ st_env σ' :: ir_list gdp) (st_heap σ') k war d.
+Proof.
+  case: σ => pc stk a e x h Hop Htag [op' [Hop' Hh]] Hwf Ea [N1 N2].
+  have ? := op_of_operand _ _ _ _ Hop Hop'. subst op'.
+  cbn [st_pc st_accu st_stack st_env st_heap st_extra] in *. subst a.
+  have Hh0 : GC.heap_ptrs h := proj2 Hwf. have [Hr Hf] := wf_ptrs_words _ _ _ _ _ _ _ Hwf.
+  have Hmb : MAKEBLOCK2 ∈ mb_ops by rw /mb_ops; set_solver.
+  rw /Loop.fetched /= in Hh. inversion Hh; subst.
+  - have [[E _]|[n [tag [b [pc' [Hn [Hl [Hb ->]]]]]]]] := handler_mb _ _ _ _ _ _ _ _ _ Hmb (handler_pi_mb _ _ _ _ _ _ Hmb H0);
+      first discriminate E.
+    have [-> [_ Ht]] := Hn eq_refl. rw Htag in Ht. case: Ht => <-.
+    destruct stk as [|d0 stk1]; first by simpl in Hl; lia. cbn [drop take Nat.sub] in *.
+    move=> k war d [<-]. rw lookup_insert_eq => -[<- <-].
+    have Har : is_Some (h !! ar) by apply: (Hr (WPtr ar)) => //; set_solver.
+    split.
+    + apply: (no_ref_fresh _ h) => //.
+      * move=> w Hw. apply: Hr. set_solver.
+      * move=> w /= Hw. apply: Hr. set_solver.
+    + move=> ? [<-]. rw delete_insert_eq. split.
+      * move=> w /elem_of_cons [->|Hw] /=.
+        { move=> [E]. subst. rw Hb in Har. by case: Har. }
+        apply: N1. set_solver.
+      * move=> b' bl w /lookup_delete_Some [_ Hb']. exact: N2 Hb'.
+  - match goal with H : camlcall_kn _ = Some _ |- _ => by case: (camlcall_kn_mb _ _ _ Hmb H) end.
+Qed.
+
+(** The invariant on the states of a literal sequence: before MAKEBLOCK2 0
+    at [p - 2], [accu] is a block that nothing else names; before
+    MAKEBLOCK1 0 at [p], the condition of the adoption. *)
+Definition lit_inv (lit : list Z) (gdp : iroots) (σ : state) : Prop :=
+  (∀ p, p ∈ lit → st_pc σ = p - 2 → ∃ ar, st_accu σ = WPtr ar ∧
+     no_ref (st_stack σ ++ st_env σ :: ir_list gdp) (st_heap σ) None ar) ∧
+  (∀ p, p ∈ lit → st_pc σ = p → ∀ k war d, st_accu σ = WPtr k →
+     st_heap σ !! k = Some (Block 0 [war; d]) →
+     adopt_ok (st_stack σ ++ st_env σ :: ir_list gdp) (st_heap σ) k war d).
+
+Lemma lit_inv_adopt prog lit gdp σ : lit_inv lit gdp σ → adopt_inv prog lit gdp σ.
+Proof. move=> [_ H] [_ [Hp _]] k war d Ha Hk. apply: (H _ Hp) => //. rw /Loop.fetched /=. lia. Qed.
+
+Lemma lit_inv_gc lit gdp σ σ' : gc_step_full gdp σ σ' → lit_inv lit gdp σ → lit_inv lit gdp σ'.
+Proof.
+  move=> [[R [_ [_ Hh']]] E] [H1 H2]. rw E /=.
+  have Hs : st_heap σ' ⊆ st_heap σ by rw Hh'; exact: map_filter_subseteq.
+  split.
+  - move=> p Hp Epc. case: (H1 p Hp Epc) => ar [Ea Hn]. exists ar. split=> //. exact: no_ref_sub Hs Hn.
+  - move=> p Hp Epc k war d Ea Hk. have [Hn Har] := H2 p Hp Epc k war d Ea (lookup_weaken _ _ _ _ Hk Hs).
+    split; first exact: no_ref_sub Hs Hn.
+    move=> ar Ear. apply: no_ref_sub (Har ar Ear). exact: delete_mono.
+Qed.
+
+(** One step: control reaches [p - 2] from a MAKEBLOCK of at least one
+    field, and [p] from [p - 2]. *)
+Lemma lit_inv_step prog lit acc gdp σ σ' :
+  (∀ p, p ∈ lit → operand prog (p - 2) = Some (Z.of_nat (opcode_number MAKEBLOCK2)) ∧ operand prog (p - 1) = Some 0) →
+  (∀ p, p ∈ lit → st_pc σ' = p - 2 → mb_start prog (st_pc σ)) →
+  (∀ p, p ∈ lit → st_pc σ' = p → st_pc σ = p - 2) →
+  lit_inv lit gdp σ → GC.wf_ptrs σ (ir_list gdp) → step_pa prog lit acc gdp σ σ' → lit_inv lit gdp σ'.
+Proof.
+  move=> Hlit H2 H0 [I1 I2] Hwf Hs. split.
+  - move=> p Hp Epc. exact: step_mb_fresh (H2 p Hp Epc) Hs Hwf.
+  - move=> p Hp Epc. have Epc0 := H0 p Hp Epc. have [Hop Htag] := Hlit p Hp.
+    have [ar [Ea Hn]] := I1 p Hp Epc0.
+    apply: (step_mb2 _ _ _ _ σ _ ar) => //; rw Epc0 //. by have -> : p - 2 + 1 = p - 1 by lia.
+Qed.
+
 Lemma adopt_inv_reentry {na m} (B : Z → bool) (prog : M.code) gd acc_pc fw gdp σ0 s0 :
   operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)) →
   Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog →
