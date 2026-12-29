@@ -735,8 +735,9 @@ void dispatch_int63_c(struct vm_state *s, opcode_t op) {
     }
 }
 
-/* Dispatch to dispatch_int63_a..dispatch_int63_c (opcode numbers above 83:
-   the operations on primitive integers). */
+/* Dispatch to dispatch_int63_a..dispatch_int63_c and dispatch_parray
+   (opcode numbers above 83: the operations on primitive integers and the
+   calls of the operations on primitive arrays). */
 [[rc::parameters("prog0 : {list Z}", "lit0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
