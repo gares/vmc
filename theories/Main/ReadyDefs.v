@@ -174,11 +174,23 @@ move=> H Hd; rw /cofix_env forallb_app H andbT.
 by elim: #|defs| => //= n ->; rw H Hd andbT /=; case: nth_error.
 Qed.
 
-(* lot I *)
 Lemma swok_arr_eval op vs r :
   forallb swok vs -> ArrOps.arr_eval val_int val_arr op vs = Some r -> swok (value_of_arr_res r).
 Proof using Type.
-Admitted. (* INTERFACE: to prove *)
+have Hset l n e : forallb swok l -> swok e -> forallb swok (ArrOps.list_set l n e).
+  elim: l n => [|x l IH] [|n] //= /andP [Hx Hl] He; first by rw He Hl.
+  by rw Hx IH.
+have Hrep n e : swok e -> forallb swok (repeat e n).
+  by move=> He; elim: n => //= n ->; rw He.
+have Hnth l n d : forallb swok l -> swok d -> swok (nth n l d).
+  elim: l n => [|x l IH] [|n] //= /andP [Hx Hl] Hd; [exact: Hx|exact: IH].
+case: op; case: vs => [|a [|b [|c [|? ?]]]] //=.
+all: case: a => //=; try (case: (val_int b) => [i|] //=).
+all: intros; match goal with H : Some _ = Some _ |- _ => case: H => <- end; rw /=.
+all: repeat match goal with H : is_true (_ && _) |- _ => case/andP: H => ? ? end.
+all: rw /ArrOps.arr_make /ArrOps.arr_get /ArrOps.arr_set ?Hrep ?Hset ?Hnth //= ?andbT //.
+all: by apply/andP.
+Qed.
 
 Lemma eval_ok_swok_all (HG : consts_bodies G) :
   (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> consts_ok l -> swok v) /\
