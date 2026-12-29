@@ -31,7 +31,7 @@ Proof.
   rewrite (hother x nt np) in hy; exact (IH y hy).
 Qed.
 
-(** A path from [x] to a root, along [next]: the root reached. *)
+(** No handle of an acyclic graph is its own successor. *)
 Lemma acc_no_self next x y : Acc (succ_rel next) x -> next x = Some y -> x <> y.
 Proof.
   intros hx hy ->; induction hx as [x _ IH]; exact (IH x hy hy).

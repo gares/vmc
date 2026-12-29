@@ -12,11 +12,14 @@ WARN="-w -notation-overridden,-implicit-core-hint-db,-ambiguous-paths,-deprecate
 
 mkdir -p "$OUT"
 cp "$HERE"/Parray.ml "$HERE"/*.v "$OUT"/
+# ArrOps.v is the project's file, with ssreflect's [rw] spelled [rewrite]
+# (the name it has before Rocq 9.3).
+perl -pe 's/\brw\b/rewrite/g' "$HERE/../../../theories/Spec/ArrOps.v" > "$OUT/ArrOps.v"
 cd "$OUT"
 "$CFML_SRC/_build/default/generator/cfmlc.exe" -I "$CFML_SRC/lib/stdlib" -I . Parray.ml
-for f in ParrayAcc Parray_ml Parray_proof; do
+for f in ParrayAcc Parray_ml Parray_proof ArrOps ParrayArrOps Assumptions; do
   echo "rocq compile $f.v"
-  opam exec --switch="$SWITCH" -- rocq compile $WARN \
+  opam exec --switch="$SWITCH" -- rocq compile $WARN -set "Default Timeout=180" \
     -Q "$CFML_SRC/lib/coq" CFML -R "$CFML_SRC/lib/stdlib" CFML.Stdlib \
     -R . EXAMPLES "$f.v"
 done

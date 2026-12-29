@@ -4,10 +4,11 @@
     A family is the set of handles that share one underlying array; it is
     described by [Fam S D d]: [S] is its set of handles, [D p] the list of
     elements denoted by the handle [p], [d] the default shared by the whole
-    family. Each operation is specified against the logical operations of
-    [ArrOpsZ] (the operations of theories/Spec/ArrOps.v with [Z] indices),
-    and persistence is the conclusion that [D] is unchanged on the handles
-    the family already had. *)
+    family. Each operation is specified against [lget], [lset], [lmake]
+    below (the operations of theories/Spec/ArrOps.v with [Z] indices,
+    related to them in ParrayArrOps.v); persistence is the conclusion that
+    [D] is unchanged on the handles the family already had, and the frame
+    rule for the other families. *)
 
 Set Implicit Arguments.
 From CFML Require Import WPLib Stdlib.
@@ -228,6 +229,14 @@ Proof. intros. eapply (@length_to_int_cf__ int _); xcf_post tt. xval. xsimpl. au
 
 Hint Extern 1 (RegisterSpec Parray_ml.length_to_int) => Provide length_to_int_spec : core.
 
+(** CFML's library states no specification of [Array.copy] (the one in
+    lib/stdlib/Array_proof.v is commented out); it is assumed here, as
+    CFML assumes those of the other primitive operations on arrays. *)
+Parameter array_copy_spec : forall A `{EA : Enc A} (xs : list A) (t : loc),
+  SPEC (Array_ml.copy t)
+    INV (t ~> Arr xs)
+    POST (fun (t' : loc) => t' ~> Arr xs).
+
 Section Ops.
 Context {A : Type} {EA : Enc A} {IA : Inhab A}.
 Implicit Types (D : loc -> list A) (d e : A) (n : int).
@@ -303,6 +312,112 @@ Proof.
       { exact Hp. }
       { intros q Hq. reflexivity. }
       { unfold lset. case_if; tryfalse; auto. } } }
+Qed.
+
+Lemma default_spec : forall S D d (p : loc),
+  p \in S ->
+  SPEC (Parray_ml.default p)
+    PRE (Fam S D d)
+    POST (fun (x : A) => \[x = d] \* Fam S D d).
+Proof.
+  introv Hp. eapply (@default_cf__ A _); xcf_post tt.
+  unfold Fam at 1. xpull. intros M r a c [HI HS].
+  subst S. xapp (reroot_spec HI Hp). intros a' M' [-> [HI' Hd]].
+  pose proof (inv_root_dom HI') as Hp'. xmatch.
+  xchange (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp'). xapp.
+  xchange <- (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp').
+  rewrite (inv_root HI'). xmatch. xval. unfold Fam. xsimpl (>> M' p a (D p)).
+  { reflexivity. }
+  { split; assumption. }
+Qed.
+
+Lemma length_int_spec : forall S D d (p : loc),
+  p \in S ->
+  SPEC (Parray_ml.length_int p)
+    PRE (Fam S D d)
+    POST (fun (m : int) => \[m = llength (D p)] \* Fam S D d).
+Proof.
+  introv Hp. eapply (@length_int_cf__ A _); xcf_post tt.
+  unfold Fam at 1. xpull. intros M r a c [HI HS].
+  subst S. xapp (reroot_spec HI Hp). intros a' M' [-> [HI' Hd]].
+  xapp. unfold Fam. xsimpl (>> M' p a (D p)).
+  { reflexivity. }
+  { split; assumption. }
+Qed.
+
+Lemma length_spec : forall S D d (p : loc),
+  p \in S ->
+  SPEC (Parray_ml.length p)
+    PRE (Fam S D d)
+    POST (fun (m : int) => \[m = llength (D p)] \* Fam S D d).
+Proof.
+  introv Hp. eapply (@length_cf__ A _); xcf_post tt.
+  xapp (@length_int_spec S D d p Hp). xsimpl. auto.
+Qed.
+
+Lemma inv_single (q a : loc) (c : list A) d :
+  Inv (q \:= Root a d) q a c d (fun _ => c).
+Proof.
+  constructor.
+  { rewrite dom_single. apply in_single_self. }
+  { apply read_single. }
+  { reflexivity. }
+  { intros x Hx Hxq. rewrite dom_single in Hx. rewrite in_single_eq in Hx. contradiction. }
+  { intros x Hx. reflexivity. }
+  { intros x Hx. rewrite dom_single, in_single_eq in Hx. subst x.
+    apply acc_root. unfold next. rewrite read_single. reflexivity. }
+Qed.
+
+Lemma copy_spec : forall S D d (p : loc),
+  p \in S ->
+  SPEC (Parray_ml.copy p)
+    PRE (Fam S D d)
+    POST (fun (q : loc) => Fam S D d \* Fam '{q} (fun _ => D p) d).
+Proof.
+  introv Hp. eapply (@copy_cf__ A _); xcf_post tt.
+  unfold Fam at 1. xpull. intros M r a c [HI HS].
+  subst S. xapp (reroot_spec HI Hp). intros a' M' [-> [HI' Hd]].
+  pose proof (inv_root_dom HI') as Hp'. xmatch.
+  xchange (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp'). xapp.
+  xchange <- (@Group_rem _ p _ _ M' (@Ref (kind_ A) _) Hp').
+  rewrite (inv_root HI'). xmatch. xapp (@array_copy_spec A _ (D p) a). intros a2. xapp. intros q.
+  xchange (@Group_singleton _ _ (@Ref (kind_ A) _) q (Root a2 d)).
+  unfold Fam. xsimpl (>> M' p a (D p) (q \:= Root a2 d) q a2 (D p)).
+  { split; assumption. }
+  { split; [apply inv_single|apply dom_single]. }
+Qed.
+
+Lemma trunc_size_spec : forall n,
+  SPEC (Parray_ml.trunc_size n) PRE \[] POST (fun (m : int) => \[m = ltrunc n]).
+Proof.
+  intros. eapply trunc_size_cf__; xcf_post tt. rewrite max_array_length32_cf__.
+  xif; intros Hc; rew_bool_eq in Hc.
+  { xapp. xsimpl. unfold ltrunc. case_if; tryfalse; auto. }
+  { xval. xsimpl. unfold ltrunc. case_if; tryfalse; auto. }
+Qed.
+
+Lemma make_int_spec : forall n d,
+  0 <= n ->
+  SPEC (Parray_ml.make_int n d)
+    PRE \[]
+    POST (fun (p : loc) => Fam '{p} (fun _ => LibListZ.make n d) d).
+Proof.
+  introv Hn. eapply (@make_int_cf__ A _); xcf_post tt.
+  xapp. { exact Hn. } intros a l ->. xapp. intros p.
+  xchange (@Group_singleton _ _ (@Ref (kind_ A) _) p (Root a d)).
+  unfold Fam. xsimpl (>> (p \:= Root a d) p a (LibListZ.make n d)).
+  split; [apply inv_single|apply dom_single].
+Qed.
+
+Lemma make_spec : forall n d,
+  SPEC (Parray_ml.make n d)
+    PRE \[]
+    POST (fun (p : loc) => Fam '{p} (fun _ => lmake n d) d).
+Proof.
+  intros. eapply (@make_cf__ A _); xcf_post tt.
+  xapp trunc_size_spec. xapp make_int_spec.
+  { unfold ltrunc. case_if; math. }
+  xsimpl.
 Qed.
 
 End Ops.
