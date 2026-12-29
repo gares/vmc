@@ -457,14 +457,13 @@ case: i Hd Hex Ht => /=.
 Qed.
 End post.
 
-(** Not provable as [ProgCheck.instr_targets] stands: it fails when such an
-    instruction ends the code ([p] is then no instruction start); it follows
-    from [lit_targets_good] once [instr_targets] lists [p] for APPLY1..APPLY4
-    and GRABREC. *)
 Lemma ret_good (c : code) gd q i p :
   lit_check c gd = true → clit c ≠ [] → q ∈ lit_bounds c → decode c (Cpos q) = Some (i, p) →
   forallb (lit_good c (lit_bounds c)) (ret_target i p) = true.
-Proof. Admitted. (* INTERFACE: to prove *)
+Proof.
+move=> Hl Hn Hq Hd. apply/forallb_forall => t Ht. apply: (lit_targets_good _ _ _ _ _ _ Hl Hn Hq Hd).
+case: i Hd Ht => //= n _ [<-|[]]; rw /=; tauto.
+Qed.
 
 Section lit_bound.
 Context (c : code).

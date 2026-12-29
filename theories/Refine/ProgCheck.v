@@ -219,15 +219,16 @@ Definition lit_inner (c : code) (q : Z) : bool :=
 
 (** The code positions that the instruction [i] at [q], which ends at
     [p'], names: those of [CodeBound.lcheck], and the return addresses it
-    saves ([q] for PROJ, [p'] for the checks of primitive integers). *)
+    saves ([q] for PROJ, [p'] for APPLY1..4 and the checks of primitive
+    integers, the next RESTART [p'] for GRABREC). *)
 Definition instr_targets (c : code) (i : instr) (p' : Z) : list Z :=
   match i with
   | Iproj _ => [p' - 2]
-  | Icheckint63 _ _ | Icheckint63g _ _ => [p']
+  | Icheckint63 _ _ | Icheckint63g _ _ | Iapply_short _ => [p']
   | Ipush_retaddr ra => [ra]
   | Iclosure _ lbl | Ibranch lbl | Icamlcall _ lbl _ => [lbl]
   | Igrab _ => [p' - 3]
-  | Igrabrec _ => [p' + 1; p' - 3]
+  | Igrabrec _ => [p' + 1; p' - 3; p']
   | Iswitch nc nb =>
       map (λ j, if fetch c (p' + Z.of_nat j) is Some ofs then p' + ofs else p') (seq 0 (Z.to_nat (nc + nb)))
   | Iclosurerec _ _ tl lbls | Iclosurecofix _ _ tl lbls => tl ++ lbls
