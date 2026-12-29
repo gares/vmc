@@ -218,9 +218,12 @@ Definition lit_inner (c : code) (q : Z) : bool :=
   existsb (λ p, (lit_start c p <? q) && (q <=? p)) (clit c).
 
 (** The code positions that the instruction [i] at [q], which ends at
-    [p'], names: those of [CodeBound.lcheck]. *)
+    [p'], names: those of [CodeBound.lcheck], and the return addresses it
+    saves ([q] for PROJ, [p'] for the checks of primitive integers). *)
 Definition instr_targets (c : code) (i : instr) (p' : Z) : list Z :=
   match i with
+  | Iproj _ => [p' - 2]
+  | Icheckint63 _ _ | Icheckint63g _ _ => [p']
   | Ipush_retaddr ra => [ra]
   | Iclosure _ lbl | Ibranch lbl | Icamlcall _ lbl _ => [lbl]
   | Igrab _ => [p' - 3]
