@@ -28,12 +28,13 @@ From VMC.Repr Require Import RulesInt63GSpec.
 From VMC.Repr Require Import RulesParraySpec.
 From VMC.Repr Require Import LoopCofix.
 From VMC.Repr Require Import LoopInt63.
+From VMC.Repr Require Import ModelParrayStep.
+From VMC.Repr Require Import LoopParray.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesFix.
-From VMC.Repr Require Import RulesParrayLoop.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_loop.c]. *)
@@ -48,8 +49,8 @@ Section proof_dispatch.
     typed_function (impl_dispatch global_dispatch_a global_dispatch_b global_dispatch_c) (type_of_dispatch ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "dispatch" ([[[[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n] c0] n0]) => arg_s arg_op.
-    prepare_parameters (prog0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n c0 n0).
+    start_function "dispatch" ([[[[[[[[[[[[[[[[prog0 lit0] acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n] c0] n0]) => arg_s arg_op.
+    prepare_parameters (prog0 lit0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n c0 n0).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (
@@ -58,8 +59,8 @@ Section proof_dispatch.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "dispatch" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_loop_pre_pi.
-    all: try by vm_loop_post_pi.
+    all: try by vm_loop_pre_pa.
+    all: try by vm_loop_post_pa.
     all: print_sidecondition_goal "dispatch".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "dispatch".
   Qed.

@@ -10,8 +10,11 @@
    accumulator, pc += *pc; otherwise it calls the OCaml closure at the slot of
    the global data (rocq_caml_call{1,2,3}_vm, trusted, vm_state.h), pops the
    stack arguments and moves pc past the slot. The postcondition is a step
-   of RulesParraySpec.ccall_step. CHECKCAMLCALL3 (strings) is not
-   verified. */
+   of RulesParraySpec.ccall_step. The preconditions follow the tests: the
+   target of the jump when an argument is an accumulator, the closure and
+   its arguments when none is (what the step ModelParrayStep.hpa_call
+   gives to the loop, theories/Repr/LoopParray.v). CHECKCAMLCALL3 (strings)
+   is not verified. */
 #ifndef VM_PARRAY_H
 #define VM_PARRAY_H
 #include "vm_state.h"
@@ -93,19 +96,18 @@ void rocq_ccall_jump3(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{arr_tested h a}",
-               "{∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
-               "{∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
+               "{is_accu_word h a = Some true → ∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
+               "{is_accu_word h a ≠ Some true → ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
                   ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
-                  ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 1%nat ∧\
-                    (is_accu_word h a ≠ Some true → arr_words_ok h op [a])}",
+                  ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 1%nat ∧ arr_words_ok h op [a]}",
                "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e, x)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e x h2)]",
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{ccall_step (vl_prog L) (vl_gdp L) 1 1 (St pc0 stk a e x h) (St pc2 stk2 a2 e x h2)}")]]
-[[rc::tactics("all: try by vm_field_read.", "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by ccall_side.")]]
+[[rc::tactics("all: try ccall_refine.", "all: try by vm_field_read.", "all: try by vm_stack_lia.",
+              "all: try by vm_normalize_lia.", "all: try by ccall_side.")]]
 void step_CHECKCAMLCALL1(struct vm_state *s);
 
 /* Two arguments (accu, sp[0]), both tested: get. */
@@ -113,20 +115,21 @@ void step_CHECKCAMLCALL1(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{arr_tested h a}",
-               "{∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
                "{∃ y rest, stk = y :: rest ∧ (is_accu_word h a ≠ Some true → arr_tested h y) ∧\
-                  ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
+                  (is_accu_word h a = Some true → ∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))) ∧\
+                  (is_accu_word h y = Some true → ∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))) ∧\
+                  (is_accu_word h a ≠ Some true → is_accu_word h y ≠ Some true →\
+                   ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
                   ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
-                  ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧\
-                    (is_accu_word h a ≠ Some true → is_accu_word h y ≠ Some true → arr_words_ok h op [a; y])}",
+                  ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧ arr_words_ok h op [a; y])}",
                "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e, x)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e x h2)]",
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{ccall_step (vl_prog L) (vl_gdp L) 2 2 (St pc0 stk a e x h) (St pc2 stk2 a2 e x h2)}")]]
-[[rc::tactics("all: try by vm_field_read.", "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by ccall_side.")]]
+[[rc::tactics("all: try ccall_refine.", "all: try by vm_field_read.", "all: try by vm_stack_lia.",
+              "all: try by vm_normalize_lia.", "all: try by ccall_side.")]]
 void step_CHECKCAMLCALL2(struct vm_state *s);
 
 /* Two arguments (accu, sp[0]), accu tested: make. */
@@ -134,20 +137,20 @@ void step_CHECKCAMLCALL2(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{arr_tested h a}",
-               "{∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
                "{∃ y rest, stk = y :: rest ∧\
-                  ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
+                  (is_accu_word h a = Some true → ∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))) ∧\
+                  (is_accu_word h a ≠ Some true →\
+                   ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
                   ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
-                  ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧\
-                    (is_accu_word h a ≠ Some true → arr_words_ok h op [a; y])}",
+                  ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 2%nat ∧ arr_words_ok h op [a; y])}",
                "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e, x)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e x h2)]",
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{ccall_step (vl_prog L) (vl_gdp L) 2 1 (St pc0 stk a e x h) (St pc2 stk2 a2 e x h2)}")]]
-[[rc::tactics("all: try by vm_field_read.", "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by ccall_side.")]]
+[[rc::tactics("all: try ccall_refine.", "all: try by vm_field_read.", "all: try by vm_stack_lia.",
+              "all: try by vm_normalize_lia.", "all: try by ccall_side.")]]
 void step_CHECKCAMLCALL2_1(struct vm_state *s);
 
 /* Three arguments (accu, sp[0], sp[1]), accu and sp[0] tested: set. */
@@ -155,20 +158,21 @@ void step_CHECKCAMLCALL2_1(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{arr_tested h a}",
-               "{∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}",
                "{∃ y z rest, stk = y :: z :: rest ∧ (is_accu_word h a ≠ Some true → arr_tested h y) ∧\
-                  ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
+                  (is_accu_word h a = Some true → ∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))) ∧\
+                  (is_accu_word h y = Some true → ∃ ofs, vl_operand L pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))) ∧\
+                  (is_accu_word h a ≠ Some true → is_accu_word h y ≠ Some true →\
+                   ∃ n b bl wf, vl_operand L (pc0 + 1) = Some n ∧ 0 ≤ n ∧\
                   ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! truncn n = Some wf ∧\
-                  ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 3%nat ∧\
-                    (is_accu_word h a ≠ Some true → is_accu_word h y ≠ Some true → arr_words_ok h op [a; y; z])}",
+                  ∃ op, ocaml_prim_word h wf op ∧ arr_nargs op = 3%nat ∧ arr_words_ok h op [a; y; z])}",
                "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e, x)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e x h2)]",
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{ccall_step (vl_prog L) (vl_gdp L) 3 2 (St pc0 stk a e x h) (St pc2 stk2 a2 e x h2)}")]]
-[[rc::tactics("all: try by vm_field_read.", "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by ccall_side.")]]
+[[rc::tactics("all: try ccall_refine.", "all: try by vm_field_read.", "all: try by vm_stack_lia.",
+              "all: try by vm_normalize_lia.", "all: try by ccall_side.")]]
 void step_CHECKCAMLCALL3_1(struct vm_state *s);
 
 #endif /* VM_PARRAY_H */

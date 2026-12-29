@@ -8,6 +8,8 @@
       below 256).
     - [vm_case_simpl_hyps] also unfolds [arr_tested].
     - [arr_is_accu_side]: the result of [rocq_arr_is_accu].
+    - [RulesParraySpec.ccall_refine] (in the tactics of the handlers): the
+      parts of the preconditions that the tests reached hold.
     - [ccall_side]: the preconditions of the calls and the postconditions
       ([ccall_call], [ccall_step]) of the handlers. *)
 From refinedc.typing Require Import typing.

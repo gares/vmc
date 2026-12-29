@@ -43,6 +43,7 @@ Section proof_step_CHECKCAMLCALL2.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_CHECKCAMLCALL2" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try ccall_refine.
     all: try by vm_field_read.
     all: try by vm_stack_lia.
     all: try by vm_normalize_lia.
