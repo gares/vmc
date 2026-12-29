@@ -774,7 +774,7 @@ Proof.
 move=> Hok Hs Hcc Hmo Hwf HFV Huf Hx Hrc Hd Hl Hmcb Hnw.
 have [_ [b [ws [Ecw [Efs Hws]]]]] := read_cofix_types ge R X h cw #|defs| l0 fvs tcs lb fs tcs3 cfs Hx Hrc.
 subst fs.
-case: Hmcb => h0 rels be bat bs h1' r' Hsub Hbe Hbat Hbs Hne Hfr Hlr Hbe0 Hbat0 Hbs0 Hrun.
+case: Hmcb => h0 rels be bat bs h1' r' Hsub Hhp Hbe Hbat Hbs Hne Hfr Hlr Hbe0 Hbat0 Hbs0 Hrun.
 set n := #|defs| in Hlr Hbe0 Hws *.
 set lpos := prog_lpos ge (rs_lam R) in Hx Hbe0 Hws *.
 set σ := sn_sto X.

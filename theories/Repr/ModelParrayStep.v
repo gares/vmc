@@ -118,7 +118,11 @@ Definition camlcall_ops : list opcode :=
 Definition loop_ops_pa : list opcode := loop_ops_pi ++ camlcall_ops.
 
 (** The conditions of the C code: those of [c_ok_pi] (none on a call). *)
-Definition c_ok_pa (prog : list Z) (op : opcode) (σ : state) : Prop := c_ok_pi prog op σ.
+Definition c_ok_pa (prog : list Z) (op : opcode) (σ : state) : Prop :=
+  c_ok_pi prog op σ ∧
+  ∀ k nt, camlcall_kn op = Some (k, nt) →
+    (k - 1 ≤ length σ.(st_stack))%nat ∧
+    Forall (arr_tested σ.(st_heap)) (take nt (σ.(st_accu) :: σ.(st_stack))).
 
 Definition vm_safe_pa_def (prog : list Z) (lit : list Z) (acc : Z) (gdp : iroots) (cap : nat)
     (σ0 : state) : Prop :=

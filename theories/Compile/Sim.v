@@ -8940,6 +8940,39 @@ case/orP => [Hc|Hc]; first by rw (vrel_closure_is_accu _ _ _ Hv Hc Hfx Hsl).
 by rw (IH _ _ Hf Hc Hall) orbT.
 Qed.
 
+(** The words that CHECKCAMLCALL* tests ([Dyn.ccall_tst]): those of
+    values that are neither the bare function [i > 0] of a block of
+    fixpoints nor a slot. *)
+Lemma vrel_ccall_tst V v w :
+  vrelW V v w -> (forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) -> ~ slot sl v -> Dyn.ccall_tst w.
+Proof using.
+case=> //= [t vs ws _ Hne Hf|md ρ' defs [|i] lbls FVT fvs tcs _ _ _ _ _ Hi|n cps env j p q Hn _ _ _ _ []] //.
+- have Hws : ws <> [] by case: Hf Hne.
+  rw /block_val /last_non_constant_constructor_tag.
+  case: Nat.ltb_spec => Ht /=; split => //; lia.
+- by case: (Hi ρ' defs i).
+- by exists n.
+Qed.
+
+Lemma ccall_tst_firstn V n vs ws :
+  Forall2 (vrelW V) vs ws ->
+  Forall (fun v => (forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) /\ ~ slot sl v) (firstn n vs) ->
+  Forall Dyn.ccall_tst (firstn n ws).
+Proof using.
+elim: n vs ws => [|n IH] vs ws Hf //=; case: Hf => //= v w vs' ws' Hv Hf.
+move=> /Forall_cons_iff [[Hfx Hsl] Hall].
+by constructor; [exact: vrel_ccall_tst Hv Hfx Hsl|exact: IH Hf Hall].
+Qed.
+
+Lemma not_closure_firstn n vs :
+  ~~ existsb L.is_closure_val (firstn n vs) ->
+  Forall (fun v => (forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) /\ ~ slot sl v) (firstn n vs).
+Proof using.
+move=> /negP H; apply/Forall_forall => v Hin; split.
+- move=> ρ' defs i E; subst v; apply: H; apply/existsb_exists; by exists (L.Vfix ρ' defs (S i) []).
+- move=> [k [E _]]; subst v; apply: H; apply/existsb_exists; by exists (L.Vaccu (L.Arel k) []).
+Qed.
+
 (** The OCaml function of an operation on the words of its arguments: a
     word related to the result. *)
 Lemma arr_exec_vrel V op vs ws r :
@@ -9035,7 +9068,7 @@ case Eav: (as_value args) Hc => [cs|] Hc.
     by rw -Eq2 /at_pc /= -/B; apply: (SR_makeblock _ _ _ _ _ _ _ 1 _ _ [wd]) => //; exact: Hd1.
   apply: (star_step _ _ _ (at_pc (Cpos q4) R5)); last gsafe.
     by rw -Eq4 /at_pc /=; apply: (SR_makeblock _ _ _ _ _ _ _ 0 _ _ []) => //; exact: Hd2.
-  apply: star_one; last gsafe.
+  apply: star_one; last by (eapply gdyn_at; [exact: Hd4| |pend]) => ys sp' _ /=; repeat constructor.
   rw /at_pc /=; eapply SR_camlcall;
     [exact: Hd4|reflexivity|reflexivity|exact: Hid|reflexivity|reflexivity].
 - (* the elements, the three blocks; the handle is adopted ([Imkparray]) *)
@@ -9150,7 +9183,12 @@ have Hna : existsb is_accu
 set R1 := mkRegs (r_sp R) w' (r_env R) (r_extra R) σ1.
 apply: (PostW_pre_regs V V1 _ _ _ (at_pc (Cpos (q + 3)) R1) _ R1 HV1) => //; last first.
   by apply: finish; [by apply: matchk_at Hpl3 _; pend|exact: Hw'|exact: Hsi1|exact: Hnps].
-apply: (star_trans _ _ _ _ _ Hs1); apply: star_one; last gsafe.
+apply: (star_trans _ _ _ _ _ Hs1); apply: star_one; last first.
+  (eapply gdyn_at; [exact: Hd| |pend]) => ys sp' /=.
+  rw -Hk pop_vals_map => -[<- _].
+  apply: ccall_tst_firstn Hf _.
+  rw (_ : PrimArray.camlcall_ntested _ = L.arr_ntested op); first by case: (op).
+  exact: not_closure_firstn Hnc.
 rw /at_pc /=; eapply SR_camlcall;
   [exact: Hd|rw -Hk; exact: pop_vals_map|exact: Hna|exact: Hid|by rw PrimArray.camlcall_nargs_op|
    exact: Hx].
@@ -9237,7 +9275,11 @@ clear Hm1 Hc Hm IHargs Hpl1.
 have Hnw : S #|ws| = ArrOps.arr_nargs op by rw -Hn Hlen (Forall2_length Hf).
 set Rj := mkRegs (map SVal ws ++ r_sp R) w (r_env R) (r_extra R) σ1.
 have Hsj : star s (at_pc (Cpos q0) Rj).
-  apply: (star_trans _ _ _ _ _ Hs1); apply: star_one; last gsafe.
+  apply: (star_trans _ _ _ _ _ Hs1); apply: star_one; last first.
+    (eapply gdyn_at; [exact: Hd| |pend]) => ys sp' /=.
+    rw -Hk pop_vals_map => -[<- _].
+    apply: ccall_tst_firstn Hf _.
+    by rw (_ : PrimArray.camlcall_ntested _ = L.arr_ntested op); first by case: (op).
   rw /at_pc /= -Hq0; eapply SR_camlcall_accu; [exact: Hd|rw -Hk; exact: pop_vals_map|exact: Hya].
 (* the fallback code: push, the type parameter, push *)
 have [s2 [Hs2 Hm2]] := advance ge c gd lpos _ _ _ _ _ (code_at _ _ Rj Hpl0 ltac:(pend)) erefl erefl.

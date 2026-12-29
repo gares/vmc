@@ -26,7 +26,7 @@ From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimBack Progress.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect
   ConvLift Conv Ctable CtableSound.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Sim SimSwitch.
 From VMC.Main Require Import Slice Main ConvM Halting.
@@ -72,7 +72,7 @@ Theorem slice_theorem_co_halting_typed gdp t σ T lam ρ sp a envv x W sto m σ0
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp m (Model.st_heap σ0))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists v W' m' s' w t',
     eval (ccode Σ) ρ lam v /\
@@ -92,8 +92,8 @@ exact: (slice_theorem_co_halting Σ wfΣ Γ Hmk HPT ge ak acc_pc fw Hgdc gdp t �
   σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal).
 Qed.
 
-(** The same for the runs of [vm_step_full] (the runs of the C loop
-    from a state of [vm_safe_full], [LoopInt63.reach_pi_full]). *)
+(** The same for the runs of [vm_step_full] that never reach the adoption
+    of a literal ([Hadopt]). *)
 Theorem slice_theorem_full_halting_typed gdp t σ T lam ρ sp a envv x W sto m σ0 σ1 r
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
@@ -109,6 +109,7 @@ Theorem slice_theorem_full_halting_typed gdp t σ T lam ρ sp a envv x W sto m �
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp m (Model.st_heap σ0))
+    (Hadopt : VMC.Refine.Sim.adopt_free (pg_code P) (Model.vm_step_full (pg_code P) acc_pc gdp) σ0)
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists v W' m' s' w t',
@@ -126,7 +127,7 @@ Proof.
 pose proof (not_wrong_typed Σ wfΣ HPT Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans)
   Hsubst (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans) Hcode Hfix) as Hsafe1.
 exact: (slice_theorem_full_halting Σ wfΣ Γ Hmk HPT ge ak acc_pc fw Hgdc gdp t σ T lam ρ sp a envv x W sto m σ0
-  σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal).
+  σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hadopt Hrun Hfinal).
 Qed.
 
 (** [slice_closed_co_halting] without [Hsafe1]. *)
@@ -141,7 +142,7 @@ Corollary slice_closed_co_halting_typed gdp t T lam sp a envv x W sto m σ0 σ1 
     (Hsto : store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W sto)
     (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp m (Model.st_heap σ0))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists v W' m' s' w t',
     eval (ccode Σ) [] lam v /\
@@ -213,9 +214,9 @@ Theorem vm_conv_sound_halting_typed pb Γ t1 t2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
@@ -249,9 +250,9 @@ Corollary vm_conv_sound_closed_halting_typed pb t1 t2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2, eval (ccode Σ) [] l1 v1 -> eval (ccode Σ) [] l2 v2 ->
        reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
@@ -287,9 +288,9 @@ Theorem vm_conv_sound_m_halting_typed pb Γ t1 t2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->

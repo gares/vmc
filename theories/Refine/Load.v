@@ -13,20 +13,23 @@
       relation does not see. The atom table comes first, so that its blocks
       do not depend on the program;
     - [l3_run_of_l2]: if L2 halts from a represented state, the L3 machine
-      with cofixpoints, primitive integers and SUBSTINSTANCE
-      ([vm_step_pi]) has a run to a [final] state that represents the
-      halting one. L2 is deterministic, each of its steps is matched by an
-      L3 handler step ([SimInt63.progress_pi]), and that step leads to a
-      state that represents the next L2 state ([SimInt63.step_pi_refine]).
+      with primitive arrays ([ModelParrayStep.vm_step_pa]) has a run to a
+      [final] state that represents the halting one, given the adoption
+      invariant along its runs ([ModelParrayStep.adopt_inv]). L2 is
+      deterministic, each of its steps is matched by an L3 handler step
+      ([SafeParray.progress_pa]), and that step leads to a state that
+      represents the next L2 state ([SimParray.step_pa_refine]).
       This needs neither the ghost stack capacity of [vm_safe_co] nor its
       bound [stack_max]: the L3 machine has an unbounded stack. The run
       built here has no collection;
     - [run_check]: runs L2 and decides, at every state of the run, the
       conditions that the two lemmas above ask for and that L2 does not
-      check ([l2_instr], [l2_instr_pi], [accu_at]); it refuses the
-      instructions of primitive integers;
+      check ([l2_instr], [SafeParray.l2_instr_pa], [accu_at]); it refuses
+      the instructions of primitive integers and the calls of arrays;
     - [load_mem_run]: the whole, from two computations, [load_check] and
-      [run_check]; [load_run] is the same for some loaded state. Test/LoadTest.v applies it to compiled programs whose
+      [run_check], given the adoption invariant on the runs of the loaded
+      state; [load_run] is the same for some loaded state of code without
+      literals. Test/LoadTest.v applies it to compiled programs whose
       global data hold a fixpoint; Main/VmRan.v puts it in the shape of
       the hypotheses of the top theorem.
 
@@ -38,11 +41,13 @@ From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine CodeBound Dyn.
+From VMC.Machine Require Import PrimArray.
 From VMC.Spec Require Import ArrOps.
 From VMC.Repr Require Import Model ModelCofix ModelInt63 ParrayWords.
 From VMC.Repr Require Loop.
 From VMC.Util Require Import StdppLists.
-From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix SimInt63 Exec.
+From VMC.Repr Require Import ModelParrayStep.
+From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix SimInt63 SimParray SafeParray Exec.
 Local Open Scope Z_scope.
 
 (** ** Values that can be laid out in a heap without cells *)
@@ -227,13 +232,13 @@ End load.
 
 (** ** The run *)
 
-(** The conditions of [progress_pi] and [step_pi_refine] on an L2 state
+(** The conditions of [progress_pa] and [step_pa_refine] on an L2 state
     that L2 does not check. *)
 Definition run_side (prog : M.code) (gd : list value) (s : M.state) : Prop :=
   (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
      l2_instr prog gd op p s) ∧
   (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-     l2_instr_pi prog op p s) ∧
+     l2_instr_pa prog op p s) ∧
   accu_at prog s.
 
 Section run.
@@ -242,36 +247,42 @@ Section run.
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
 
-  (** The L3 run of a halting L2 run. For compiled code the premise on the
-      states of the run is [Safe.l2_ok] and [Sim.accu_ok], which the proof
-      of [Main.side_pre_co] establishes; on a concrete program [run_check]
-      below decides it. *)
+  (** The L3 run of a halting L2 run, on the machine with arrays, along
+      which the adoption invariant holds ([Hinv]). For compiled code the
+      premise on the states of the run is [Safe.l2_ok], [SafeParray.l2_pa_ok]
+      and [Sim.accu_ok]; on a concrete program [run_check] below decides
+      it. *)
   Theorem l3_run_of_l2 {m} σ0 s0 s' :
     repr_state acc_pc fw m σ0 s0 → repr_gd gd acc_pc fw gdp m (st_heap σ0) →
     M.star prog gd s0 s' → M.step_rel prog gd s' (M.Halt s') →
     (∀ s, M.star prog gd s0 s → run_side prog gd s) →
-    ∃ σ1 r m', rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    (∀ σ, rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ → adopt_inv prog (M.clit prog) gdp σ) →
+    ∃ σ1 r m', rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
       repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
       repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
-  Proof.
-    move=> Hr Hgd Hst Hhalt. elim: Hst m σ0 Hr Hgd Hhalt => {s0 s'} [s|s1 s2 s3 H12 _ IH] m σ Hr Hgd Hhalt Hok.
+  Proof using prog_acc prog_int32 gd_tailcall.
+    move=> Hr Hgd Hst Hhalt.
+    elim: Hst m σ0 Hr Hgd Hhalt => {s0 s'} [s|s1 s2 s3 H12 _ IH] m σ Hr Hgd Hhalt Hok Hinv.
     - have [Hl [Hco _]] := Hok s (M.star_refl _ _ _).
       exists σ, (st_accu σ), m. split; first exact: rtc_refl.
       split; last by split; [exact: rs_accu Hr|].
-      exact: (progress_pi prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
-                (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) (M.step_sound _ _ _ _ Hhalt)).
+      exact: (progress_pa prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
+                (Hinv _ (rtc_refl _ _)) (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2))
+                (M.step_sound _ _ _ _ Hhalt)).
     - have [Hl [Hco Hat]] := Hok s1 (M.star_refl _ _ _).
       have Hstep := M.step_sound _ _ _ _ H12.
       have [op [σ' [Hop Hh]]] :=
-        progress_pi prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
-          (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Hstep.
-      have Hs : step_pi prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
+        progress_pa prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
+          (Hinv _ (rtc_refl _ _)) (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Hstep.
+      have Hs : step_pa prog (M.clit prog) acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
       have [t [m2 [[?] [Hr2 Hgd2]]]] :=
-        step_pi_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs (VMC.Refine.Sim.no_adopt_any _ _) Hstep Hat.
+        step_pa_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs Hstep Hat.
       subst t.
+      have Hss : vm_step_pa prog (M.clit prog) acc_pc gdp σ σ' by left.
       have [σ1 [r [m' [Hrun H]]]] :=
-        IH m2 σ' Hr2 Hgd2 Hhalt (λ t Ht, Hok t (M.star_step _ _ _ _ _ H12 Ht)).
-      exists σ1, r, m'. split=> //. apply: rtc_l Hrun. by left.
+        IH m2 σ' Hr2 Hgd2 Hhalt (λ t Ht, Hok t (M.star_step _ _ _ _ _ H12 Ht))
+          (λ σ'' H, Hinv σ'' (rtc_l _ _ _ _ Hss H)).
+      exists σ1, r, m'. split=> //. exact: rtc_l Hrun.
   Qed.
 End run.
 
@@ -688,7 +699,9 @@ Proof.
     move: Ef Eo. rw fetch_operand Hop => -[<-]. by rw M.opcode_of_word_number => -[]. }
   split=> //. split; [|split].
   - move=> op' p' /Eop H /H [-> ->]. exact: l2_instrb_ok.
-  - move=> op' p' /Eop H /H [-> ->]. exact: l2_instr_pib_ok.
+  - move=> op' p' /Eop H /H [-> ->]. rw /l2_instr_pa.
+    case Ek: (camlcall_of_opcode op); last exact: l2_instr_pib_ok.
+    exfalso. move: Es Ek. rw /l2_statb. by case: (op).
   - move=> q' [Ei _]. subst i. exact: accu_envb_ok.
 Qed.
 
@@ -777,32 +790,38 @@ Theorem load_mem_run (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat �
   load_check fw prog gd acc_pc envv = true →
   run_check fuel prog gd (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) = Some s' →
   load_mem acc_pc fw gd N envv = (gdp, σ0) →
+  (∀ σ, rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ → adopt_inv prog (M.clit prog) gdp σ) →
   ∃ σ1 r m',
     (repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
      repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size acc_pc fw gdp N (st_heap σ0)) ∧
-    rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
     repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
     repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
 Proof.
-  move=> /load_check_ok [Hacc [Hi [Ht [Hg He]]]] /run_check_ok [Hst [Hh Hside]] E.
+  move=> /load_check_ok [Hacc [Hi [Ht [Hg He]]]] /run_check_ok [Hst [Hh Hside]] E Hinv.
   have [Hr [Hgd HN]] := load_state acc_pc fw gd N envv gdp σ0 Hg He E.
   have [σ1 [r [m' H]]] :=
-    l3_run_of_l2 prog gd acc_pc fw gdp Hacc Hi Ht _ _ _ Hr Hgd Hst Hh Hside.
+    l3_run_of_l2 prog gd acc_pc fw gdp Hacc Hi Ht _ _ _ Hr Hgd Hst Hh Hside Hinv.
   by exists σ1, r, m'.
 Qed.
 
-(** The same, with the loaded state not named. *)
+(** Without literals, the adoption invariant holds of every state. *)
+Lemma adopt_inv_nolit (prog : M.code) gdp σ : M.clit prog = [] → adopt_inv prog (M.clit prog) gdp σ.
+Proof using. move=> E [_ [H _]]. move: H. rw E. by move/elem_of_nil. Qed.
+
+(** The same, with the loaded state not named, for code without literals. *)
 Corollary load_run (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
     (envv : value) (fuel : nat) (s' : M.state) :
+  M.clit prog = [] →
   load_check fw prog gd acc_pc envv = true →
   run_check fuel prog gd (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) = Some s' →
   ∃ gdp σ0 σ1 r m',
     (repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
      repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size acc_pc fw gdp N (st_heap σ0)) ∧
-    rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
     repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
     repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
 Proof.
-  move=> Hl Hr. case E: (load_mem acc_pc fw gd N envv) => [gdp σ0].
-  by exists gdp, σ0; exact: load_mem_run Hl Hr E.
+  move=> Hlit Hl Hr. case E: (load_mem acc_pc fw gd N envv) => [gdp σ0].
+  by exists gdp, σ0; exact: load_mem_run Hl Hr E (λ σ _, adopt_inv_nolit prog gdp σ Hlit).
 Qed.

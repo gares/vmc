@@ -7,7 +7,7 @@
     closures to fresh variables and to run the code of stuck matches.
     This file models that comparison on L3 words (Repr/Model.v): the
     readings are relations on a heap, the re-entries are L3 states built
-    from words, run by the C loop's step relation ([vm_step_full]) to
+    from words, run by the C loop's step relation ([vm_step_pa]) to
     [final]. It is independent of L1 and L2; [Refine/ConvL3Sound.v] proves
     that it refines [ConvM.conv_val_m] (hence [Conv.conv_val]) on the L1
     values the words represent.
@@ -144,7 +144,7 @@
       [sw_stk] then [push_ra (popstop_code #|sw_stk|)] otherwise; then
       [interprete sw_code arg sw_env 0]). The VM stack below is empty:
       vconv.ml calls the interpreter from OCaml, never from inside a run.
-      [run3] runs the machine with primitive integers ([vm_step_pi],
+      [run3] runs the machine with primitive arrays ([vm_step_pa],
       collections included) to [final] (STOP).
     - Fresh variables ([rel_accu], [Vmvalues.val_of_rel k],
       vmvalues.ml:456-463, built by [obj_of_atom], vmvalues.ml:402-408):
@@ -153,6 +153,12 @@
       [val_of_rel] memoises them in a table, so they may be blocks that
       already exist: a re-entry runs from any heap that extends the
       value's heap ([h ⊆ h0]) and holds the fresh variables it passes.
+      That heap has no dangling pointer ([GC.heap_ptrs h0]: the fields of
+      its blocks point to its blocks), as every heap of OCaml, the same
+      assumption as the collector's ([GC.wf_ptrs]). The re-entry needs
+      it: a block of the heap that pointed to no block could point, after
+      an allocation, to an array literal that the run adopts, which must
+      be referenced from the accumulator only.
     - [branch_arg3] is [Vmvalues.branch_arg] (vmvalues.ml:621-633, Rocq
       9.3.1, with the fix of rocq-prover/rocq PR #22811): [Val_int tag]
       for a constant constructor, a new block of fresh variables
@@ -304,19 +310,22 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63 ParrayWords.
+From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63 ModelParrayStep ParrayWords.
+From VMC.Repr Require GC.
 Local Open Scope Z_scope.
 
 Abbreviation heap := (gmap blk block).
 
 (** ** Parameters *)
 
-(** One side of the comparison: its code, the static [accumulate] code,
+(** One side of the comparison: its code, the ghost table of its array
+    literals (Machine.v's [clit]), the static [accumulate] code,
     [rocq_global_data] and [rocq_atom_tbl], and vm.ml's [stop], [popstop_code n]
     and [relaccu_code n] ([sd_makeaccu n]; [None] when the side has no such
     fragment). *)
 Record side := mk_side {
   sd_prog : list Z;
+  sd_lit : list Z;
   sd_acc : Z;
   sd_gdp : iroots;
   sd_stop : Z;
@@ -703,25 +712,17 @@ Definition branch_st (sw : vswitch3) (tc : bool) (ps : Z) (arg : word) (h : heap
   else St (s3_code sw) (ra_words ps ++ s3_stk sw) arg (s3_env sw) 0 h.
 
 (** [interprete] from [σ0] returns [r]; [h1] is the heap at STOP. The
-    machine is the one with cofixpoints and primitive integers
-    ([vm_step_pi], Repr/ModelInt63.v): a re-entry may build and force
-    cofixpoints, and compute on integers. *)
+    machine is the one of the C loop, with primitive arrays
+    ([vm_step_pa], Repr/ModelParrayStep.v): a re-entry may build and force
+    cofixpoints, compute on integers and on arrays. *)
 Definition run3 (σ0 : state) (h1 : heap) (r : word) : Prop :=
-  ∃ σ1, rtc (vm_step_pi (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
+  ∃ σ1, rtc (vm_step_pa (sd_prog Sd) (sd_lit Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
     final (sd_prog Sd) σ1 r ∧ st_heap σ1 = h1.
-
-(** A run of the full machine is a run. *)
-Lemma run3_full (σ0 : state) (h1 : heap) (r : word) :
-  (∃ σ1, rtc (vm_step_full (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
-     final (sd_prog Sd) σ1 r ∧ st_heap σ1 = h1) → run3 σ0 h1 r.
-Proof.
-  move=> [σ1 [Hr H]]. exists σ1. split=> //. exact: rtc_vm_step_co_pi (rtc_vm_step_full_co _ _ _ _ _ Hr).
-Qed.
 
 (** [vf] applied to the [m > 0] fresh variables [k .. k + m - 1]. *)
 Inductive apply_fresh3_with (h : heap) (vf : word) (k m : nat) : heap → word → Prop :=
 | af h0 ws c h1 r :
-    h ⊆ h0 → fresh_ok h0 k ws → length ws = m → (0 < m)%nat →
+    h ⊆ h0 → GC.heap_ptrs h0 → fresh_ok h0 k ws → length ws = m → (0 < m)%nat →
     code_of h0 vf = Some c → run Sd (apply_st c vf ws h0) h1 r →
     apply_fresh3_with h vf k m h1 r.
 
@@ -750,10 +751,10 @@ Definition type_of_switch3_with (h : heap) (sw : vswitch3) (h1 : heap) (r : word
 Inductive branch_arg3 (h : heap) (k : nat) (tag ar : Z) : heap → word → Prop :=
 | ba_const : ar = 0 → branch_arg3 h k tag ar h (WInt tag)
 | ba_block h0 ws b :
-    0 < ar → tag < 245 → h ⊆ h0 → fresh_ok h0 k ws → length ws = Z.to_nat ar → h0 !! b = None →
+    0 < ar → tag < 245 → h ⊆ h0 → GC.heap_ptrs h0 → fresh_ok h0 k ws → length ws = Z.to_nat ar → h0 !! b = None →
     branch_arg3 h k tag ar (<[b := Block tag ws]> h0) (WPtr b)
 | ba_ext h0 ws b :
-    0 < ar → 245 ≤ tag → h ⊆ h0 → fresh_ok h0 k ws → length ws = Z.to_nat ar → h0 !! b = None →
+    0 < ar → 245 ≤ tag → h ⊆ h0 → GC.heap_ptrs h0 → fresh_ok h0 k ws → length ws = Z.to_nat ar → h0 !! b = None →
     branch_arg3 h k tag ar (<[b := Block 245 (WInt (tag - 245) :: ws)]> h0) (WPtr b).
 
 Inductive apply_switch3_with (h : heap) (sw : vswitch3) (tc : bool) (arg : word) : heap → word → Prop :=
@@ -795,7 +796,7 @@ Definition makeaccu_at (p : Z) (n : nat) : Prop :=
 Inductive mk_fix_body3 (h : heap) (k : nat) (fs : list word) (cs : list Z) (inf : Z) :
     heap → list word → Prop :=
 | mfb h0 ps b' bs :
-    h ⊆ h0 → length ps = length cs → (∀ j p, ps !! j = Some p → makeaccu_at p (k + j)) →
+    h ⊆ h0 → GC.heap_ptrs h0 → length ps = length cs → (∀ j p, ps !! j = Some p → makeaccu_at p (k + j)) →
     h0 !! b' = Some (Block Closure_tag (set_codes 0 ps fs)) →
     length bs = length cs →
     (∀ j c w, cs !! j = Some c → bs !! j = Some w → ∃ bj, w = WPtr bj ∧
@@ -825,7 +826,7 @@ Inductive mk_fix_body3 (h : heap) (k : nat) (fs : list word) (cs : list Z) (inf 
 Inductive mk_cofix_body3_with (h : heap) (k : nat) (fs : list word) (ndef : nat) (c : Z) :
     heap → word → Prop :=
 | mcb h0 rels be bat bs h1 r :
-    h ⊆ h0 → h !! be = None → h !! bat = None → h !! bs = None → be ≠ bs →
+    h ⊆ h0 → GC.heap_ptrs h0 → h !! be = None → h !! bat = None → h !! bs = None → be ≠ bs →
     fresh_ok h0 k rels → length rels = ndef →
     h0 !! be = Some (Block Closure_tag (WCode c :: take 1 (drop 1 fs) ++ rels ++ drop (2 + ndef) fs)) →
     h0 !! bat = Some (Block Atom_cofix_tag [WInt 0]) →
@@ -1351,7 +1352,7 @@ Context (run run' : side → state → heap → word → Prop)
 
 Lemma apply_fresh3_with_mono D S h vf k m h1 r :
   apply_fresh3_with run D S h vf k m h1 r → apply_fresh3_with run' D S h vf k m h1 r.
-Proof. case=> h0 ws c h1' r' ? ? ? ? ? /Hrun ?. exact: af. Qed.
+Proof. case=> h0 ws c h1' r' ? ? ? ? ? ? /Hrun ?. exact: af. Qed.
 
 Lemma apply_whd3_with_mono D S h k d h1 r :
   apply_whd3_with run D S h k d h1 r → apply_whd3_with run' D S h k d h1 r.
@@ -1364,7 +1365,7 @@ Proof. case=> > ?; [move=> /Hrun ?; exact: as_tail|move=> ? /Hrun ?; exact: as_p
 Lemma mk_cofix_body3_with_mono D S h k fs ndef c h1 r :
   mk_cofix_body3_with run D S h k fs ndef c h1 r → mk_cofix_body3_with run' D S h k fs ndef c h1 r.
 Proof.
-  case=> h0 rels be bat bs h1' r' ? ? ? ? ? ? ? ? ? ? /Hrun ?.
+  case=> h0 rels be bat bs h1' r' ? ? ? ? ? ? ? ? ? ? ? /Hrun ?.
   exact: (mcb _ _ _ _ _ _ _ h0 rels be bat bs).
 Qed.
 

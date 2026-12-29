@@ -632,7 +632,7 @@ have [_ [Hntc [Einf [md [lbls [FVT [fvs [ws [Hfc [Hmo [Hwf [HFV [Huf [Ecs [Efs [
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 have Hlc : length cs = #|defs| by rw Ecs length_map.
 have Hi := wf_fix_init _ _ _ Hwf.
-destruct Hmk as [h0 ps b' bs Hsub Hlps Hps Hb' Hlbs Hbs].
+destruct Hmk as [h0 ps b' bs Hsub Hhp Hlps Hps Hb' Hlbs Hbs].
 subst fs.
 rw set_codes_rec_funs in Hb'; last done.
 have Hs0 : rsnap ge G R sl X h0 by apply: rsnap_weaken Hsub Hs.

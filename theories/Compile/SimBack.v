@@ -2794,8 +2794,12 @@ move: Hpl0; rw emit_code_step /= => -[Hq0 Hpl0].
 set Rj := mkRegs (map SVal ws ++ r_sp R) w (r_env R) (r_extra R) σ1.
 have Hstep : step_rel c gd (at_pc (Cpos q) Rj) (Continue (at_pc (Cpos q0) Rj)).
   rw /at_pc /= -Hq0; eapply SR_camlcall_accu; [exact: Hd|rw -Hk; exact: pop_vals_map|exact: Hya].
-have [m [Em Hfm]] := fin_plus _ _ _ _ _ _ Hfin Hs1 Hstep
-  ltac:(by eapply Dyn.gdyn_safe; [exact: Hd| |pend]).
+have Hgd : Dyn.gdyn off c (at_pc (Cpos q) Rj).
+  (eapply Dyn.gdyn_at; [exact: Hd| |pend]) => ys sp' /=.
+  rw -Hk pop_vals_map => -[<- _].
+  apply: ccall_tst_firstn Hf _.
+  by rw (_ : PrimArray.camlcall_ntested _ = L.arr_ntested op); first by case: (op).
+have [m [Em Hfm]] := fin_plus _ _ _ _ _ _ Hfin Hs1 Hstep Hgd.
 (* the type parameter evaluates, after the jump *)
 have [s2 [Hs2 Hm2]] := advance ge c gd lpos _ _ _ _ _ (code_at _ _ Rj Hpl0 ltac:(pend)) erefl erefl.
 set R2 := set_sp _ _ in Hm2.

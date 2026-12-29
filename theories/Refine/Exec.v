@@ -1,11 +1,11 @@
 (** * L3 as a function: running the memory-level machine in Rocq
 
-    [vm_step_pi] (Repr/ModelInt63.v) is a relation: it leaves the choice of
+    [vm_step_pa] (Repr/ModelParrayStep.v) is a relation: it leaves the choice of
     the new blocks, and the collections, free. This file picks one run:
     each new block is the first position after all the blocks of the heap
     ([next]) and nothing is ever collected. [exec_op] runs one handler,
     [exec_run] a state to STOP, and [exec_run_ok] proves that this run is
-    one of [vm_step_pi] that ends in a [final] state: by computation, it
+    one of [vm_step_pa] that ends in a [final] state: by computation, it
     gives the hypotheses about runs of the top theorem (Main/VmCheck.v),
     and those of the re-entries of the conversion test (Test/ConvRun.v).
     SUBSTINSTANCE ([exec_substinstance]) returns the instance of the
@@ -13,13 +13,15 @@
     does ([hu_same]), and a fresh pair otherwise ([hu_fresh]).
 
     Not covered ([exec_op] answers [None]): the handlers of cofixpoints
-    ([handler_z]) and of primitive integers ([handler_i]), and whatever
-    the relation has no case for. *)
+    ([handler_z]), of primitive integers ([handler_i]) and of primitive
+    arrays (the calls, and MAKEBLOCK1 0 at a position of the ghost table
+    [lit] of the array literals, [at_lit]), and whatever the relation has
+    no case for. *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes.
 From VMC.Machine Require Machine.
-From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63.
+From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63 ModelParrayStep.
 From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Sim Progress.
 Local Open Scope Z_scope.
@@ -49,7 +51,7 @@ Proof. move=> Hb. case E: (h !! b) => [bl|] //. have := next_gt _ _ _ E. lia. Qe
 (** ** The handlers *)
 
 Section exec.
-Context (prog : list Z) (acc : Z) (gdp : iroots).
+Context (prog : list Z) (lit : list Z) (acc : Z) (gdp : iroots).
 Local Abbreviation opd := (operand prog).
 
 (** The block and the field a pointer points to. *)
@@ -826,8 +828,14 @@ Qed.
 
 (** ** Runs *)
 
+(** MAKEBLOCK1 0 at a position of [lit], where the machine adopts a
+    literal, is not run. *)
+Definition at_lit (σ : state) : bool :=
+  bool_decide (st_pc σ ∈ lit) && bool_decide (opd (st_pc σ + 1) = Some 0).
+
 Definition exec_step (σ : state) : option state :=
   w ← opd (st_pc σ); op ← Machine.opcode_of_word w; guard (w = Z.of_nat (opcode_number op));;
+  if bool_decide (w = Z.of_nat (opcode_number MAKEBLOCK1)) && at_lit σ then None else
   exec_op op (St (st_pc σ + 1) (st_stack σ) (st_accu σ) (st_env σ) (st_extra σ) (st_heap σ)).
 
 Definition at_stop (σ : state) : bool :=
@@ -840,14 +848,17 @@ Fixpoint exec_run (fuel : nat) (σ : state) : option state :=
   | S fuel => if at_stop σ then Some σ else exec_step σ ≫= exec_run fuel
   end.
 
-Lemma exec_step_ok σ σ' : exec_step σ = Some σ' → vm_step_pi prog acc gdp σ σ'.
+Lemma exec_step_ok σ σ' : exec_step σ = Some σ' → vm_step_pa prog lit acc gdp σ σ'.
 Proof.
   rw /exec_step. case Ew: (opd (st_pc σ)) => [w|] //=. case Eo: (Machine.opcode_of_word w) => [op|] //=.
-  guards. subst w. move=> H. left. exists op. split=> //. exact: exec_op_ok.
+  guards. subst w. case El: (_ && _) => // H. left. exists op. split=> //.
+  apply: hpa_pi; last exact: exec_op_ok.
+  move=> [Eop [Hl Ho]]. subst op. move: El Hl Ho. rw /at_lit /Loop.fetched /= Z.add_simpl_r => El Hl Ho.
+  by move: El; rw !bool_decide_eq_true_2.
 Qed.
 
 Theorem exec_run_ok fuel σ σ' : exec_run fuel σ = Some σ' →
-  rtc (vm_step_pi prog acc gdp) σ σ' ∧ final prog σ' (st_accu σ').
+  rtc (vm_step_pa prog lit acc gdp) σ σ' ∧ final prog σ' (st_accu σ').
 Proof.
   elim: fuel σ => [|fuel IH] σ //=. case Es: (at_stop σ).
   - move=> [<-]. split; first exact: rtc_refl. split=> //. exact: bool_decide_eq_true_1 Es.

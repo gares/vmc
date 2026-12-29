@@ -71,7 +71,7 @@ Definition P_of (lam : lambda) vals : program := compile_program_fast (ge_of val
 Definition mem_of (lam : lambda) vals :=
   Load.load_mem (accumulate_pos (P_of lam vals)) fw (pg_globals (P_of lam vals)) M (Vint 0).
 Definition fin_of (lam : lambda) vals (mem : Model.iroots * Model.state) : Model.state :=
-  get mem.2 (Exec.exec_run (pg_code (P_of lam vals)) (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2).
+  get mem.2 (Exec.exec_run (pg_code (P_of lam vals)) (Machine.clit (pg_code (P_of lam vals))) (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2).
 Definition R_of (lam : lambda) vals (mem : Model.iroots * Model.state) : rside :=
   mk_rside lam ak (accumulate_pos (P_of lam vals)) fw mem.1 (stop_pos (P_of lam vals))
     (popstop_pos (P_of lam vals)).
@@ -117,7 +117,7 @@ Lemma ran_of t lam vals mem fin :
   Load.load_check fw (pg_code (P_of lam vals)) (pg_globals (P_of lam vals)) (accumulate_pos (P_of lam vals))
     (Vint 0) = true ->
   mem_of lam vals = mem ->
-  Exec.exec_run (pg_code (P_of lam vals)) (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2 = Some fin ->
+  Exec.exec_run (pg_code (P_of lam vals)) (Machine.clit (pg_code (P_of lam vals))) (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2 = Some fin ->
   vm_ran Σv (ge_of vals) D [] t (R_of lam vals mem) mem.2 fin (Model.st_accu fin).
 Proof.
 move=> Ht Hl Hld Hm Hr.

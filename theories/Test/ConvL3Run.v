@@ -18,6 +18,7 @@ From stdpp Require Import -(coercions) base list gmap relations.
 From MetaRocq.Utils Require ReflectEq.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From VMC.Repr Require Import Model ModelInt63.
+From VMC.Repr Require GC.
 From VMC.Refine Require Import Exec ConvL3.
 From VMC.Test Require Import ConvL3Check.
 Local Open Scope Z_scope.
@@ -30,15 +31,15 @@ Hypothesis makeaccu_ok : ∀ n p, makeaccu n = Some p → sd_makeaccu S n = Some
 
 (** [interprete] from [σ]: the heap at STOP and the accumulator. *)
 Definition run_st (σ : state) : option (heap * word) :=
-  match exec_run (sd_prog S) (sd_acc S) (sd_gdp S) fuel σ with
+  match exec_run (sd_prog S) (sd_lit S) (sd_acc S) (sd_gdp S) fuel σ with
   | Some σ' => Some (st_heap σ', st_accu σ')
   | None => None
   end.
 
 Lemma run_st_ok σ h r : run_st σ = Some (h, r) → run3 S σ h r.
 Proof using Type.
-  rw /run_st. case E: (exec_run _ _ _ _ σ) => [σ'|] // [<- <-].
-  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ E. exists σ'. by split.
+  rw /run_st. case E: (exec_run _ _ _ _ _ σ) => [σ'|] // [<- <-].
+  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ _ E. exists σ'. by split.
 Qed.
 
 (** The fresh variables of levels [k .. k + m - 1], in new blocks. *)
@@ -74,6 +75,7 @@ Definition run_ops : sideops heap := {|
   so_code := operand (sd_prog S);
   so_accumulate := sd_acc S;
   so_fresh := λ h k m, Some (alloc_fresh h k m);
+  so_ptrs := GC.heap_ptrsb;
   so_alloc := λ h t ws, Some (<[next h := Block t ws]> h, WPtr (next h));
   so_apply := λ h c vf args, run_st (apply_st S c vf args h);
   so_type := λ h sw, run_st (type_st sw h);
@@ -90,6 +92,7 @@ Lemma run_ops_ok : oracles_ok D S run_ops.
 Proof using relw_dec relw_int makeaccu_ok.
   split=> //=.
   - move=> h k m h0 ws [E]. have := alloc_fresh_ok h k m. by rw E.
+  - exact: GC.heap_ptrsb_ok.
   - move=> h t ws h' w [<- <-]. exists (next h). split_and! => //. exact: next_fresh.
   - move=> h c vf args h' r. exact: run_st_ok.
   - move=> h sw h' r. exact: run_st_ok.

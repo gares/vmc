@@ -136,9 +136,9 @@ Definition env2 : value := Eval vm_compute in fv_env #|Γ| (pg_fv P2).
 Definition mem1 := Eval vm_compute in Load.load_mem (accumulate_pos P1) fw (pg_globals P1) M env1.
 Definition mem2 := Eval vm_compute in Load.load_mem (accumulate_pos P2) fw (pg_globals P2) M env2.
 Definition fin1 : Model.state := Eval vm_compute in
-  get mem1.2 (Exec.exec_run (pg_code P1) (accumulate_pos P1) mem1.1 fuel mem1.2).
+  get mem1.2 (Exec.exec_run (pg_code P1) (Machine.clit (pg_code P1)) (accumulate_pos P1) mem1.1 fuel mem1.2).
 Definition fin2 : Model.state := Eval vm_compute in
-  get mem2.2 (Exec.exec_run (pg_code P2) (accumulate_pos P2) mem2.1 fuel mem2.2).
+  get mem2.2 (Exec.exec_run (pg_code P2) (Machine.clit (pg_code P2)) (accumulate_pos P2) mem2.1 fuel mem2.2).
 
 Definition R1 : rside := mk_rside lam1 ak (accumulate_pos P1) fw mem1.1 (stop_pos P1) (popstop_pos P1).
 Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_pos P2) (popstop_pos P2).

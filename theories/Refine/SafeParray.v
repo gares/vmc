@@ -77,11 +77,31 @@ Section safe_parray.
     { inversion Hv; subst; rw /=;
         first [ (eexists; reflexivity)
               | by exfalso; apply: Ht
+              | by case: Ht
               | match goal with H : h !! _ = Some _ |- _ => rw H; eexists; reflexivity end
+              | match goal with H : h !! ?b = Some _ |- context [ptr_word ?b (3 * Z.of_nat ?i)] =>
+                  destruct i as [|i]; [|by case: Ht]; rw /ptr_word /= H; eexists; reflexivity end
               | case: Hsi => _ Hc;
                 match goal with H : _ !! _ = Some _ |- _ =>
                   case: (Hc _ _ H) => ? [? [? [_ [Hb _]]]]; rw Hb; eexists; reflexivity end ]. }
     by rw Hb (is_accu_repr acc_pc fw _ _ _ _ _ Hsi Hv Hb).
+  Qed.
+
+  (** The words that the handlers of the calls test. *)
+  Lemma arr_tested_tst {m} h st v w :
+    store_inv m h st → repr_val m h v w → Dyn.ccall_tst v → arr_tested h w.
+  Proof using.
+    move=> Hsi Hv Ht. case: Hv Ht => /=.
+    all: try (by move=> *).
+    - by move=> t [].
+    - move=> t fs b ws Hb Ht' _ _ [_ Ht0]. eexists. split; first exact: Hb.
+      rw /= /parray_tag in Ht' |- *. lia.
+    - move=> cp info env b c ws Hb _ _ _ _. eexists. split; first exact: Hb. done.
+    - move=> cps env [|i] b cs ws Hb _ _ _ _ _ //= _. rw /ptr_word /=.
+      eexists. split; first exact: Hb. done.
+    - move=> l b Hl _. case: Hsi => _ Hc. case: (Hc _ _ Hl) => ? [? [? [_ [Hb _]]]].
+      eexists. split; first exact: Hb. done.
+    - move=> es d b ws wd Hb _ _ _ _. eexists. split; first exact: Hb. done.
   Qed.
 
   (** CHECKCAMLCALL*: the jump or the call. *)
@@ -300,9 +320,38 @@ Section safe_parray.
       case: op Hk => // _; repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
   Qed.
 
-  Lemma c_ok_pa_ccall op k σ : camlcall_of_opcode op = Some k → c_ok_pa prog op σ.
+  Lemma c_ok_pi_ccall op k σ : camlcall_of_opcode op = Some k → c_ok_pi prog op σ.
   Proof using Type.
     case: op => // _. all: split; [split|split; [by move=> [? E]|by move=> ? E]]; done.
+  Qed.
+
+  Lemma c_ok_pa_ccall {m} op kk p sp accu env extra sto stk a e x h o :
+    camlcall_of_opcode op = Some kk → operand prog p = Some (Z.of_nat (opcode_number op)) →
+    store_inv m h sto → Forall2 (repr_item m h) sp stk → repr_val m h accu a →
+    ccall_ok kk (M.mkState (Cpos p) sp accu env extra sto) →
+    M.step prog gd (M.mkState (Cpos p) sp accu env extra sto) = Some o →
+    c_ok_pa prog op (St (p + 1) stk a e x h).
+  Proof using.
+    move=> Ekk Hop Hsi Hst Ha Hok Hstep. split; first exact: c_ok_pi_ccall Ekk.
+    move=> k nt. rw (camlcall_kn_of _ _ Ekk) => -[<- <-] /=.
+    move: Hstep. rw /M.step; cbn [M.st_pc]. rw (decode_camlcall_pos _ _ _ _ Hop Ekk).
+    case: (M.fetch prog (p + 1)) => [ofs|] //; case: (M.fetch_count prog (p + 1 + 1)) => [n|] //;
+      cbn iota.
+    rw /M.exec. case Ep: M.pop_vals => [[ys sp']|] //; cbn iota => _.
+    have Htst := Hok _ _ Ep. cbn [M.st_accu] in Htst.
+    case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+    case: (repr_stack_app acc_pc fw _ _ _ _ Hst). rw Hl => Hys Hsp'.
+    have Hk1 : camlcall_nargs kk = S (camlcall_nargs kk - 1) by case: (kk).
+    have Hargs : Forall2 (repr_val m h) (accu :: ys) (take (camlcall_nargs kk) (a :: stk))
+      by rw Hk1 /=; constructor.
+    have Hnt : (camlcall_ntested kk ≤ camlcall_nargs kk)%nat by case: (kk) => /=; lia.
+    have Htw : Forall2 (repr_val m h) (take (camlcall_ntested kk) (accu :: ys))
+        (take (camlcall_ntested kk) (a :: stk)).
+    { have := Forall2_take _ _ _ (camlcall_ntested kk) Hargs. rw take_take.
+      by have -> : (camlcall_ntested kk `min` camlcall_nargs kk = camlcall_ntested kk)%nat by lia. }
+    split; first by have := Forall2_length _ _ _ Hys; rw length_take Hl; lia.
+    apply/Forall_lookup => j w Hwj. have [v [Hvj Hvw]] := Forall2_lookup_r _ _ _ _ _ Htw Hwj.
+    exact: arr_tested_tst Hsi Hvw (proj1 (Forall_lookup _ _) Htst _ _ Hvj).
   Qed.
 
   Theorem vm_safe_pa_of_l2 {m} cap σ0 s0 :
@@ -377,8 +426,22 @@ Section safe_parray.
     split; first exact Hop. split; first exact Hh.
     have Hpc := rs_pc _ _ _ _ Hrs.
     split; last split; last (split; [exact: Hnext Hop | exact: Hpcn Hop]).
-    - case Ek: (camlcall_of_opcode op) => [kk|]; first exact: c_ok_pa_ccall Ek.
-      rw /c_ok_pa.
+    - case Ek: (camlcall_of_opcode op) => [kk|].
+      { case Epc: (M.st_pc s) Hpc => [p|] /= Hpc; last first.
+        { move: Hop. rw Hpc prog_acc => -[/Nat2Z.inj E].
+          have Eo : op = ACCUMULATE by apply: opcode_number_inj; rw -E.
+          by subst op. }
+        have Hop' : operand prog p = Some (Z.of_nat (opcode_number op)) by rw -Hpc.
+        have Hok' : ccall_ok kk s by have := Hca op p Epc Hop'; rw /l2_instr_pa Ek.
+        have Es : s = M.mkState (Cpos p) (M.st_sp s) (M.st_accu s) (M.st_env s) (M.st_extra s) (M.st_store s).
+        { by case: (s) Epc => /= ? ? ? ? ? ? ->. }
+        have Ef : Loop.fetched σ = St (p + 1) (st_stack σ) (st_accu σ) (st_env σ) (st_extra σ) (st_heap σ).
+        { by rw -Hpc; case: (σ). }
+        rw Ef. rw Es in Hok' Ho.
+        exact: c_ok_pa_ccall Ek Hop' (rs_store _ _ _ _ Hrs) (rs_stack _ _ _ _ Hrs) (rs_accu _ _ _ _ Hrs) Hok' Ho. }
+      have Hnc : ∀ k nt, camlcall_kn op = Some (k, nt) → False.
+      { move=> k nt. by case: op Ek {Hop Hh}. }
+      rw /c_ok_pa. apply: (fun H => conj H (λ k nt E, False_ind _ (Hnc k nt E))).
       have Hnx : ∃ o', M.step prog gd s' = Some o'.
       { have Hs' := M.star_trans _ _ _ _ _ Hs (M.star_step _ _ _ _ _ (M.step_complete _ _ _ _ Ho)
                                                   (M.star_refl _ _ _)).
