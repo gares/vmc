@@ -293,7 +293,7 @@ Ltac is_accu_side :=
 Ltac offsetclosure_step :=
   (try move=> ?);
   first [ apply: handler_offsetclosure | apply: handler_pushoffsetclosure ];
-  [ apply: operand_lookup; [lia|eassumption] | done | eassumption | lia | lia | lia ].
+  [ apply: operand_lookup; [lia|eassumption] | done | eassumption | eassumption | lia | lia | lia ].
 
 (** [vm_block_fill_next_normalize] for a loop index that is not the copied length (the
     accumulator of GRABREC copies from field 3 with [i] from 3). *)

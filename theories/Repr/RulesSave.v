@@ -121,13 +121,13 @@ Section close.
   (** [subsume_heap_own_insert] with the fields before the header, so that
       the fields determine the field list. *)
   Lemma subsume_heap_own_insert_fields A M L1 L2 h1 h2 b tag fields T:
-    (∃ x, ⌜L1 = L2 x⌝ ∗ ⌜h1 = h2 x⌝ ∗ ⌜h1 !! b x = None⌝ ∗ ⌜b x ∈ dom (vl_addr L1)⌝ ∗ ⌜tag x < 256⌝ ∗
+    (∃ x, ⌜L1 = L2 x⌝ ∗ ⌜h1 = h2 x⌝ ∗ ⌜h1 !! b x = None⌝ ∗ ⌜b x ∈ dom (vl_addr L1)⌝ ∗
        (addr_of L1 (b x)) ◁ₗ array value_ly ((fields x `at_type` vmword L1)%I) ∗
-       block_hdr (addr_of L1 (b x)) (length (fields x)) (tag x) ∗ T x)
+       block_hdr (addr_of L1 (b x)) (length (fields x)) (tag x) ∗ ⌜tag x < 256⌝ ∗ T x)
     ⊢ subsume (heap_own L1 h1) M
         (λ x : A, heap_own (L2 x) (<[b x := Block (tag x) (fields x)]> (h2 x))) T.
   Proof.
-    iIntros "(%x & -> & -> & % & % & % & Harr & Hhdr & HT) Hh !>". iExists x. iFrame "HT".
+    iIntros "(%x & -> & -> & % & % & Harr & Hhdr & % & HT) Hh !>". iExists x. iFrame "HT".
     iApply (heap_own_insert with "Hh"); [done|done|done|]. iFrame.
   Qed.
   Definition subsume_heap_own_insert_fields_inst := [instance subsume_heap_own_insert_fields].

@@ -28,7 +28,7 @@ Ltac vm_force_prem :=
   first [ eassumption | reflexivity | lia
         | (apply: operand_lookup; [lia|eassumption])
         | (apply: operand_lookup_succ; [lia|eassumption])
-        | (apply: closure_code_ptr_word; [lia|eassumption|eassumption]) ].
+        | (apply: closure_code_ptr_word; [lia|eassumption|eassumption|eassumption]) ].
 
 Ltac force_cofix_side :=
   try lazymatch goal with |- ∀ _ : Z, handler_z _ _ _ _ _ _ => intros ? end;

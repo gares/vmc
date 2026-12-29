@@ -68,7 +68,7 @@ Ltac pe_tys :=
 
 Ltac pe_handler :=
   vm_compare_to_inequalities; vm_ptr_inj; vm_gap_total_lookups_rewrite;
-  apply: handler_pushenvaccmany_env; [lia|vm_lookup_lia|vm_lookup_lia|lia|lia|done|lia|eassumption|vm_lookup_lia|lia].
+  apply: handler_pushenvaccmany_env; [lia|vm_lookup_lia|vm_lookup_lia|lia|lia|done|lia|eassumption|eassumption|vm_lookup_lia|lia].
 
 Ltac pushenvaccmany_side :=
   lazymatch goal with

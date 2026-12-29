@@ -133,7 +133,7 @@ void step_PUSHCONSTINT(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC0 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC0(struct vm_state *s);
 
@@ -149,7 +149,7 @@ void step_ENVACC0(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC0 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC0(struct vm_state *s);
 
@@ -165,7 +165,7 @@ void step_PUSHENVACC0(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC1 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC1(struct vm_state *s);
 
@@ -181,7 +181,7 @@ void step_ENVACC1(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC1(struct vm_state *s);
 
@@ -197,7 +197,7 @@ void step_PUSHENVACC1(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC2 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC2(struct vm_state *s);
 
@@ -213,7 +213,7 @@ void step_ENVACC2(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC2 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC2(struct vm_state *s);
 
@@ -229,7 +229,7 @@ void step_PUSHENVACC2(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC3 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC3(struct vm_state *s);
 
@@ -245,7 +245,7 @@ void step_ENVACC3(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC3 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC3(struct vm_state *s);
 
@@ -264,7 +264,7 @@ void step_PUSHENVACC3(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC (St pc0 stk a e x h) (St (pc0 + 1) (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_envacc_ptr; [lia|eassumption|lia|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_envacc_ptr; [lia|eassumption|lia|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC(struct vm_state *s);
 
@@ -283,7 +283,7 @@ void step_ENVACC(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: handler_pushenvacc_ptr; [lia|eassumption|lia|done|done|eassumption|eassumption|lia].",
+              "all: try by (try move=> ?); apply: handler_pushenvacc_ptr; [lia|eassumption|lia|done|done|eassumption|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC(struct vm_state *s);
 
@@ -299,7 +299,7 @@ void step_PUSHENVACC(struct vm_state *s);
               "{handler_x (vl_prog L) GETFIELD0 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|vm_lookup_lia].")]]
+              "all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|eassumption|vm_lookup_lia].")]]
 void step_GETFIELD0(struct vm_state *s);
 
 /* accu = field 1 of the block accu points to. */
@@ -314,7 +314,7 @@ void step_GETFIELD0(struct vm_state *s);
               "{handler_x (vl_prog L) GETFIELD1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|vm_lookup_lia].")]]
+              "all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|eassumption|vm_lookup_lia].")]]
 void step_GETFIELD1(struct vm_state *s);
 
 /* accu = field n of the block accu points to, where n is the operand at pc. */

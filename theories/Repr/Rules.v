@@ -55,10 +55,11 @@ Qed.
 
 Ltac vm_ordinary_prove :=
   first [ assumption
-        | solve [unfold ordinary_block, parray_tag, Closure_tag in *; simpl in *; lia] ].
+        | solve [unfold ordinary_block in *; simpl in *; unfold parray_tag, Closure_tag in *; lia]
+        | solve [unfold ordinary_block; simpl; vm_compute; reflexivity] ].
 Ltac vm_ordinary_refute :=
   first [ assumption
-        | solve [unfold ordinary_block, parray_tag, camlprim_tag in *; simpl in *; lia] ].
+        | solve [unfold ordinary_block in *; simpl in *; unfold parray_tag, camlprim_tag in *; lia] ].
 Global Hint Extern 10 (LiEntails _ _ (li_tactic (vm_ordinary _) _)) =>
   first [ eapply vm_ordinary_true; [vm_ordinary_prove|shelve]
         | eapply vm_ordinary_false; [vm_ordinary_refute|shelve]
@@ -215,6 +216,17 @@ Section rules.
   Definition find_in_context_heap_inst := [instance find_in_context_heap with FICSyntactic].
   Global Existing Instance find_in_context_heap_inst | 1.
 
+  (** The first field of a pseudo-tag block taken out of the heap: no
+      resource, only a location from which its header is reached
+      ([type_place_hdr_byte_anchor]). *)
+  Program Definition hdr_anchor : type := {|
+    ty_own β l := True%I;
+    ty_has_op_type _ _ := False;
+    ty_own_val _ := True%I;
+  |}.
+  Solve Obligations with try done.
+  Next Obligation. by iIntros. Qed.
+
   (** [(value* )v] for a [v] that points to a block. The int-to-pointer cast
       needs the allocation to be alive. A block of the heap is taken out of
       [heap_own] (its header gives liveness; [subsume_heap_own_delete] puts
@@ -239,6 +251,7 @@ Section rules.
                  ⌜pseudo_hdr blk t⌝ -∗
                  block_hdr (addr_of L b) n t -∗
                  pseudo_rest L (addr_of L b) blk n t -∗
+                 (addr_of L b) ◁ₗ hdr_anchor -∗
                  T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b))))
          | None =>
              heap_own L h -∗
@@ -260,7 +273,7 @@ Section rules.
       + rw bool_decide_false //. rw blk_own_pseudo //. iDestruct (pseudo_own_open with "Hb") as (n t Ht) "[Hhdr Hr]".
         iApply (type_cast_intptr_ptr with "[-Hv] Hv"). iSplit.
         * iSplitL; [by iApply block_hdr_alive|done].
-        * iApply ("HT" with "Hh [//] Hhdr Hr").
+        * iApply ("HT" with "Hh [//] Hhdr Hr"). by rw /ty_own /=.
     - iDestruct ("HT" with "Hh") as "HT".
       iApply (type_cast_intptr_ptr with "[HT] Hv"). iSplit.
       + iDestruct "HT" as "[[[%n [%t Hh]] _] _]".
@@ -615,13 +628,13 @@ Section rules.
   Qed.
 
   Lemma subsume_heap_own_insert A M L1 L2 h1 h2 b tag fields T:
-    (∃ x, ⌜L1 = L2 x⌝ ∗ ⌜h1 = h2 x⌝ ∗ ⌜h1 !! b x = None⌝ ∗ ⌜b x ∈ dom (vl_addr L1)⌝ ∗ ⌜tag x < 256⌝ ∗
+    (∃ x, ⌜L1 = L2 x⌝ ∗ ⌜h1 = h2 x⌝ ∗ ⌜h1 !! b x = None⌝ ∗ ⌜b x ∈ dom (vl_addr L1)⌝ ∗
        block_hdr (addr_of L1 (b x)) (length (fields x)) (tag x) ∗
-       (addr_of L1 (b x)) ◁ₗ array value_ly ((fields x `at_type` vmword L1)%I) ∗ T x)
+       (addr_of L1 (b x)) ◁ₗ array value_ly ((fields x `at_type` vmword L1)%I) ∗ ⌜tag x < 256⌝ ∗ T x)
     ⊢ subsume (heap_own L1 h1) M
         (λ x : A, heap_own (L2 x) (<[b x := Block (tag x) (fields x)]> (h2 x))) T.
   Proof.
-    iIntros "(%x & -> & -> & % & % & % & Hhdr & Harr & HT) Hh !>". iExists x. iFrame "HT".
+    iIntros "(%x & -> & -> & % & % & Hhdr & Harr & % & HT) Hh !>". iExists x. iFrame "HT".
     iApply (heap_own_insert with "Hh"); [done|done|done|]. iFrame.
   Qed.
   Definition subsume_heap_own_insert_inst := [instance subsume_heap_own_insert].

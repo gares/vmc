@@ -71,6 +71,7 @@ Section restore.
                        ⌜pseudo_hdr blk t⌝ -∗
                        block_hdr (addr_of L b) n t -∗
                        pseudo_rest L (addr_of L b) blk n t -∗
+                       (addr_of L b) ◁ₗ hdr_anchor -∗
                        T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b))))
                | None =>
                    heap_own L h -∗
@@ -360,8 +361,10 @@ Lemma msb_final prog acc g g' pc stk e x h bm tm fm bat t afs bg gbl tofs sofs a
   h !! bm = Some (Block tm fm) → tm < 256 → fm !! 2%nat = Some (WPtr bat) →
   h !! bat = Some (Block t afs) → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
   ir_gdata g = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
-  (sz = 0 → sv = WAtom 0 ∧ H1 = h) →
   (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
+     (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat) →
+  (sz = 0 → sv = WAtom 0 ∧ H1 = h) →
+  (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
      (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) stk) ∧
      ∃ bs h1, sv = WPtr bs ∧ collect (WPtr bat :: e :: an :: WPtr bm :: stk ++ ir_list g) h h1 ∧ h1 !! bs = None ∧
               H1 = <[bs := Block Default_tag saved]> h1) →
@@ -378,7 +381,14 @@ Lemma msb_final prog acc g g' pc stk e x h bm tm fm bat t afs bg gbl tofs sofs a
     handler_y prog acc g MAKESWITCHBLOCK (St pc stk (WPtr bm) e x h0)
       (St (pc + 4) stk (WPtr bc) e x (<[bc := Block 247 [WCode acc; WInt 2; WPtr ba]]> h6)).
 Proof.
-  move=> Hpc Hp0 Hp1 Hp2 Hp3 Hann Hsz Hbm Htm Hat Hbat Hnc Hnce Eg Hbg Hgo Han Hz Hpos Eg'.
+  move=> Hpc Hp0 Hp1 Hp2 Hp3 Hann Hsz Hbm Htm Hat Hbat Hnc Hnce Eg Hbg Hgo Han Hpo Hz Hpos Eg'.
+  have Hpos' : 0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧
+      abl.(blk_fields) !! 1%nat = Some f1 ∧
+      (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) stk) ∧
+      ∃ bs h1, sv = WPtr bs ∧ collect (WPtr bat :: e :: an :: WPtr bm :: stk ++ ir_list g) h h1 ∧ h1 !! bs = None ∧
+               H1 = <[bs := Block Default_tag saved]> h1.
+  { move=> /[dup] /Hpo [b1 [abl' [f1' [E1 [Hb1 [Hao _]]]]]] /Hpos [b2 [abl [f1 [E2 [Hb2 Hr]]]]].
+    subst an. case: E2 => ?; subst b2. rw Hb1 in Hb2. case: Hb2 => ?; subst abl'. by exists b1, abl, f1. }
   subst g'. apply: (makeswitch_step prog acc g pc stk (WPtr bm) e x h tofs sofs annot sz bm tm fm
     (WPtr bat) t bg gbl an saved sv H1) => //.
   - by rw /operand bool_decide_true.

@@ -48,7 +48,7 @@ void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: hy_offsetclosure1; [done|eassumption|lia|lia].")]]
+              "all: try by (try move=> ?); apply: hy_offsetclosure1; [done|eassumption|eassumption|lia|lia].")]]
 void step_OFFSETCLOSURE1(struct vm_state *s);
 
 /* Push accu, then accu = the environment pointer moved back by one function (3 fields) of its block. */
@@ -64,7 +64,7 @@ void step_OFFSETCLOSURE1(struct vm_state *s);
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
               "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
-              "all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].",
+              "all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|eassumption|lia|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
 

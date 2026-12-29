@@ -264,6 +264,33 @@ Section switch.
   Definition type_place_hdr_byte_inst := [instance type_place_hdr_byte].
   Global Existing Instance type_place_hdr_byte_inst | 0.
 
+  (** The same for a pseudo-tag block, from its anchor. *)
+  Lemma type_place_hdr_byte_anchor K l v tyv T :
+    (v ◁ᵥ tyv -∗ ∃ i, v ◁ᵥ i @ int i64 ∗ ⌜i = -8⌝ ∗
+      find_in_context (FindHdr l) (λ '(n, t),
+        typed_place K (l offset{value_ly}ₗ -1) Own (hdr_ty l n t)
+          (λ l2 β2 ty2 typ R, T l2 β2 ty2 (λ _, hdr_anchor)
+             (λ ty', (l offset{value_ly}ₗ -1) ◁ₗ typ ty' ∗ R ty'))))
+    ⊢ typed_place (BinOpPCtx (PtrOffsetOp (it_layout u8)) (IntOp i64) v tyv :: K) l Own hdr_anchor T.
+  Proof.
+    iIntros "HT" (Φ) "Hl HΦ" => /=. iIntros "Hv".
+    iDestruct ("HT" with "Hv") as (i) "(Hi & -> & HT)".
+    iDestruct "HT" as ([n t]) "[Hhdr HT]".
+    unfold int; simpl_type. iDestruct "Hi" as %Hi.
+    have Heq : (l offset{it_layout u8}ₗ -8) = (l offset{value_ly}ₗ -1) by rw /offset_loc.
+    rw /block_hdr. iDestruct "Hhdr" as (col) "Hhdr".
+    iDestruct (int_lib_keep with "Hhdr") as "[Hhdr #Hb]".
+    iApply wp_ptr_offset => //; [by apply val_to_of_loc| |].
+    { rw Heq. iApply (loc_in_bounds_shorten with "Hb"). lia. }
+    iIntros "!#". iExists _. iSplit => //. rw Heq.
+    iApply ("HT" with "[Hhdr]").
+    { rw /ty_own/=. iSplit; [done|]. by iExists col. }
+    iIntros (l2 β2 ty2 typ R) "Hl2 Hc HT". iApply ("HΦ" with "Hl2 [Hc Hl] HT").
+    iIntros (ty') "Hl3". iMod ("Hc" with "Hl3") as "[$ $]". by iFrame "Hl".
+  Qed.
+  Definition type_place_hdr_byte_anchor_inst := [instance type_place_hdr_byte_anchor].
+  Global Existing Instance type_place_hdr_byte_anchor_inst | 0.
+
   (** Reading the first byte of a header: the tag. *)
   Lemma type_read_hdr_byte a E l l0 n t mc T :
     (⌜0 ≤ t < 256⌝ ∗ ∀ v, T v (hdr_ty l0 n t) (t @ int u8))
@@ -409,6 +436,6 @@ Ltac vm_switch_fix :=
   repeat match goal with |- context [Z.shiftr ?a ?k] => rw (Z.shiftr_div_pow2 a k ltac:(lia)) end.
 Ltac switch_step :=
   vm_switch_norm;
-  first [ eapply handler_switch_block'; [lia | eassumption | lia | eassumption | reflexivity | |]
+  first [ eapply handler_switch_block'; [lia | eassumption | lia | eassumption | first [lia | vm_bounds_lia] | reflexivity | |]
         | eapply handler_switch_int'; [lia | eassumption | reflexivity | |] ];
   vm_switch_fix; first [lia | vm_lookup_arith].

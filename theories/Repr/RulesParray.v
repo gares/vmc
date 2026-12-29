@@ -75,7 +75,8 @@ Ltac arr_is_accu_side :=
   | H : is_Some _ |- _ => destruct H
   | H : ∃ _ : block, _ |- _ => destruct H as [? [? ?]]
   end;
-  unfold parray_tag, Closure_tag in *;
+  repeat match goal with H : pseudo_hdr _ _ |- _ => destruct H as [ [? ?] | [? ?] ] end;
+  unfold ordinary_block, parray_tag, camlprim_tag, Closure_tag in *;
   try lia;
   try (eexists; split; [eassumption|]);
   try unfold is_accu_word; simpl;
