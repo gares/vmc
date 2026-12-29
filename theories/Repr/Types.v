@@ -3,7 +3,7 @@
     - [vmlay]: where the L3 state lives in memory (bytecode array, VM stack,
       address of every live block). The address map [vl_addr] is what a
       moving GC changes: an allocation returns a new [vmlay] (see the spec of
-      [rocq_alloc_small] in [c/src/vm_runtime.h]).
+      [rocq_alloc_small] in [c/src/vm_state.h]).
     - [vmword L]: a C [value] that represents an L3 [word] under [L].
     - [block_own L l blk]: the header and the fields of a block at address [l]
       (Repr/TypesBlock.v, re-exported here).

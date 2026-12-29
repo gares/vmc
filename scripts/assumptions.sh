@@ -22,10 +22,14 @@ verbose=0; [ "${1:-}" = -v ] && verbose=1
 
 # Module : theorem, one per line.
 theorems='
+Main.Slice            slice_theorem_co
 Main.Slice            slice_theorem_full
 Main.SliceSafe        vm_safe_full_compiled
+Main.SliceSafe        vm_safe_full_compiled_pa
+Main.SliceSafe        vm_safe_full_compiled_nolink_pa
 Main.SliceSafe        vm_safe_pi_compiled
 Main.Main             side_pre
+Main.Main             side_pre_pa
 Main.Main             side_pre_pi
 Main.VmSafe           vm_ran_safe_open
 Main.VmSafe           vm_ran_safe

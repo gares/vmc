@@ -499,10 +499,11 @@ exact: (SafeParray.vm_safe_pa_of_l2 _ _ acc_pc fw gdp Hprog_acc H32 Htc cap σ0 
 Qed.
 
 (** The precondition [vm_safe_full] of the loop without cofixpoint
-    handlers (Repr/Loop.v), which implies the one of the C loop
-    ([LoopInt63.vm_safe_full_pi]): the same, for a run that executes no
+    handlers (Repr/Loop.v): the same, for a run that executes no
     cofixpoint instruction ([Hnocofix], [Safe.l2_nocofix_ok]) and never
-    reaches the adoption of an array literal ([Hadopt], [Sim.adopt_free]). *)
+    reaches the adoption of an array literal ([Hadopt], [Sim.adopt_free]).
+    With [Hadopt], it implies the precondition [vm_safe_pa] of the C loop
+    ([SliceSafe.vm_safe_full_pa]: [side_pre_pa]). *)
 Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
@@ -547,6 +548,36 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hadopt Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).
+Qed.
+
+Corollary side_pre_pa Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
+    (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
+    (Hwf_lam : wf_lam #|Γ| lam)
+    (Hterm : exists v, eval (ccode Σ) (rel_env #|Γ|) lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak W lam (rel_env #|Γ|) envv)
+    (Hcs : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W)
+    (Hsto : store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W sto)
+    (Hvb : forall kn, CodeBound.vb (Static.bset ge lam) (ge_const_val ge kn))
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hwfb : StaticSyn.wf_branches lam)
+    (Hlk : Static.link_wf ge)
+    (Hsmall : Boundary.prog_small (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp m (Model.st_heap σ0))
+    (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
+    (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
+    (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
+    (Hx0 : (x <= length sp)%nat)
+    (Hnocofix : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s ->
+       Safe.l2_nocofix_ok (pg_code P) s)
+    (Hadopt : VMC.Refine.Sim.adopt_free (pg_code P) (Model.vm_step_full (pg_code P) acc_pc gdp) σ0) :
+  ModelParrayStep.vm_safe_pa (pg_code P) (clit (pg_code P)) acc_pc gdp cap σ0.
+Proof using wfΣ Halias Hmk HPT CB UB MB SR GG Hgdc.
+apply: (vm_safe_full_pa (pg_code P) acc_pc gdp cap σ0 _ Hadopt).
+exact: (side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0 Hwt Ho Htrans Hwf_lam Hterm Hfv Hcs Hsto
+  Hvb Hprog_acc Hwfb Hlk Hsmall Hload Hgd Hstk Hinit Hnocode Hx0 Hnocofix Hadopt).
 Qed.
 
 End VMConv.

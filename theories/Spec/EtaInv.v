@@ -16,7 +16,7 @@
       two eta-convertible types that reduce to products have eta-convertible
       domains and codomains; that reduce to applied inductive types, the
       same inductive type and eta-convertible arguments; the same for
-      applied primitive types ([int], later [float] and [array]: rigid
+      applied primitive types ([int], [float], [string], [array]: rigid
       constants without body, treated as inductive types); heads of
       different kinds (product, applied inductive type, applied primitive
       type) are not eta-convertible.
@@ -108,7 +108,7 @@ Proof. by move=> [H]; rw (All2_fold_length H). Qed.
 (** ** Type heads *)
 
 (** A primitive type of [Σ]: the constant registered for a primitive
-    tag ([primitive_constant]: [int] now, [float] and [array] later). *)
+    tag ([primitive_constant]: [int], [float], [string], [array]). *)
 Definition prim_type_const (k : kername) : Prop :=
   exists tag, primitive_constant Σ tag = Some k.
 

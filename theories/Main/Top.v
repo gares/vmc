@@ -11,7 +11,8 @@
     verified C interpreter until it returns a word. If the conversion test
     for [pb] on the two returned words answers yes, then [t1] and [t2] are
     related in MetaRocq extended with eta and with the reduction of the
-    primitive integer operations: [pbηp pb] (Spec/PrimRed.v), that is
+    primitive operations on integers and arrays: [pbηp pb]
+    (Spec/PrimRed.v), that is
     [=ηp] (convertible, Spec/ConvEta.v, with [⇝p*] steps) for [Conv],
     [≤ηp] (cumulativity, Spec/CumulEta.v) for [Cumul]. These relations do
     not compare relevance annotations (of binders, and [ci_relevance]),
@@ -46,9 +47,14 @@
     - The trusted base checked by scripts/assumptions.sh: MetaRocq's
       guard-condition axioms, functional extensionality, and the axioms of
       the primitive types (Rocq's [Uint63Axioms], used by the
-      specification of the primitive integer operations, Spec/PrimOps.v).
+      specification of the primitive integer operations, Spec/PrimOps.v;
+      the array operations are specified on lists, Spec/ArrOps.v).
+    - That the OCaml functions of [Parray] called by the array handlers
+      compute the operations of Spec/ArrOps.v, and the memory of the
+      array handles (Repr/ModelParray.v; README.theorems.md, "What is
+      trusted").
     - The metatheory of PCUIC extended with the reduction of the
-      primitive integer operations (Spec/RewMeta.v): MetaRocq's lemmas
+      primitive operations (Spec/RewMeta.v): MetaRocq's lemmas
       restated for the extended typing [typing_x]. They are proved from
       the conditions on the rules, [RewPrim.prim_rules_ok]
       (Spec/RewMetaProved.v: inversions, weakening, substitution,
@@ -128,8 +134,9 @@ Context {cf : checker_flags}.
 Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t : term)
     (R : rside) (σ0 σ1 : Model.state) (r : Model.word) : Prop := {
   (** Translation: [t] is in the supported fragment (primitive
-      integers and the 30 integer operations of [PrimOps.prim_op], no
-      floats, arrays or strings), and
+      integers and arrays, the 30 integer operations of
+      [PrimOps.prim_op] and the six array operations of [ArrOps]; no
+      floats or strings), and
       [rs_lam R] is the lambda code that the VM compiles for it (genlambda
       and its optimisation, Lambda/Translate.v), cofixpoints included.
       Constants are translated against the table [ccode Σ] of their
@@ -217,7 +224,8 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
         does not constrain the retroknowledge. A registered type may be
         undeclared, as in the environments MetaRocq quotes: it is then
         neither typable nor unfoldable. It gives the inversion
-        lemmas for conversion with eta and the integer rules
+        lemmas for conversion with eta and the rules of the primitive
+        operations
         ([RewMeta.eta_inv_x], proved in Spec/EtaInvFinal.v). *)
     (Hpc : prim_consts_wf Σ)
     (** The compiler environment of each side uses [Σ]'s constructor
@@ -233,7 +241,7 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
         Eq, Lt, Gt). A table without operation agrees with any [Σ]. *)
     (Hprims : prim_table_wf Σ)
     (** MetaRocq's guard axioms, restated for the typing extended with
-        the rules of the primitive integer operations (Spec/RewMeta.v):
+        the rules of the primitive operations (Spec/RewMeta.v):
         stability of the guard under instantiation, context cumulativity
         and a reduction step of the fixpoint. *)
     (HRG : rew_guard prim_rules)
@@ -303,7 +311,8 @@ Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : 
         does not constrain the retroknowledge. A registered type may be
         undeclared, as in the environments MetaRocq quotes: it is then
         neither typable nor unfoldable. It gives the inversion
-        lemmas for conversion with eta and the integer rules
+        lemmas for conversion with eta and the rules of the primitive
+        operations
         ([RewMeta.eta_inv_x], proved in Spec/EtaInvFinal.v). *)
     (Hpc : prim_consts_wf Σ)
     (** The compiler environment of each side uses [Σ]'s constructor
@@ -319,7 +328,7 @@ Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : 
         Eq, Lt, Gt). A table without operation agrees with any [Σ]. *)
     (Hprims : prim_table_wf Σ)
     (** MetaRocq's guard axioms, restated for the typing extended with
-        the rules of the primitive integer operations (Spec/RewMeta.v):
+        the rules of the primitive operations (Spec/RewMeta.v):
         stability of the guard under instantiation, context cumulativity
         and a reduction step of the fixpoint. *)
     (HRG : rew_guard prim_rules)

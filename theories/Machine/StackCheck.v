@@ -48,6 +48,9 @@
       checked for [n = 0], when this case cannot happen); with an
       accumulator as recursive argument it returns like ACCUMULATE, with a
       closure of the RESTART at [p'] (an entry).
+    - Array calls (CHECKCAMLCALL1 to 3_1): pop their stack arguments, with one
+      free word for [env]; the fallback label is a branch at the same height.
+    - Array literals ([Imkparray]): straight-line, they push nothing.
 
     [need_table] computes a table by backward sweeps over the code (a
     position's needs from those of its successors, mostly after it in the

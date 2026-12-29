@@ -50,13 +50,82 @@ From VMC.Compile Require StaticSyn Static.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect
   Ctable CtableSound.
 From VMC.Repr Require Model.
-From VMC.Repr Require LoopCofix ModelInt63 ModelParrayStep GC.
+From VMC.Repr Require Loop LoopCofix ModelInt63 ModelParrayStep LoopInt63 GC.
 From VMC.Refine Require Repr Safe SafeCofix SimInt63 SimParray SafeParray Boundary ProgCheck AdoptInv.
 From VMC.Main Require Import Slice.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+
+(** ** The precondition of the C loop from the one without arrays
+
+    On a run that never reaches the adoption of a literal, [vm_step_pa]
+    makes the steps of [vm_step_pi]: its calls of arrays are excluded by
+    [vm_safe_pi], whose opcodes ([loop_ops_pi]) have none. *)
+Lemma handler_pa_pi prog lit acc gdp op σ σ' :
+  ModelParrayStep.handler_pa prog lit acc gdp op σ σ' ->
+  ~ ModelParrayStep.adopt_at prog lit op σ -> ModelParrayStep.camlcall_kn op = None ->
+  ModelInt63.handler_pi prog acc gdp op σ σ'.
+Proof.
+case=> [? ? ? _ //|pc stk env x h k war d l b Hl Ho _ _ _ _ Hna|? k nt ? ? Hk _ _]; last by rw Hk.
+by case: Hna.
+Qed.
+
+Lemma loop_ops_pi_kn op : stdpp.base.elem_of op ModelInt63.loop_ops_pi -> ModelParrayStep.camlcall_kn op = None.
+Proof. case: op => // /base.list_elem_of_In /=; intuition discriminate. Qed.
+
+Lemma vm_safe_pi_pa prog lit acc gdp cap σ0 :
+  ModelInt63.vm_safe_pi prog acc gdp cap σ0 ->
+  (forall σ c, relations.rtc (ModelInt63.cap_step_pi prog acc gdp) (σ0, cap) (σ, c) ->
+     (Z.of_nat c < VMC.Repr.Types.stack_max)%Z ->
+     forall op, Model.operand prog (Model.st_pc σ) = Some (Z.of_nat (Opcodes.opcode_number op)) ->
+       ~ ModelParrayStep.adopt_at prog lit op (Loop.fetched σ)) ->
+  ModelParrayStep.vm_safe_pa prog lit acc gdp cap σ0.
+Proof.
+move=> Hs0 Hna. move: Hs0. rw ModelInt63.vm_safe_pi_unseal ModelParrayStep.vm_safe_pa_unseal => Hs.
+have Hkn : forall σ c op, relations.rtc (ModelInt63.cap_step_pi prog acc gdp) (σ0, cap) (σ, c) ->
+    (Z.of_nat c < VMC.Repr.Types.stack_max)%Z ->
+    Model.operand prog (Model.st_pc σ) = Some (Z.of_nat (Opcodes.opcode_number op)) ->
+    ModelParrayStep.camlcall_kn op = None.
+{ move=> σ c op Hr Hb Hop. case: (Hs _ _ Hr Hb) => _ [[Hf _]|[op' [? [Hin [Hop' _]]]]].
+  - rw Hop in Hf. case: Hf => /Nat2Z.inj E. by have -> := Opcodes.opcode_number_inj op Opcodes.STOP E.
+  - rw Hop in Hop'. case: Hop' => /Nat2Z.inj E. rw (Opcodes.opcode_number_inj _ _ E). exact: loop_ops_pi_kn. }
+have Hrun : forall y, relations.rtc (ModelParrayStep.cap_step_pa prog lit acc gdp) (σ0, cap) y ->
+    (Z.of_nat y.2 < VMC.Repr.Types.stack_max)%Z -> relations.rtc (ModelInt63.cap_step_pi prog acc gdp) (σ0, cap) y.
+{ apply: (relations.rtc_ind_r (R := ModelParrayStep.cap_step_pa prog lit acc gdp)
+    (fun y => (Z.of_nat y.2 < VMC.Repr.Types.stack_max)%Z ->
+       relations.rtc (ModelInt63.cap_step_pi prog acc gdp) (σ0, cap) y)).
+  { move=> _. exact: relations.rtc_refl. }
+  move=> [σ c] [σ' c'] _ Hst IH /= Hb.
+  have Hc : (c <= c')%nat by inversion Hst; subst; [exact: Capacity.check_bump_ge|lia].
+  have Hb' : (Z.of_nat c < VMC.Repr.Types.stack_max)%Z by lia.
+  have Hr : relations.rtc (ModelInt63.cap_step_pi prog acc gdp) (σ0, cap) (σ, c) by exact: IH.
+  eapply relations.rtc_r; first exact Hr.
+  inversion Hst as [? ? op ? Hop Hh|]; subst; last exact: ModelInt63.cappi_gc.
+  have Hna1 := Hna _ _ Hr Hb' _ Hop. have Hk1 := Hkn _ _ _ Hr Hb' Hop.
+  apply: ModelInt63.cappi_handler Hop _. exact: handler_pa_pi Hh Hna1 Hk1. }
+move=> σ c Hr0 Hb. have Hr := Hrun _ Hr0 Hb.
+case: (Hs _ _ Hr Hb) => Hcap [Hf|[op [σ1 [Hin [Hop [Hh [Hc [Hcf [Hn Hp]]]]]]]]]; split=> //; first by left.
+have Hk := loop_ops_pi_kn _ Hin. have Hna' := Hna _ _ Hr Hb _ Hop.
+right. exists op, σ1.
+refine (conj _ (conj Hop (conj (ModelParrayStep.hpa_pi _ _ _ _ _ _ _ Hna' Hh) (conj _ (conj Hcf (conj _ _)))))).
+- apply/list_basics.list.elem_of_app. by left.
+- split=> // k nt. by rw Hk.
+- move=> Hne σ'' H. exact: Hn Hne σ'' (handler_pa_pi _ _ _ _ _ _ _ H Hna' Hk).
+- move=> σ'' H. exact: Hp _ (handler_pa_pi _ _ _ _ _ _ _ H Hna' Hk).
+Qed.
+
+Lemma vm_safe_full_pa (prog : code) acc gdp cap σ0 :
+  Loop.vm_safe_full prog acc gdp cap σ0 ->
+  VMC.Refine.Sim.adopt_free prog (Model.vm_step_full prog acc gdp) σ0 ->
+  ModelParrayStep.vm_safe_pa prog (clit prog) acc gdp cap σ0.
+Proof.
+move=> Hs Hf. apply: vm_safe_pi_pa (LoopInt63.vm_safe_full_pi _ _ _ _ _ Hs) _.
+move=> σ c Hr Hb op Hop.
+have Hfull := LoopInt63.reach_pi_full _ _ _ _ _ σ c Hs (ex_intro _ c (conj (le_n c) (conj Hb Hr))).
+exact: Hf _ Hfull op Hop.
+Qed.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -272,15 +341,16 @@ exact: (SafeParray.vm_safe_pa_of_l2 _ _ acc_pc fw gdp Hprog_acc H32 Htc cap σ0 
 Qed.
 
 (** The precondition [Safe.vm_safe_full] of the loop without cofixpoint
-    handlers, which implies the one of the C loop
-    ([LoopInt63.vm_safe_full_pi]): the same, for a run that executes no
+    handlers: the same, for a run that executes no
     cofixpoint instruction ([Hnocofix], [Safe.l2_nocofix_ok]: no
     CLOSURECOFIX, no SETFIELD, no MAKESWITCHBLOCK or PROJ on a cofixpoint
     accumulator). It holds of a term whose evaluation neither builds nor
     forces a cofixpoint; it is a hypothesis on the run, which the loop
     with the cofixpoint handlers ([vm_safe_pi_compiled]) does not need. So
     is [Hadopt]: the run never reaches the adoption of an array literal
-    ([Sim.adopt_free]). *)
+    ([Sim.adopt_free]). With [Hadopt], it implies the precondition
+    [ModelParrayStep.vm_safe_pa] of the C loop ([vm_safe_full_pa]:
+    [vm_safe_full_compiled_pa]). *)
 Theorem vm_safe_full_compiled gdp cap t σ T lam ρ v sp a envv x W sto m σ0
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
@@ -363,6 +433,69 @@ Proof.
 have Hlk : Static.link_wf ge by rw /Static.link_wf Hnl.
 exact: vm_safe_full_compiled Htrans Hsubst Htyped Hwf_lam Hterm Hfv Hcs Hsto Hvb Hprog_acc Hwfb Hlk
   Hsmall Hload Hgd Hstk Hinit Hnocode Hx0 Hnocofix Hadopt.
+Qed.
+
+(** [vm_safe_full_compiled] and [vm_safe_full_compiled_nolink] with the
+    precondition of the C loop, by [vm_safe_full_pa]. *)
+Corollary vm_safe_full_compiled_pa gdp cap t σ T lam ρ v sp a envv x W sto m σ0
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
+    (Hsubst : Forall2 (denote Σ) ρ σ)
+    (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hterm : eval (ccode Σ) ρ lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak W lam ρ envv)
+    (Hcs : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W)
+    (Hsto : store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W sto)
+    (Hvb : forall kn, CodeBound.vb (Static.bset ge lam) (ge_const_val ge kn))
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hwfb : StaticSyn.wf_branches lam)
+    (Hlk : Static.link_wf ge)
+    (Hsmall : Boundary.prog_small (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp m (Model.st_heap σ0))
+    (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
+    (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
+    (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
+    (Hx0 : (x <= length sp)%nat)
+    (Hnocofix : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s ->
+       Safe.l2_nocofix_ok (pg_code P) s)
+    (Hadopt : VMC.Refine.Sim.adopt_free (pg_code P) (Model.vm_step_full (pg_code P) acc_pc gdp) σ0) :
+  ModelParrayStep.vm_safe_pa (pg_code P) (clit (pg_code P)) acc_pc gdp cap σ0.
+Proof using wfΣ Hmk HPT CB UB MB SR GG Hgdc.
+apply: (vm_safe_full_pa (pg_code P) acc_pc gdp cap σ0 _ Hadopt).
+exact: (vm_safe_full_compiled gdp cap t σ T lam ρ v sp a envv x W sto m σ0 Htrans Hsubst Htyped Hwf_lam
+  Hterm Hfv Hcs Hsto Hvb Hprog_acc Hwfb Hlk Hsmall Hload Hgd Hstk Hinit Hnocode Hx0 Hnocofix Hadopt).
+Qed.
+
+Corollary vm_safe_full_compiled_nolink_pa (Hnl : ge_link ge = []) gdp cap t σ T lam ρ v sp a envv x W sto m σ0
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
+    (Hsubst : Forall2 (denote Σ) ρ σ)
+    (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hterm : eval (ccode Σ) ρ lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak W lam ρ envv)
+    (Hcs : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W)
+    (Hsto : store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W sto)
+    (Hvb : forall kn, CodeBound.vb (Static.bset ge lam) (ge_const_val ge kn))
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hwfb : StaticSyn.wf_branches lam)
+    (Hsmall : Boundary.prog_small (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp m (Model.st_heap σ0))
+    (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
+    (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
+    (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
+    (Hx0 : (x <= length sp)%nat)
+    (Hnocofix : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s ->
+       Safe.l2_nocofix_ok (pg_code P) s)
+    (Hadopt : VMC.Refine.Sim.adopt_free (pg_code P) (Model.vm_step_full (pg_code P) acc_pc gdp) σ0) :
+  ModelParrayStep.vm_safe_pa (pg_code P) (clit (pg_code P)) acc_pc gdp cap σ0.
+Proof using wfΣ Hmk HPT CB UB MB SR GG Hgdc.
+apply: (vm_safe_full_pa (pg_code P) acc_pc gdp cap σ0 _ Hadopt).
+exact: (vm_safe_full_compiled_nolink Hnl gdp cap t σ T lam ρ v sp a envv x W sto m σ0 Htrans Hsubst Htyped
+  Hwf_lam Hterm Hfv Hcs Hsto Hvb Hprog_acc Hwfb Hsmall Hload Hgd Hstk Hinit Hnocode Hx0 Hnocofix Hadopt).
 Qed.
 
 End SliceSafe.

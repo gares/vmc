@@ -19,7 +19,7 @@
       deterministic, each of its steps is matched by an L3 handler step
       ([SafeParray.progress_pa]), and that step leads to a state that
       represents the next L2 state ([SimParray.step_pa_refine]).
-      This needs neither the ghost stack capacity of [vm_safe_co] nor its
+      This needs neither the ghost stack capacity of [vm_safe_pa] nor its
       bound [stack_max]: the L3 machine has an unbounded stack. The run
       built here has no collection;
     - [run_check]: runs L2 and decides, at every state of the run, the
