@@ -29,6 +29,18 @@ given the model a term outside its IR. The patch of `kernel/vmlambda.ml` now
 records, for each pre-built value, whether it is made of constructors only,
 and the glue sends the other terms to Rocq's compiler.
 
+## Primitive arrays (2026-12-29)
+
+The glue now gives the model the array literals (`Lparray`, with the
+pre-built literals of Rocq as `Const_blob` relocations, mapped back to the
+same OCaml values) and the six array operations (`Lcamlprim`, with their
+`Reloc_caml_prim` relocations). `VMC_COMPILER=check scripts/vmtest.sh vm
+extracted`: the 169 files pass, with the same results as stock Rocq. On the
+11 files of `primitive/arrays/`, each run alone with `VMC_COMPILER_STATS`,
+the extracted compiler compiled all 553 terms and Rocq's compiler none, with
+the same code and relocations as Rocq's (the counts above predate this
+change).
+
 ## The time and memory of the compilation
 
 In `check` mode the glue compiles each term with both compilers in the

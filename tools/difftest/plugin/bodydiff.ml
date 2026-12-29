@@ -90,7 +90,7 @@ let check name (c : Constant.t) =
   (* the [ctable] line *)
   let tv =
     try
-      let q = { Convdiff.vctx = ctx; minds = []; qconsts = []; qprims = [] } in
+      let q = { Convdiff.vctx = ctx; minds = []; qconsts = []; qprims = []; qaprims = [] } in
       let kn = Convdiff.register_const q c in
       let pt = Convdiff.prim_table q in
       let sigma = Convdiff.model_env q in

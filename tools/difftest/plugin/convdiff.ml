@@ -70,7 +70,9 @@ type qctx = {
   mutable qconsts : (Names.Constant.t * M.kername * int * M.term0 option) list;
     (* constants met, oldest first: a body names only older constants *)
   mutable qprims : (M.kername * M.prim_op) list;
-    (* the primitive operations among them ([Primitive op] bodies) *)
+    (* the primitive operations on integers among them ([Primitive op] bodies) *)
+  mutable qaprims : (M.kername * M.arr_op) list;
+    (* the primitive operations on arrays among them *)
 }
 
 let kername_of (mind : Names.MutInd.t) : M.kername =
@@ -117,9 +119,9 @@ let model_env q : M.PCUICEnvironment.global_env_ext =
    quoted when the constant is first met, so that the constants it names
    come before it, with the number of its universe variables (the levels
    [Var i] of the body are quoted to [lvar i]). A primitive operation
-   ([Primitive op], one of the 30 of [PrimOps.prim_op]) is quoted as
-   TemplateRocq quotes it, an axiom (no body), and entered in the table of
-   primitive operations ([prim_table]). Constants polymorphic in sort
+   ([Primitive op], one of the 30 of [PrimOps.prim_op] or of the six of
+   [ArrOps.arr_op]) is quoted as TemplateRocq quotes it, an axiom (no
+   body), and entered in the table of primitive operations ([prim_table]). Constants polymorphic in sort
    qualities, symbols and the other primitive operations are outside the
    model. *)
 let cofix_rarg (ty : Constr.t) : int =
@@ -137,9 +139,10 @@ let rec register_const q (c : Names.Constant.t) : M.kername =
       | Def b -> Some (quote q b)
       | Undef _ | OpaqueDef _ -> None
       | Primitive op ->
-        let mop = Vmcdiff.model_prim_op op in
         let kn = (M.MPfile [], bytestring (Names.Constant.to_string c)) in
-        q.qprims <- q.qprims @ [kn, mop];
+        (match Vmcdiff.model_arr_op op with
+         | Some aop -> q.qaprims <- q.qaprims @ [kn, aop]
+         | None -> q.qprims <- q.qprims @ [kn, Vmcdiff.model_prim_op op]);
         None
       | Symbol _ -> raise (Outside "symbol") in
     let kn = (M.MPfile [], bytestring (constant_string c)) in
@@ -191,7 +194,13 @@ and quote q (c : Constr.t) : M.term0 =
         { M.dname = anon; M.dtype = quote q tys.(j); M.dbody = quote q bds.(j);
           M.rarg = nat_of_int (cofix_rarg tys.(j)) }), nat_of_int i)
   | Int i -> M.TPrim (M.ExistT (M.PrimInt, M.PrimIntModel i))
-  | Float _ | String _ | Array _ -> raise (Outside "primitive value (float, string or array)")
+  | Array (u, t, def, ty) ->
+    (* the level of the instance as a universe, as MetaRocq quotes it *)
+    let lev = match quote_instance q u with [l] -> l | _ -> failwith "array literal: instance" in
+    M.TPrim (M.ExistT (M.PrimArray, M.PrimArrayModel
+      { M.array_universe = lev; M.array_type = quote q ty; M.array_default = quote q def;
+        M.array_value = List.map (quote q) (Array.to_list t) }))
+  | Float _ | String _ -> raise (Outside "primitive value (float or string)")
 
 (* The table of primitive operations ([PrimRed.prim_table]), filled from
    Rocq's environment: the constants met whose body is [Primitive op]
@@ -210,17 +219,18 @@ let prim_table q : M.prim_table =
   let c = reg (Option.map (fun (eq, _, _) -> eq) rk.Retroknowledge.retro_cmp) in
   let ca = reg (Option.map fst rk.Retroknowledge.retro_carry) in
   let pa = reg rk.Retroknowledge.retro_pair in
-  let ki = match rk.Retroknowledge.retro_int63 with
+  let const = function
     | Some c -> (M.MPfile [], bytestring (Names.Constant.to_string c))
     | None -> (M.MPfile [], M.String.EmptyString) in
-  M.vm_prim_table q.qprims b c ki ca pa
+  M.vm_prim_table q.qprims q.qaprims b c (const rk.Retroknowledge.retro_int63) ca pa
+    (const rk.Retroknowledge.retro_array)
 
-(* Whether a term names a primitive integer (a literal or a primitive
-   operation): such a term is also translated by the model itself
+(* Whether a term names a primitive integer or array (a literal or a
+   primitive operation): such a term is also translated by the model itself
    (trdiff.ml). *)
 let rec has_prim env (c : Constr.t) : bool =
   (match Constr.kind c with
-   | Constr.Int _ -> true
+   | Constr.Int _ | Constr.Array _ -> true
    | Constr.Const (kn, _) ->
      (match (Environ.lookup_constant kn env).Declarations.const_body with
       | Declarations.Primitive _ -> true
@@ -343,7 +353,7 @@ let results : (Conversion.conv_pb * string * verdict) list ref = ref []
 
 let check pb name env sigma t1 t2 =
   let q = { vctx = { env; inds = []; sorts = []; consts = []; levels = [] }; minds = []; qconsts = [];
-            qprims = [] } in
+            qprims = []; qaprims = [] } in
   let details = ref Pp.(mt ()) in
   let verdict =
     try

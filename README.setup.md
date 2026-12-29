@@ -172,10 +172,10 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 
 | Path | What it is |
 |---|---|
-| `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program`, `Optimize.optimize` and, for `scripts/convdiff.sh`, `vm_lambda_of_term` (with the table of primitive operations, `vm_prim_table`; primitive integers extracted as the kernel's `Uint63.t`), `ConvFun.conv_closed_fun`, `Ctable.ccode` and builders of PCUIC environments (with the number of universe variables of each constant) and matches, to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
-| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml`, `convdiff.ml`, `trdiff.ml` (the model's own translation of cofixpoints, lets and primitive integers, below) and `bodydiff.ml` (the compiled body of a constant, below) and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffBody "name" constant.`, `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` (the pair is tested for both conversion problems, CONV and CUMUL) and `VMCConvSummary.` (fails if any pair is `DISAGREE` for either problem) |
-| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, shared relocations, and the terms where `remove_let` yields a let of a variable; `let` in types, nested fixpoints and the bodies of constants, `Pmul` of Stdlib's `setoid_ring`), `Fix.v` (fixpoints), `Consts.v` (global constants, and constants unfolded by genlambda because of `Register Inline`), `Proj.v` (primitive projections), `CoFix.v` (cofixpoints), `BigTags.v` (an inductive type with 300 non-constant and 6 constant constructors: blocks, constructors and matches around the tags 244, 245, 246 and 299), `Int63.v` (primitive integers: literals and the 20 binary operations, compiled to CHECK<OP>INT63, with literal, variable and axiom arguments, corner cases, partial applications, in matches, fixpoints and blocks), `Int63Carry.v` (the ten other integer operations: carries, pairs, one or three arguments), `Univ.v` (universe-polymorphic constants: identity, permuted, closed and mixed instances, partial and over-applications, no arguments, open and closed sorts, aliases, polymorphic axioms, inner closures capturing the instance; the bodies of the constants with `VMCDiffBody`) |
-| `tools/difftest/conv/` | Pairs for `scripts/convdiff.sh`: `ConvPairs.v` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types, local definitions; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760), `FixPairs.v`, `ConstPairs.v`, `ProjPairs.v`, `CumulPairs.v` (cumulativity: sorts, codomains, and the positions compared for CONV) and `BigPairs.v` (constructors of tag 245 and more, with constant constructors) and `CoFixPairs.v` (cofixpoints: equal, different bodies, types, indices or blocks, applied, forced by a match or a projection, against their unfolding, eta, sorts) and `Int63Pairs.v` (primitive integers: literals against computed literals, corner cases, booleans and comparisons, stuck operations, eta, an alias of an operation, ill-typed pairs of an integer and a constant constructor) and `Int63CarryPairs.v` (the ten other integer operations) and `UnivPairs.v` (polymorphic axioms at equal, different and constrained-equal universes, sorts of polymorphic bodies, cumulativity on them, polymorphic constants unfolding to equal values) |
+| `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program`, `Optimize.optimize` and, for `scripts/convdiff.sh`, `vm_lambda_of_term` (with the table of primitive operations, `vm_prim_table`, for integers and arrays; primitive integers extracted as the kernel's `Uint63.t`), `ConvFun.conv_closed_fun`, `Ctable.ccode` and builders of PCUIC environments (with the number of universe variables of each constant) and matches, to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
+| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml`, `convdiff.ml`, `trdiff.ml` (the model's own translation of cofixpoints, lets, primitive integers and arrays, below) and `bodydiff.ml` (the compiled body of a constant, below) and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffBody "name" constant.`, `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` (the pair is tested for both conversion problems, CONV and CUMUL) and `VMCConvSummary.` (fails if any pair is `DISAGREE` for either problem) |
+| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, shared relocations, and the terms where `remove_let` yields a let of a variable; `let` in types, nested fixpoints and the bodies of constants, `Pmul` of Stdlib's `setoid_ring`), `Fix.v` (fixpoints), `Consts.v` (global constants, and constants unfolded by genlambda because of `Register Inline`), `Proj.v` (primitive projections), `CoFix.v` (cofixpoints), `BigTags.v` (an inductive type with 300 non-constant and 6 constant constructors: blocks, constructors and matches around the tags 244, 245, 246 and 299), `Int63.v` (primitive integers: literals and the 20 binary operations, compiled to CHECK<OP>INT63, with literal, variable and axiom arguments, corner cases, partial applications, in matches, fixpoints and blocks), `Int63Carry.v` (the ten other integer operations: carries, pairs, one or three arguments), `Univ.v` (universe-polymorphic constants: identity, permuted, closed and mixed instances, partial and over-applications, no arguments, open and closed sorts, aliases, polymorphic axioms, inner closures capturing the instance; the bodies of the constants with `VMCDiffBody`), `Parray.v` (primitive arrays: constant, non-constant, empty, nested and 300-element literals, the six operations applied, partially applied and over-applied, aliases, in matches, fixpoints and a cofixpoint, and polymorphic constants over `array@{u}`) |
+| `tools/difftest/conv/` | Pairs for `scripts/convdiff.sh`: `ConvPairs.v` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types, local definitions; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760), `FixPairs.v`, `ConstPairs.v`, `ProjPairs.v`, `CumulPairs.v` (cumulativity: sorts, codomains, and the positions compared for CONV) and `BigPairs.v` (constructors of tag 245 and more, with constant constructors) and `CoFixPairs.v` (cofixpoints: equal, different bodies, types, indices or blocks, applied, forced by a match or a projection, against their unfolding, eta, sorts) and `Int63Pairs.v` (primitive integers: literals against computed literals, corner cases, booleans and comparisons, stuck operations, eta, an alias of an operation, ill-typed pairs of an integer and a constant constructor) and `Int63CarryPairs.v` (the ten other integer operations) and `UnivPairs.v` (polymorphic axioms at equal, different and constrained-equal universes, sorts of polymorphic bodies, cumulativity on them, polymorphic constants unfolding to equal values) and `PolyIndPairs.v` (non-cumulative universe-polymorphic inductive types) and `ParrayPairs.v` (primitive arrays: literals, the six operations computing, stuck and partially applied, polymorphic constants over `array@{u}`) |
 | `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, 9.3.1 and 9.4, not in 9.3.0); the target, 9.3.1, and so the verified C copy, have the fix (`c/DISCREPANCIES.md`, row 137, a deviation from 9.3.0 only) |
 
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
@@ -243,7 +243,7 @@ wrongly (`tools/difftest/upstream/pushaccmany.v`); Rocq 9.3.1, the target, and
 so the verified C copy, have the upstream fix (rocq-prover/rocq#22931), so the
 proofs cover these terms.
 For each term with a cofixpoint or a `let`, itself or in the body of a
-transparent constant it names, an integer literal or a primitive
+transparent constant it names, an integer or array literal or a primitive
 operation, a third verdict (the line
 `[vmcdiff] name [translation]: ...`, `trdiff.ml`) tests the model's own
 translation, which the comparison above does not use (genlambda's term
@@ -251,10 +251,11 @@ has the cofixpoint bodies already eta-expanded by Rocq, its `Llet`s and
 the masks of its constants, and the primitive operations already
 translated by `lambda_of_prim`): the unexpanded term is quoted to PCUIC as for `scripts/convdiff.sh` (`CoFix`
 to `tCoFix`, each `rarg` the number of products of the type, as
-MetaRocq's quoter sets it; an integer literal to `tPrim`; a constant
+MetaRocq's quoter sets it; an integer or array literal to `tPrim`; a constant
 whose body is `Primitive op` to an axiom, as TemplateRocq quotes it,
 entered in the table of primitive operations together with the inductive
-types the kernel registered as `kernel.ind_bool` and `kernel.ind_cmp`),
+types the kernel registered as `kernel.ind_bool` and `kernel.ind_cmp` and
+the types registered as `num.int63.type` and `array.array.type`),
 translated by the extracted `vm_code_of_term`
 and compiled, and the code is compared with Rocq's: `EXACT`, `OK`,
 `OUTSIDE` (a cofixpoint outside `Translate.cofix_eta_ok`, a construct
@@ -267,17 +268,18 @@ summary line for them.
 `-v` prints the raw and normalised listings of both sides for the tests that differ; with the environment variable `VMC_DIFFTEST_LISTING` set, for every test. In a git worktree
 the script uses the main checkout's `_opam/` (run the build with
 `--root` the worktree, as the script does). Current corpus, on the
-switch's Rocq 9.3.1: 498 terms in
-twelve files, 496 `EXACT`, 2 `SKIP` (universe-polymorphic
-`Lind`s), 0 `DIFF`; optimiser: 496 same (71 changed by the pass), 2 `SKIP`,
+switch's Rocq 9.3.1: 605 terms in
+thirteen files, 604 `EXACT`, 1 `SKIP` (a cumulative inductive type),
+0 `DIFF`; optimiser: 604 same (83 changed by the pass), 1 `SKIP`,
 0 `DIFF`; 9 terms with a `HAZARD` (all in `Lets.v`, 7 with a
 `PUSHACCMANY` that 9.3.0's interpreter executes wrongly); translation of
 cofixpoints and lets: 134 terms, 119 `EXACT`, 9 `OUTSIDE`, 6 `KNOWN`, 0 `DIFF`;
 translation of primitive integers: `Int63.v` 78 terms, 76 `EXACT`, 1
 `OK`, 1 `OUTSIDE` (a `Register Inline` constant), 0 `DIFF`; `Int63Carry.v`
-31 terms, 31 `EXACT`; bodies of constants (`Univ.v`): 50, code 45
-`EXACT`, 5 not compiled by Rocq (aliases, axioms), 0 `DIFF`; `ctable` 49
-`EXACT`, 1 `OUTSIDE`, 0 `DIFF`. Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
+31 terms, 31 `EXACT`; translation of primitive arrays (`Parray.v`): 84
+terms, 84 `EXACT`; bodies of constants: `Univ.v` 62, code 57
+`EXACT`, 5 not compiled by Rocq (aliases, axioms), 0 `DIFF`, `ctable` 62
+`EXACT`; `Parray.v` 16, code 16 `EXACT`, `ctable` 16 `EXACT`. Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
 
 ### Differential test of the conversion test (`scripts/convdiff.sh`)
 
@@ -345,7 +347,8 @@ which `Vconv` and the model both accept (equal immediates);
 `Int63CarryPairs.v` (28 pairs): 28 `AGREE` for each problem;
 `UnivPairs.v` (67 pairs): 65 `AGREE` (CONV: 40 convertible, 25 not;
 CUMUL: 49, 16) and 2 `SKIP` (a polymorphic inductive type) for each
-problem (per-file results in
+problem; `ParrayPairs.v` (64 pairs): 64 `AGREE` (46 convertible, 18
+not, 4 flagged, explained in the results) for each problem (per-file results in
 [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md)).
 
 ### Word-level differential test of the conversion test (`scripts/conv3diff.sh`)

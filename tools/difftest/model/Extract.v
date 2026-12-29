@@ -15,12 +15,12 @@
     OCaml's own types): [nat] and [Z] stay unary/binary inductives, so the
     extracted code computes exactly what the Rocq definitions compute. *)
 
-From Stdlib Require Import Extraction ExtrOcamlBasic List.
+From Stdlib Require Import ssreflect Extraction ExtrOcamlBasic List.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes Environment.
 From MetaRocq.PCUIC Require Import PCUICAst.
 From Corelib Require Import PrimInt63.
-From VMC.Spec Require Import PrimOps PrimRed.
+From VMC.Spec Require Import PrimOps ArrOps PrimRed.
 From VMC.Lambda Require Import Syntax Optimize Ctable Conv ConvFun.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 Import ListNotations.
@@ -79,11 +79,25 @@ Definition pcuic_env (decls : list (kername * nat * list (list nat)))
     fills it from Rocq's environment (the constants whose body is
     [Primitive op], the inductive types registered as [kernel.ind_bool],
     [kernel.ind_cmp], [kernel.ind_carry] and [kernel.ind_pair], and the
-    type registered as [num.int63.type], in the retroknowledge). *)
-Definition vm_prim_table (ops : list (kername * prim_op)) (b c : inductive) (ki : kername)
-    (ca pa : inductive) : prim_table :=
-  {| pt_op := fun kn => option_map snd (find (fun '(kn', _) => eq_kername kn kn') ops);
-     pt_bool := b; pt_cmp := c; pt_int := ki; pt_carry := ca; pt_pair := pa |}.
+    types registered as [num.int63.type] and [array.array.type], in the
+    retroknowledge). A constant listed in [ops] is not an operation on
+    arrays, whatever [aops] says ([pt_op_arr_op]). *)
+Definition vm_find {A} (l : list (kername * A)) (kn : kername) : option A :=
+  option_map snd (find (fun '(kn', _) => eq_kername kn kn') l).
+
+Definition vm_arr_find (ops : list (kername * prim_op)) (aops : list (kername * arr_op))
+    (kn : kername) : option arr_op :=
+  match vm_find ops kn with Some _ => None | None => vm_find aops kn end.
+
+Lemma vm_arr_find_op ops aops kn : vm_find ops kn <> None -> vm_arr_find ops aops kn = None.
+Proof. rw /vm_arr_find; case: (vm_find ops kn) => // _ H; by case: H. Qed.
+
+Definition vm_prim_table (ops : list (kername * prim_op)) (aops : list (kername * arr_op))
+    (b c : inductive) (ki : kername) (ca pa : inductive) (ka : kername) : prim_table :=
+  {| pt_op := vm_find ops;
+     pt_bool := b; pt_cmp := c; pt_int := ki; pt_carry := ca; pt_pair := pa;
+     pt_arr_op := vm_arr_find ops aops; pt_array := ka;
+     pt_op_arr_op := vm_arr_find_op ops aops |}.
 
 (** The code the VM runs for [t], with the compiled bodies of the
     constants of [Σ] ([Ctable.ccode]) and the table [PT]. *)
@@ -153,6 +167,12 @@ Extract Constant PrimInt63.diveucl_21 => "Uint63.div21".
 Extract Constant PrimInt63.addmuldiv => "Uint63.addmuldiv".
 Extract Constant PrimInt63.head0 => "Uint63.head0".
 Extract Constant PrimInt63.tail0 => "Uint63.tail0".
+
+(** [ArrOps.max_length_nat], the unary [nat] 4194303: its definition
+    ([Z.to_nat]) recurses too deep for OCaml's stack when the module is
+    loaded; it is built here by a loop. This mapping is trusted. *)
+Extract Constant ArrOps.max_length_nat =>
+  "(let rec go acc k = if k = 0 then acc else go (S acc) (k - 1) in go O 4194303)".
 
 Extraction "vmc_model.ml" Bytegen.compile Bytegen.compile_link_at Emit.to_memory Emit.compile_program
   Optimize.optimize
