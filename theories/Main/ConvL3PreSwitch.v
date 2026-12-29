@@ -146,7 +146,7 @@ Lemma branch_arg_fgn (R : rside) sl X h k tag ar ha a :
     rs_vrel ge R sl (sn_W X) (branch_arg k tag ar) warg /\ fgn_inert (rs_fw R) ha warg.
 Proof.
 move=> Hok Hs Hba Htag.
-inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hlen Hb]; subst.
+inversion Hba as [Har|h0 ws b Har Ht Hsub Hhp Hfr Hlen Hb|h0 ws b Har Ht Hsub Hhp Hfr Hlen Hb]; subst.
 - have -> : ar = 0 by lia.
   exists (Values.Vint (PrimInt.int_of_nat tag)); split; first by reflexivity.
   split; first by apply: Repr.repr_val_nat; lia.
@@ -484,7 +484,7 @@ move=> Hok Hp Hs [Hco [Hcb [Hfc [Hfg Hgd]]]] Hwc Hcc Hmo Hwf HFV Huf Hx Hfx Hrc 
 have [_ [b [ws [Ecw [Efs Hws]]]]] := read_cofix_types ge R X h cw #|defs| l0 fvs tcs lb fs tcs3 cfs Hx Hrc.
 have [Hwfs _] := read_cofix_wok _ _ _ _ _ _ _ _ Hco Hwc Hrc.
 subst fs.
-case: Hmcb => h0 rels be bat bs h1' r' Hsub Hbe Hbat Hbs Hne Hfr Hlr Hbe0 Hbat0 Hbs0 Hrun.
+case: Hmcb => h0 rels be bat bs h1' r' Hsub Hhp Hbe Hbat Hbs Hne Hfr Hlr Hbe0 Hbat0 Hbs0 Hrun.
 set n := #|defs| in Hlr Hbe0 Hws *.
 set lpos := prog_lpos ge (rs_lam R) in Hx Hbe0 Hws *.
 set σ := sn_sto X.
@@ -594,7 +594,7 @@ have Hfs : fgn_live (rs_fw R) (pg_globals (rs_P ge R)) h0 s0.
     by split => /=; [move=> ? []|move=> y /list_basics.list.elem_of_nil]. }
 have Hrun_safe : run3_safe (rs_side ge R) σ0 h1' r'.
   split => //; apply: (reentry_pre ge D (ccode Σ) R na m0 _ _ _ Hok Hp _ Hload Hb Hgs Hh); exact: Hgd0.
-split; first exact: (mcb _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hsub Hbe Hbat Hbs Hne Hfr Hlr Hbe0 Hbat0 Hbs0 Hrun_safe).
+split; first exact: (mcb _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hsub Hhp Hbe Hbat Hbs Hne Hfr Hlr Hbe0 Hbat0 Hbs0 Hrun_safe).
 exists vb; split => //.
 apply: (reentry_post_fgn_m ge D (ccode Σ) R na Hok Hp sl (sn_W X) m0 _ _ _ W' vb h1' r'
   (si_consts _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hload _ Hb Hgs Hh HW Hv Hsto' Hrun) => //.

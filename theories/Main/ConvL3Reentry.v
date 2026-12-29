@@ -183,7 +183,7 @@ Lemma reentry_apply (R : rside) sl X h f vf k m h1 r w :
   rpost ge G R sl X h1 r w.
 Proof.
 move=> Hok [x [Hx Hvx]] Hs Haf Happ.
-destruct Haf as [h0 ws c h1 r Hsub Hfr Hlen Hm Hcl [σ1 [Hrun [Hfin Eh]]]].
+destruct Haf as [h0 ws c h1 r Hsub Hhp Hfr Hlen Hm Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hs0 := rsnap_weaken _ _ _ _ _ Hsub Hs.
 have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs0.
@@ -389,7 +389,7 @@ Lemma branch_arg_repr (R : rside) sl X h k tag ar ha a :
     rs_vrel ge R sl (sn_W X) (branch_arg k tag ar) warg.
 Proof.
 move=> Hok Hs Hba Htag.
-inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hlen Hb]; subst.
+inversion Hba as [Har|h0 ws b Har Ht Hsub Hhp Hfr Hlen Hb|h0 ws b Har Ht Hsub Hhp Hfr Hlen Hb]; subst.
 - have -> : ar = 0 by lia.
   exists (Values.Vint (PrimInt.int_of_nat tag)); split; first by reflexivity.
   split; first by apply: Repr.repr_val_nat; lia.

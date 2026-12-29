@@ -85,7 +85,7 @@ Lemma back_apply3 (R : rside) sl X h f vf k m h1 r :
   exists w, apply_sl sl vf (fresh k m) w.
 Proof.
 move=> Hok [x [Hx Hvx]] Hs Haf Hm Hnw.
-destruct Haf as [h0 ws c h1 r Hsub Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
+destruct Haf as [h0 ws c h1 r Hsub Hhp Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hs0 := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
 have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs0.

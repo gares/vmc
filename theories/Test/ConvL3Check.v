@@ -78,6 +78,7 @@ From stdpp Require Import -(coercions) base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model ModelInst ParrayWords.
+From VMC.Repr Require GC.
 From VMC.Refine Require Import ConvL3.
 Local Open Scope Z_scope.
 
@@ -587,6 +588,8 @@ Record sideops {H : Type} := mk_sideops {
   so_accumulate : Z;
   (** [val_of_rel k .. val_of_rel (k + m - 1)] *)
   so_fresh : H → nat → nat → option (H * list word);
+  (** the heap of a re-entry has no dangling pointer ([GC.heap_ptrs]) *)
+  so_ptrs : H → bool;
   (** a new block of tag [t] and fields [ws] *)
   so_alloc : H → Z → list word → option (H * word);
   (** [apply_varray]: the closure [vf], of code [c], applied to [args] *)
@@ -631,7 +634,7 @@ Definition apply_fresh_c (O : sideops H) (h : H) (vf : word) (k m : nat) : optio
   match so_fresh O h k m with
   | Some (h0, ws) =>
       match code_of_c look h0 vf with
-      | Some c => so_apply O h0 c vf ws
+      | Some c => if so_ptrs O h0 then so_apply O h0 c vf ws else None
       | None => None
       end
   | None => None
@@ -771,7 +774,11 @@ Definition mk_fix_body_c (Op : sideops H) (h : H) (k : nat) (r : fixblk) : optio
   match makeaccus_c Op k (length (fb_codes r)) with
   | Some ps =>
       match so_alloc Op h Closure_tag (set_codes 0%nat ps (fb_fields r)) with
-      | Some (h0, WPtr b') => alloc_bodies_c Op h0 (ptr_word b' (fb_info r - 2)) (fb_codes r)
+      | Some (h0, WPtr b') =>
+          match alloc_bodies_c Op h0 (ptr_word b' (fb_info r - 2)) (fb_codes r) with
+          | Some (h1, bs) => if so_ptrs Op h1 then Some (h1, bs) else None
+          | None => None
+          end
       | _ => None
       end
   | None => None
@@ -792,7 +799,7 @@ Definition mk_cofix_body_c (Op : sideops H) (h : H) (k : nat) (fs : list word) (
           match so_alloc Op h1 Atom_cofix_tag [WInt 0] with
           | Some (h2, WPtr bat) =>
               match so_alloc Op h2 Closure_tag [WCode (so_accumulate Op); WInt 2; WPtr bat] with
-              | Some (h3, WPtr bs) => so_apply Op h3 c (WPtr be) [WPtr bs]
+              | Some (h3, WPtr bs) => if so_ptrs Op h3 then so_apply Op h3 c (WPtr be) [WPtr bs] else None
               | _ => None
               end
           | _ => None
@@ -824,7 +831,8 @@ Definition branch_arg_c (O : sideops H) (h : H) (k : nat) (tag ar : Z) : option 
   else if 0 <? ar then
     match so_fresh O h k (Z.to_nat ar) with
     | Some (h0, ws) =>
-        if tag <? 245 then so_alloc O h0 tag ws
+        if negb (so_ptrs O h0) then None
+        else if tag <? 245 then so_alloc O h0 tag ws
         else so_alloc O h0 245 (WInt (tag - 245) :: ws)
     | None => None
     end
@@ -1109,6 +1117,7 @@ Record oracles_ok (S : side) (O : sideops heap) : Prop := {
   ok_accumulate : so_accumulate O = sd_acc S;
   ok_fresh : ∀ h k m h0 ws,
     so_fresh O h k m = Some (h0, ws) → h ⊆ h0 ∧ fresh_ok D S h0 k ws ∧ length ws = m;
+  ok_ptrs : ∀ h, so_ptrs O h = true → GC.heap_ptrs h;
   ok_alloc : ∀ h t ws h' w,
     so_alloc O h t ws = Some (h', w) → ∃ b, w = WPtr b ∧ h !! b = None ∧ h' = <[b := Block t ws]> h;
   ok_apply : ∀ h c vf args h' r,
@@ -1388,11 +1397,12 @@ Lemma mk_fix_body_c_sound S (Op : sideops heap) h k r h' bs :
 Proof.
   move=> HO. rw /mk_fix_body_c.
   case M: (makeaccus_c Op k _) => [ps|] //.
-  case A: (so_alloc Op h _ _) => [[h0 [] // b']|] // B.
+  case A: (so_alloc Op h _ _) => [[h0 [] // b']|] //.
+  case B: (alloc_bodies_c _ _ _ _) => [[h1 bs1]|] //. case P: (so_ptrs Op h1) => // -[<- <-].
   have [b [[?] [Hb ?]]] := ok_alloc _ _ HO _ _ _ _ _ A. subst b' h0.
   have [Hl Hm] := makeaccus_c_sound _ _ _ _ _ HO M.
   have [Hs [Hlb Hi]] := alloc_bodies_c_sound _ _ _ _ _ _ _ HO B.
-  apply: (mfb _ _ _ _ _ _ _ ps b); [|exact: Hl|exact: Hm| |exact: Hlb|exact: Hi].
+  apply: (mfb _ _ _ _ _ _ _ ps b); [| exact: ok_ptrs _ _ HO _ P|exact: Hl|exact: Hm| |exact: Hlb|exact: Hi].
   - exact: (transitivity (insert_subseteq _ _ _ Hb) Hs).
   - apply: lookup_weaken Hs. exact: lookup_insert_eq.
 Qed.
@@ -1462,7 +1472,7 @@ Proof.
   case F: (so_fresh Op h k ndef) => [[h0 rels]|] //.
   case A1: (so_alloc Op h0 _ _) => [[h1 [] // be]|] //.
   case A2: (so_alloc Op h1 _ _) => [[h2 [] // bat]|] //.
-  case A3: (so_alloc Op h2 _ _) => [[h3 [] // bs]|] // Ap.
+  case A3: (so_alloc Op h2 _ _) => [[h3 [] // bs]|] //. case P: (so_ptrs Op h3) => // Ap.
   have [Hs0 [Hfr Hl]] := ok_fresh _ _ HO _ _ _ _ _ F.
   have [b1 [[E1] [Hb1 Eh1]]] := ok_alloc _ _ HO _ _ _ _ _ A1. subst b1.
   have [b2 [[E2] [Hb2 Eh2]]] := ok_alloc _ _ HO _ _ _ _ _ A2. subst b2.
@@ -1473,6 +1483,7 @@ Proof.
   have Q03 : h0 ⊆ h3 by etrans; [exact: Q1|etrans; [exact: Q2|exact: Q3]].
   apply: (mcb _ _ _ _ _ _ _ h3 rels be bat bs).
   - etrans; [exact: Hs0|exact: Q03].
+  - exact: ok_ptrs _ _ HO _ P.
   - exact: (lookup_weaken_None _ _ _ Hb1 Hs0).
   - apply: (lookup_weaken_None _ _ _ Hb2). etrans; [exact: Hs0|exact: Q1].
   - apply: (lookup_weaken_None _ _ _ Hb3). etrans; [exact: Hs0|etrans; [exact: Q1|exact: Q2]].
@@ -1512,9 +1523,9 @@ Lemma apply_fresh_c_sound S (O : sideops heap) h vf k m h' r :
 Proof.
   move=> HO Hm. rw /apply_fresh_c.
   case Hf: (so_fresh O h k m) => [[h0 ws]|] //.
-  case Hc: (code_of_c _ h0 vf) => [c|] // Ha.
+  case Hc: (code_of_c _ h0 vf) => [c|] //. case P: (so_ptrs O h0) => // Ha.
   have [Hsub [Hfr Hl]] := ok_fresh _ _ HO _ _ _ _ _ Hf.
-  apply: af; [exact: Hsub|exact: Hfr|exact: Hl|exact: Hm|exact: Hc
+  apply: af; [exact: Hsub|exact: ok_ptrs _ _ HO _ P|exact: Hfr|exact: Hl|exact: Hm|exact: Hc
              |exact: (ok_apply _ _ HO _ _ _ _ _ _ Ha)].
 Qed.
 
@@ -1600,6 +1611,7 @@ Proof.
   case: ifP => // /Z.ltb_lt Hpos.
   case Hf: (so_fresh O h k (Z.to_nat ar)) => [[h0 ws]|] //.
   have [Hsub [Hfr Hl]] := ok_fresh _ _ HO _ _ _ _ _ Hf.
+  case P: (so_ptrs O h0) => //=. have Hp := ok_ptrs _ _ HO _ P.
   case: (Z.ltb_spec tag 245) => Ht Hal;
     have [b [-> [Hb ->]]] := ok_alloc _ _ HO _ _ _ _ _ Hal.
   - exact: ba_block.

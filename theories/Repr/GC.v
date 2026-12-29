@@ -57,6 +57,24 @@ Definition roots (σ : state) (lw : list word) : list word :=
 Definition ptrs_in (h : gmap blk block) (ws : list word) : Prop :=
   ∀ w b, w ∈ ws → word_blk w = Some b → is_Some (h !! b).
 
+(** The fields of the blocks of [h] point into [h]; [heap_ptrsb] decides it. *)
+Definition heap_ptrs (h : gmap blk block) : Prop :=
+  ∀ b bl, h !! b = Some bl → ptrs_in h (blk_fields bl).
+
+Definition heap_ptrsb (h : gmap blk block) : bool :=
+  forallb (λ bbl, forallb (λ w, if word_blk w is Some b then bool_decide (is_Some (h !! b)) else true)
+    (blk_fields bbl.2)) (map_to_list h).
+
+Lemma heap_ptrsb_ok h : heap_ptrsb h = true → heap_ptrs h.
+Proof.
+  move=> H b bl Hb w b' Hw Hw'.
+  have Hin : In (b, bl) (map_to_list h).
+  { apply/list_elem_of_In. exact/elem_of_map_to_list. }
+  have /= H1 := proj1 (forallb_forall _ _) H _ Hin.
+  have := proj1 (forallb_forall _ _) H1 w (proj1 (list_elem_of_In _ _) Hw).
+  rw Hw'. by move=> /bool_decide_eq_true.
+Qed.
+
 Definition wf_ptrs (σ : state) (lw : list word) : Prop :=
   ptrs_in (st_heap σ) (roots σ lw) ∧
   ∀ b bl, st_heap σ !! b = Some bl → ptrs_in (st_heap σ) (blk_fields bl).

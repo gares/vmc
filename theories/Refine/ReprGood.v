@@ -654,7 +654,7 @@ Qed.
 Lemma branch_arg_wok D Sd m h k tag ar h' a :
   pay_inert D → B (sd_acc Sd) = true → branch_arg3 D Sd h k tag ar h' a → h ⊆ h' ∧ wok m h' a.
 Proof.
-  move=> Hpay HB. case=> [_|h0 ws b _ _ Hs Hf _ Hb|h0 ws b _ _ Hs Hf _ Hb]; first by split=> //; constructor.
+  move=> Hpay HB. case=> [_|h0 ws b _ _ Hs _ Hf _ Hb|h0 ws b _ _ Hs _ Hf _ Hb]; first by split=> //; constructor.
   - have Hs' : h0 ⊆ <[b := Block tag ws]> h0 by apply: insert_subseteq.
     split; first by etrans; [exact: Hs|exact: Hs'].
     apply: (wok_block _ _ _ (WPtr b) b _ _ erefl (lookup_insert_eq _ _ _)).
@@ -685,7 +685,7 @@ Lemma mk_fix_body_wok Sd m h k fs cs inf h0 bs :
   (∀ w, w ∈ fs → wok m h w) → (∀ c, WCode c ∈ fs → B c = true) →
   mk_fix_body3 Sd h k fs cs inf h0 bs → h ⊆ h0 ∧ ∀ w, w ∈ bs → wok m h0 w.
 Proof.
-  move=> HM Hc2 Hfs Hcfs [{}h0 ps b' {}bs Hs _ Hps Hb' Hl Hbs]. split=> // w /list_elem_of_lookup [j Hj].
+  move=> HM Hc2 Hfs Hcfs [{}h0 ps b' {}bs Hs _ _ Hps Hb' Hl Hbs]. split=> // w /list_elem_of_lookup [j Hj].
   have [c Hc] : is_Some (cs !! j) by apply: lookup_lt_is_Some_2; rw -Hl; exact: lookup_lt_Some Hj.
   case: (Hbs _ _ _ Hc Hj) => bj [-> Hbj].
   have Hb'ok : wok m h0 (ptr_word b' (inf - 2)).

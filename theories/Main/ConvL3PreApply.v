@@ -210,7 +210,7 @@ have [_ [Hntc [Einf [md [lbls [FVT [fvs [ws [Hfc [Hmo [Hwf [HFV [Huf [Ecs [Efs [
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 have Hlc : length cs = #|defs| by rw Ecs length_map.
 have Hi := wf_fix_init _ _ _ Hwf.
-destruct Hmk as [h0 ps b' bs Hsub Hlps Hps Hb' Hlbs Hbs].
+destruct Hmk as [h0 ps b' bs Hsub Hhp Hlps Hps Hb' Hlbs Hbs].
 subst fs.
 rw set_codes_rec_funs in Hb'; last done.
 have Hs0 : rsnap ge G R sl X h0 by apply: rsnap_weaken Hsub Hs.
@@ -352,7 +352,7 @@ Lemma apply_pre sl X h f vf k m h1 r w :
   apply_fresh3_with run3_safe D (rs_side ge R) h f k m h1 r /\ rpost_good sl X h1 r w.
 Proof.
 move=> [x [Hx [Hvx Hfx]]] Hs Hg Hf Haf Happ.
-destruct Haf as [h0 ws c h1 r Hsub Hfr Hlen Hm Hcl Hrun]; subst m.
+destruct Haf as [h0 ws c h1 r Hsub Hhp Hfr Hlen Hm Hcl Hrun]; subst m.
 have Hs0 := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
 have Hg0 := rgood_weaken _ _ _ Hsub Hg.
 have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs0.
@@ -414,7 +414,7 @@ Proof.
 move=> [x [Hx [Hvx Hfx]]] Hs Hg Hf Ha.
 have {Ha} Haf : apply_fresh3 D (rs_side ge R) h w k 1 h' r by inversion Ha.
 have Haf' := Haf.
-destruct Haf' as [h0 ws c h1 r Hsub Hfr Hlen Hm Hcl Hrun].
+destruct Haf' as [h0 ws c h1 r Hsub Hhp Hfr Hlen Hm Hcl Hrun].
 have [l [Ex Hl]] := vrel_cofix_inv _ _ _ _ _ _ _ _ _ _ _ _ Hvx; subst x.
 case: ws Hfr Hlen Hrun => [|wx [|? ?]] // Hfr _ Hrun.
 have Hs0 := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
@@ -483,7 +483,7 @@ have Hlv : fgn_live fw gd h0 (apply_state (rs_stop R) (Values.Vref l) [xf] [] (s
   move=> y /=.
   by case=> [<-|[<-|[<-|[<-|[]]]]] //; inversion Hfxs. }
 split.
-  apply: aw_cofix; econstructor; [exact: Hsub|exact: Hfr|by []|exact: Hm|exact: Hcl|split=> //].
+  apply: aw_cofix; econstructor; [exact: Hsub|exact: Hhp|exact: Hfr|by []|exact: Hm|exact: Hcl|split=> //].
   have [_ [_ [_ [_ Hgd]]]] := Hg0.
   exact: (reentry_pre ge D G R na (sn_m X) (apply_st (rs_side ge R) c w [wx] h0) _ _ HR Hpre
     Hgd Hload Hb Hgs Hh).
