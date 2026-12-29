@@ -2647,20 +2647,172 @@ all: have [s1 [Hs1 Hm1]] := const_inst_prefix (off:=off) ge c gd lpos ak sl _ _ 
 Qed.
 
 (** The array cases of [back_eval]. *)
-(* lot E *)
 Lemma back_parray n ρ args def :
   Forall (fun t => forall ρ, B_eval n ρ t) args -> (forall ρ, B_eval n ρ def) ->
   B_eval n ρ (Lparray args def).
-Proof using.
-Admitted. (* INTERFACE: to prove *)
+Proof using Hcs UB GG.
+move=> IHargs IHdef Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi
+  Hnp Htr Hsh Hfin.
+have Hnd : ~ wrong sl ρ def by move=> H; apply: Hnw; apply: w_parray_def.
+have Hna : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_parray_args.
+move: Hwf => /= /andP [Hwa Hwd].
+rw /= in Hc; case Eav: (as_value args) Hc => [cs|] Hc.
+- (* constant elements: they evaluate, and the default is compiled first *)
+  have [vs Hvs] : exists vs, eval_args_sl sl ρ args vs.
+    clear -Eav; elim: args cs Eav => [|a args IH] cs /=; first by exists []; constructor.
+    case Ea: (match a with Lint t => Some (SCint t) | Luint i => Some (SCuint i)
+      | Lval c => Some c | _ => None end) => [c0|] //.
+    case Er: (as_value args) => [cs'|] // _.
+    have [vs Hvs] := IH _ Er.
+    have [v Hv] : exists v, eval_sl sl ρ a v.
+      by case: a Ea => //= [t|c1|i] _; eexists; [apply: sl_int|apply: sl_val|apply: sl_uint].
+    by exists (v :: vs); constructor.
+  apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+  apply bind_inv in Hc as [lbl [st2 [E2 Hc]]].
+  apply bind_inv in Hc as [[] [st3 [E3 Hc]]].
+  apply bind_inv in Hc as [[] [st4 [E4 Hc]]].
+  apply bind_inv in Hc as [c1 [st5 [E5 Hc]]].
+  have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+  have [_ Hok2] := mono_new_label _ _ _ E2 Hok1.
+  have [_ Hok3] := mono_set_max_stack_size _ _ _ _ E3 Hok2.
+  have [_ Hok4] := mono_set_max_stack_size _ _ _ _ E4 Hok3.
+  move: E5; rw /compile_structured_constant => E5.
+  apply bind_inv in E5 as [[] [st6 [E6 E7]]]; case: E7 => Ec1 Est5; subst c1 st5.
+  have [_ Hok5] := mono_set_max_stack_size _ _ _ _ E6 Hok4.
+  have [vd Hd] := IHdef ρ Hnd W1 md r sz _ code st6 st' FV tt s R HW Hmd Hwd Hc Hok5 Hpre Hfuns Hcenv Hm
+    Henv Hsi ltac:(exact: npops0) (tail_ret_none (Kpush :: _) sz erefl) (shape_none (Kpush :: _) R erefl)
+    Hfin.
+  by eexists; apply: sl_parray Hvs Hd.
+- (* the default, then the elements as in [back_makeblock_gen] *)
+  apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+  apply bind_inv in Hc as [[] [st2 [E2 Hc]]].
+  apply bind_inv in Hc as [[] [st3 [E3 Hc]]].
+  apply bind_inv in Hc as [c1 [st4 [E4 Hc]]].
+  have Hne : args <> [] by move=> E; rw E in Eav.
+  move: E4; rw (_ : (#|args| =? 0) = false); first by apply/Nat.eqb_neq => /length_zero_iff_nil.
+  rw comp_args_loop => E4.
+  have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+  have [_ Hok2] := mono_set_max_stack_size _ _ _ _ E2 Hok1.
+  have [_ Hok3] := mono_set_max_stack_size _ _ _ _ E3 Hok2.
+  have [Hle4 Hok4] := mono_args_loop (compile_lam (gmode md) r) _ 0 args _
+    (fun a d c _ => compile_lam_mono _ r a d c) _ _ _ E4 Hok3.
+  have [Hle5 _] := compile_lam_mono _ _ _ _ _ _ _ _ Hc Hok4.
+  have [vd Hd] := IHdef ρ Hnd W1 md r sz _ code st4 st' FV tt s R HW Hmd Hwd Hc Hok4 Hpre Hfuns Hcenv Hm
+    Henv Hsi ltac:(exact: npops0) (tail_ret_none (Kpush :: _) sz erefl) (shape_none (Kpush :: _) R erefl)
+    Hfin.
+  have := (proj1 sim) _ _ _ Hd W1 HW md r sz _ code st4 st' FV tt s R Hmd Hwd Hc Hok4 Hpre
+    Hfuns Hcenv Hm Henv Hsi ltac:(exact: npops0) (tail_ret_none (Kpush :: _) sz erefl).
+  rw /PostW /= => -[W2 [w [s1 [HW2 [Hs1 [Hvw [Hsi1 Hm1]]]]]]].
+  have [s2 [Hs2 Hm2]] := advance ge c gd lpos _ _ _ _ _ Hm1 erefl erefl.
+  set R2 := set_sp _ _ in Hm2.
+  have Henv2 : env_relW W2 ρ r (sz + 1) FV R2.
+    by apply: (env_rel_push W2 _ _ _ _ R R2 [SVal w] _ Hcenv erefl erefl (le_n _)
+                (env_mono _ _ _ _ _ _ _ HW2 Henv)).
+  have Ed : S sz + (#|args| - 1) - (0 + #|args| - 1) = sz + 1 by lia.
+  have [vs Hvs] := back_args_of _ _ IHargs ρ Hna W2 md r _ 0 _ c1 st3 st4 FV (tt + 1) s2 R2
+    (wle_trans _ _ _ HW HW2) Hmd Hwa Hne E4 Hok3 (prefix_le _ _ _ Hle5 Hpre) (funs_le _ _ Hle5 Hfuns)
+    ltac:(lia) ltac:(rw Ed; exact: (cenv_ok_push r sz tt 1 Hcenv)) Hm2 ltac:(by rw Ed) Hsi1
+    erefl isT (fin_star _ _ _ _ _ Hfin (Dyn.gstar_trans _ _ _ _ _ Hs1 Hs2)).
+  by eexists; apply: sl_parray Hvs Hd.
+Qed.
 
-(* lot E *)
 Lemma back_camlprim n ρ kn u op args :
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
   (forall m, n = S m -> forall ρ t, B_eval m ρ t) ->
   Forall (fun t => forall ρ, B_eval n ρ t) args -> B_eval n ρ (Lcamlprim kn u op args).
-Proof using.
-Admitted. (* INTERFACE: to prove *)
+Proof using Hcs UB GG.
+move=> _ He IHargs Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi
+  Hnp Htr Hsh Hfin.
+case: args IHargs Hnw Hwf Hc => [|p args] IHargs Hnw Hwf Hc; first by case: Hnw; apply: w_camlprim_nil.
+move: Hwf => /= /andP [/andP [/Nat.eqb_eq Hn /andP [Hwp Hwa]] Hwu].
+move/Forall_cons_iff: IHargs => [_ IHas].
+have Hna : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_camlprim_args.
+rw /= in Hc.
+apply bind_inv in Hc as [[] [st0 [E0 Hc]]].
+apply bind_inv in Hc as [[jump cont1] [st1 [E1 Hc]]].
+apply bind_inv in Hc as [lbl [st2 [E2 Hc]]].
+apply bind_inv in Hc as [cg [st3 [E3 Hc]]].
+apply bind_inv in Hc as [cp [st4 [E4 Hc]]].
+apply bind_inv in Hc as [[] [st5 [E5 Hc]]].
+have [L0 Hok0] := mono_set_max_stack_size _ _ _ _ E0 Hok.
+have [L1 Hok1] := mono_make_branch _ _ _ _ E1 Hok0.
+have [L2 Hok2] := mono_new_label _ _ _ E2 Hok1.
+have [L3 Hok3] : st_le st2 st3 /\ fv_ok st3.
+{ move: E3; rw /compile_get_global; case: (u) => [|l0 u0] E3.
+  - apply bind_inv in E3 as [[] [st6 [E6 E7]]]; case: E7 => _ <-.
+    exact: mono_set_max_stack_size _ _ _ _ E6 Hok2.
+  - exact: mono_compile_constant _ _ _ _ [] _ _ (fun _ H => match H with end) _ _ _ E3 Hok2. }
+have [L4 Hok4] := compile_lam_mono _ _ _ _ _ _ _ _ E4 Hok3.
+have [L5 Hok5] := mono_push_fun _ _ _ _ E5 Hok4.
+have Hne : args <> [] by move=> E; move: Hn; rw E; case: (op).
+cbv beta in Hc; rw comp_args_loop in Hc.
+have [L6 _] := mono_args_loop (compile_lam (gmode md) r) _ 0 args _
+  (fun a d c _ => compile_lam_mono _ r a d c) _ _ _ Hc Hok5.
+(* the arguments evaluate *)
+have Ed : sz + (#|args| - 1) - (0 + #|args| - 1) = sz by lia.
+have [vs Hvs] := back_args_of _ _ IHas ρ Hna W1 md r _ 0 _ code st5 st' FV tt s R HW Hmd Hwa Hne Hc Hok5
+  Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi erefl isT Hfin.
+have Hvs_ok := ok_of_args_sl _ _ _ Hvs.
+case Ex: (existsb L.is_closure_val (firstn (L.arr_ntested op) vs)).
+2: { case Ev: (ArrOps.arr_eval L.val_int L.val_arr op vs) => [res|].
+     - by eexists; apply: sl_camlprim Hvs _ Ev; rw Ex.
+     - by case: Hnw; apply: w_camlprim_stuck Hvs_ok _ Ev; rw Ex. }
+(* a tested argument is closure-like: the fallback code *)
+have Hu : u <> [] by move=> Eu; apply: Hnw; apply: w_camlprim_const Hvs_ok Ex (or_introl Eu).
+have Hg : G kn = Some BCconstant.
+  by case Eg: (G kn) => [[]|]; try (exfalso; apply: Hnw;
+    apply: w_camlprim_const Hvs_ok Ex (or_intror _); rw Eg; discriminate).
+have Hall : Forall (fun v => (forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) /\ ~ slot sl v)
+    (firstn (L.arr_ntested op) vs).
+{ apply/Forall_forall => v Hin; split.
+  - move=> ρ' defs i Ev; apply: Hnw; apply: w_camlprim_fix Hvs_ok _.
+    by apply/Exists_exists; exists v; split => //; exists ρ', defs, i.
+  - move=> Hs; apply: Hnw; apply: w_camlprim_slot Hvs_ok _.
+    by apply/Exists_exists; exists v. }
+have [u' Hi] := inst_eval_total _ _ u Hmd Hwu.
+have Hlen := eval_args_sl_length _ _ _ Hvs.
+have [V1 [w [ws [s1 [HV1 [Hs1 [Hf [Hsi1 Hm1]]]]]]]] := (proj1 (proj2 sim)) _ _ _ Hvs W1 HW md r _ 0 _
+  code st5 st' FV tt s R Hmd Hwa Hne Hc Hok5 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi
+  erefl isT.
+rw /= in Hm1.
+move: (st_store s1) Hsi1 Hm1 => σ1 Hsi1 Hm1.
+have [q [Es1 Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm1 erefl.
+subst s1.
+move: Hpl => /placed_app [Hpl1 Hpl2].
+have [id [Hid Hd]] := decode_camlcall ge c gd lpos _ _ q Hpl1.
+have Hk : #|ws| = PrimArray.camlcall_nargs (PrimArray.camlcall_of_arr_op op) - 1.
+  by rw PrimArray.camlcall_nargs_op -Hn Hlen (Forall2_length Hf) /=; lia.
+have Hya : existsb is_accu
+    (firstn (PrimArray.camlcall_ntested (PrimArray.camlcall_of_arr_op op)) (w :: ws)) = true.
+  rw (_ : PrimArray.camlcall_ntested _ = L.arr_ntested op); first by case: (op).
+  exact: existsb_closure_is_accu Hf Ex Hall.
+have Hin : In (Klabel lbl :: Kpush :: cp) (cs_funs st').
+  have [_ [[fs Efs] _]] := L6; rw Efs; apply/in_or_app; right.
+  by move: E5; rw /push_fun => -[<-]; left.
+have [q0 Hpl0] := Funs_In ge c gd lpos _ _ Hfuns Hin.
+move: Hpl0; rw emit_code_step /= => -[Hq0 Hpl0].
+set Rj := mkRegs (map SVal ws ++ r_sp R) w (r_env R) (r_extra R) σ1.
+have Hstep : step_rel c gd (at_pc (Cpos q) Rj) (Continue (at_pc (Cpos q0) Rj)).
+  rw /at_pc /= -Hq0; eapply SR_camlcall_accu; [exact: Hd|rw -Hk; exact: pop_vals_map|exact: Hya].
+have [m [Em Hfm]] := fin_plus _ _ _ _ _ _ Hfin Hs1 Hstep
+  ltac:(by eapply Dyn.gdyn_safe; [exact: Hd| |pend]).
+(* the type parameter evaluates, after the jump *)
+have [s2 [Hs2 Hm2]] := advance ge c gd lpos _ _ _ _ _ (code_at _ _ Rj Hpl0 ltac:(pend)) erefl erefl.
+set R2 := set_sp _ _ in Hm2.
+have Hnw' : S #|ws| = ArrOps.arr_nargs op by rw -Hn Hlen (Forall2_length Hf).
+have Henv2 : env_relW V1 ρ r (sz + ArrOps.arr_nargs op) FV R2.
+  rw -Hnw' (_ : S #|ws| = #|map SVal (w :: ws)|); first by rw /= length_map.
+  apply: (env_rel_push V1 _ _ _ _ R R2 _ _ Hcenv _ erefl (le_n _)
+            (env_mono _ _ _ _ _ _ _ HV1 Henv)).
+  done.
+have L46 := st_le_trans _ _ _ L5 L6.
+have [vp Hp] := He m Em ρ p (fun H => Hnw (w_camlprim_param _ _ _ _ _ _ _ Hvs_ok Ex H))
+  V1 md r _ _ cp st3 st4 FV (tt + ArrOps.arr_nargs op) s2 R2 (wle_trans _ _ _ HW HV1) Hmd
+  Hwp E4 Hok3 (prefix_le _ _ _ L46 Hpre) (funs_le _ _ L46 Hfuns) (cenv_ok_push _ _ _ _ Hcenv) Hm2
+  Henv2 Hsi1 ltac:(exact: npops0) (tail_ret_none (Kpush :: _) _ erefl) (shape_none (Kpush :: _) R2 erefl)
+  (fin_star _ _ _ _ _ Hfm Hs2).
+by eexists; apply: sl_camlprim_accu Hp Hvs Ex Hall Hu Hg Hi.
+Qed.
 
 Lemma back_eval n :
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
