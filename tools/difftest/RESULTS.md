@@ -1,4 +1,4 @@
-# difftest results (2026-12-24)
+# difftest results (2026-12-29)
 
 `scripts/difftest.sh` (all of `tools/difftest/corpus/*.v`): the extracted
 compiler model and optimiser against Rocq's `Vmbytegen`/`Vmemitcodes` and
@@ -28,10 +28,14 @@ extracted compiler's glue: the same counts, here and for `scripts/convdiff.sh`
 | `Int63.v` | 79 | 79 | 0 | **0** | 79 (7) | 0 | 0 |
 | `Int63Carry.v` | 31 | 31 | 0 | **0** | 31 (2) | 0 | 0 |
 | `Univ.v` | 45 | 44 | 1 | **0** | 44 (2) | 1 | 0 |
-| **Total** | **513** | **512** | **1** | **0** | 512 (71) | 1 | 9 |
+| `Parray.v` | 92 | 92 | 0 | **0** | 92 (12) | 0 | 0 |
+| **Total** | **605** | **604** | **1** | **0** | 604 (83) | 1 | 9 |
 
 `Univ.v` also tests the compiled bodies of 62 constants (`[body]` lines,
-below).
+below), `Parray.v` those of 16.
+
+Re-run on 2026-12-29 with primitive arrays in the model: the other files
+give the same counts as on 2026-12-24.
 
 ## The model's own translation of cofixpoints and lets (`[translation]`)
 
@@ -195,6 +199,43 @@ EXACT and `alias_applied` AGREEs.
 Mutation check: mapping Rocq's `Int63add` to the model's `Int63sub` and
 back (in `vmcdiff.ml`'s `model_prim_op`, not committed) gives 22 DIFF of
 the code and 21 of the translation, every term with `add` or `sub`.
+
+## Primitive arrays (`Parray.v`, 2026-12-29)
+
+Literals (`Lparray`) and the six operations on arrays (`Lprim` of a
+`caml_prim`, the model's `Lcamlprim`), compiled by the model from
+genlambda's lambda term: **92 terms, 92 EXACT, 0 SKIP**, optimiser 92 same
+(12 changed by the pass); the model's own translation (`[translation]`:
+literals quoted as `tPrim`, the six operations as axioms polymorphic in
+one universe, entered in `pt_arr_op`, `pt_array` filled from
+`retro_array`): **84 terms, 84 EXACT**; bodies of 16 constants
+(`VMCDiffBody`, 10 universe-polymorphic): code 16 EXACT, `ctable` 16
+EXACT. The 8 terms without a translation line have no literal or
+operation of their own (they name a constant that has one: `fill`,
+`myget`, `pget`, ...; `max_length` is a constant whose body is an integer
+literal).
+
+The terms: literals whose elements are values (integers, constant
+constructors, pre-built blocks; the empty literal; a non-constant
+default), compiled to the blob (`val 0{...}`, the `Const_blob` of the
+model), MAKEBLOCK2 0, MAKEBLOCK1 0 and CHECKCAMLCALL1 on its own label;
+literals with variables, applications, constructors of variables,
+functions, types and sorts as elements, nested literals (three levels),
+300 non-constant elements (MAKEBLOCK 300 0), literals under binders and
+in lets; each operation on literals, variables and axioms, `make` of
+2^63-1, `get` out of bounds, chains of operations, arrays of arrays, an
+open element type; partial applications (the eta-expansion, from no
+argument to all but one) and over-applications (`t.[0] 5`); aliases of
+`get` and `length @{int}` (compiled as defined constants, not aliases,
+as for the integer operations); operations and literals in scrutinees,
+branches and return types of matches, in mutual and inline fixpoints, in
+a cofixpoint; universe-polymorphic constants over `array@{u}` (the
+fallback gets the operation at the bound instance, SUBSTINSTANCE),
+called at a closed instance.
+
+Mutation check: exchanging `get` and `set` in the plugin's translation of
+genlambda's operations (`model_arr_op`, not committed) gives 27 DIFF of
+the code, 27 of the translation and 7 of the bodies.
 
 ## SKIP
 

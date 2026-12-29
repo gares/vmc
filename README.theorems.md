@@ -955,9 +955,10 @@ What is trusted rather than proved is checked mechanically where possible:
 - **The compiler model.** [scripts/difftest.sh](scripts/difftest.sh)
   extracts the Rocq compiler model and compares its bytecode, and its
   optimiser, with Rocq's `Vmbytegen`, `Vmemitcodes` and `Genlambda.optimize`
-  on a corpus of 513 terms and 62 constant bodies
+  on a corpus of 605 terms and 78 constant bodies
   ([tools/difftest/corpus/](tools/difftest/corpus/README.md)), universe-polymorphic
-  constants and non-cumulative universe-polymorphic inductive types included.
+  constants, non-cumulative universe-polymorphic inductive types and
+  primitive arrays included.
   Every term the model handles gives the same code (it skips one, whose
   inductive type is cumulative)
   ([results](tools/difftest/RESULTS.md)).
