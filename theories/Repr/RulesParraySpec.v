@@ -12,7 +12,10 @@
       [accu], the [k - 1] stack arguments popped and [pc] past the slot.
     - [ccall_step prog gdp k nt σ σ']: the step of a handler that tests the
       first [nt] arguments: if one of them is an accumulator, the jump
-      [pc += *pc] ([cc_accu]); otherwise [ccall_call] ([cc_call]). *)
+      [pc += *pc] ([cc_accu]); otherwise [ccall_call] ([cc_call]).
+    - [ccall_specialize], [ccall_destruct], [ccall_refine]: the parts of the conditional
+      preconditions whose test the context decides (for the handlers, and
+      for the loop, LoopParray.v). *)
 From Stdlib Require Import ssreflect.
 From Stdlib Require Import ZArith Lia.
 From stdpp Require Import base list gmap.
@@ -45,3 +48,37 @@ Inductive ccall_step (prog : list Z) (gdp : iroots) (k nt : nat) : state → sta
     Forall (λ w, is_accu_word h w = Some false) (take nt (a :: stk)) →
     ccall_call prog gdp k (St pc stk a e x h) σ' →
     ccall_step prog gdp k nt (St pc stk a e x h) σ'.
+
+(** The preconditions of the handlers are conditional on the tests: use
+    those whose condition the context holds. *)
+Ltac ccall_specialize :=
+  repeat match goal with
+  | H : ?P → _ |- _ =>
+      lazymatch type of P with Prop => idtac end;
+      let HP := fresh "HP" in assert P as HP by assumption; specialize (H HP); clear HP
+  end.
+
+Ltac ccall_destruct :=
+  ccall_specialize;
+  repeat match goal with
+  | H : ∃ _, _ |- _ => destruct H
+  | H : _ ∧ _ |- _ => destruct H
+  end.
+
+(** The same, then the operands and the lengths of the bytecode read. *)
+Ltac ccall_refine :=
+  ccall_destruct;
+  repeat match goal with
+  | H : operand _ _ = Some _ |- _ => apply operand_inv in H; destruct H
+  end;
+  repeat match goal with
+  | H1 : ?l !! ?i = Some ?v1, H2 : ?l !! ?i = Some ?v2 |- _ =>
+      lazymatch v1 with v2 => fail | _ => idtac end;
+      let E := fresh "E" in
+      assert (E : v1 = v2) by congruence; clear H2; try subst v2; try subst v1
+  end;
+  repeat match goal with
+  | H : ?l !! ?i = Some _ |- _ =>
+      lazymatch goal with _ : (i < length l)%nat |- _ => fail | _ => idtac end;
+      pose proof (lookup_lt_Some _ _ _ H)
+  end.

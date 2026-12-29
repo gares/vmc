@@ -28,12 +28,13 @@ From VMC.Repr Require Import RulesInt63GSpec.
 From VMC.Repr Require Import RulesParraySpec.
 From VMC.Repr Require Import LoopCofix.
 From VMC.Repr Require Import LoopInt63.
+From VMC.Repr Require Import ModelParrayStep.
+From VMC.Repr Require Import LoopParray.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesFix.
-From VMC.Repr Require Import RulesParrayLoop.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_loop.c]. *)
@@ -55,8 +56,8 @@ Section proof_dispatch_5.
     typed_function (impl_dispatch_5 global_rocq_bad_opcode global_rocq_check_stack global_step_APPLY1 global_step_APPLY2 global_step_APPLY3 global_step_APPLY4 global_step_APPTERM global_step_APPTERM1 global_step_APPTERM2 global_step_APPTERM3) (type_of_dispatch_5 ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "dispatch_5" ([[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
-    prepare_parameters (prog0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n).
+    start_function "dispatch_5" ([[[[[[[[[[[[[[prog0 lit0] acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
+    prepare_parameters (prog0 lit0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (
@@ -65,8 +66,8 @@ Section proof_dispatch_5.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "dispatch_5" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_loop_pre_pi.
-    all: try by vm_loop_post_pi.
+    all: try by vm_loop_pre_pa.
+    all: try by vm_loop_post_pa.
     all: print_sidecondition_goal "dispatch_5".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "dispatch_5".
   Qed.

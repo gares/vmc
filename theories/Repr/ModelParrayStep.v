@@ -117,7 +117,9 @@ Definition camlcall_ops : list opcode :=
 
 Definition loop_ops_pa : list opcode := loop_ops_pi ++ camlcall_ops.
 
-(** The conditions of the C code: those of [c_ok_pi] (none on a call). *)
+(** The conditions of the C code: those of [c_ok_pi], and on a call the
+    stack arguments, which the C reads before the tests decide, and the
+    words it tests, which [Is_accu] reads ([arr_tested]). *)
 Definition c_ok_pa (prog : list Z) (op : opcode) (σ : state) : Prop :=
   c_ok_pi prog op σ ∧
   ∀ k nt, camlcall_kn op = Some (k, nt) →
