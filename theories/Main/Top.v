@@ -30,16 +30,16 @@
     ([rocq_interprete_slice] in c/src/vm_loop.c): if it returns, its
     postcondition gives an L3 run ([vr_run]) to a final state with the
     result ([vr_final]). [vr_run] is a run of the machine with the
-    cofixpoint and primitive integer handlers ([ModelInt63.vm_step_pi]),
-    the machine the C loop is verified against (Repr/LoopInt63.v); a run
-    of the machine without them ([Model.vm_step_full]) is one too
-    ([ModelCofix.rtc_vm_step_full_co], [ModelInt63.rtc_vm_step_co_pi]). The conversion test enters through its model on
+    handlers of cofixpoints, primitive integers and primitive arrays
+    ([ModelParrayStep.vm_step_pa], with the ghost table [clit] of the
+    array literals of the code), the machine the C loop is verified
+    against. The conversion test enters through its model on
     words ([ConvL3.conv3], the model of kernel/vconv.ml). Each time the
     test re-enters the machine, that re-entry is an L3 run too.
 
     ** Not part of this theorem
 
-    - Calling the C loop needs its precondition [ModelInt63.vm_safe_pi].
+    - Calling the C loop needs its precondition [ModelParrayStep.vm_safe_pa].
       [Main.side_pre_pi] proves it for a loaded compiled program, from
       decidable static checks on the bytecode and L1 termination;
       VmSafeConv.v proves it at the re-entries of the conversion test.
@@ -91,7 +91,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Emit Bytegen SimCompile Sim SimProgram.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Lambda Require Import Translate Optimize Denote Ctable CtableSound VmInv Conv.
@@ -174,7 +174,7 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
   (** The C call returned: the postcondition of [rocq_interprete_slice]
       (c/src/vm_loop.c) is an L3 run of the verified handlers and
       garbage collections from [σ0] to [σ1], where STOP returns [r]. *)
-  vr_run : relations.rtc (ModelInt63.vm_step_pi (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
+  vr_run : relations.rtc (ModelParrayStep.vm_step_pa (pg_code (rs_P ge R)) (Machine.clit (pg_code (rs_P ge R))) (rs_acc R) (rs_gdp R)) σ0 σ1;
   vr_final : Model.final (pg_code (rs_P ge R)) σ1 r;
   (** The code is compiled in the mode of the main program
       ([~uinstance:Global], vmbytegen.ml): the universe variables of the

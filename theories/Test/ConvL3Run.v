@@ -30,15 +30,15 @@ Hypothesis makeaccu_ok : ∀ n p, makeaccu n = Some p → sd_makeaccu S n = Some
 
 (** [interprete] from [σ]: the heap at STOP and the accumulator. *)
 Definition run_st (σ : state) : option (heap * word) :=
-  match exec_run (sd_prog S) (sd_acc S) (sd_gdp S) fuel σ with
+  match exec_run (sd_prog S) (sd_lit S) (sd_acc S) (sd_gdp S) fuel σ with
   | Some σ' => Some (st_heap σ', st_accu σ')
   | None => None
   end.
 
 Lemma run_st_ok σ h r : run_st σ = Some (h, r) → run3 S σ h r.
 Proof using Type.
-  rw /run_st. case E: (exec_run _ _ _ _ σ) => [σ'|] // [<- <-].
-  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ E. exists σ'. by split.
+  rw /run_st. case E: (exec_run _ _ _ _ _ σ) => [σ'|] // [<- <-].
+  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ _ E. exists σ'. by split.
 Qed.
 
 (** The fresh variables of levels [k .. k + m - 1], in new blocks. *)

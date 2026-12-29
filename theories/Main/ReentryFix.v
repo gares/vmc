@@ -28,7 +28,7 @@ From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice VrelMono Reentry.
 From stdpp Require relations.
@@ -284,7 +284,7 @@ Theorem fixtype_reentry_l3 sl lam gdp X md ρ defs i lbls tcs FVT fvs j d tc v r
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
                (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest
                   (sn_sto X)))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
@@ -325,7 +325,7 @@ Theorem cofixtype_reentry_l3 sl lam gdp X md ρ defs i lbls tcs FVT fvs l0 lb j 
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
                (fixtype_state tc (cofix_clos (prog_lpos ge lam) #|defs| l0 fvs tcs lb) rest
                   (sn_sto X)))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\

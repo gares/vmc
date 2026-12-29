@@ -1,7 +1,7 @@
 (** * The foreign words of the live values stay inert along a run
 
     The keys of the foreign values of a reading are [inert] ([fgn_inert],
-    Refine/ReprGood.v). Along a run of [vm_step_pi] that refines an L2 run,
+    Refine/ReprGood.v). Along a run of [ModelParrayStep.vm_step_pa] that refines an L2 run,
     this holds of the live part of the L2 state: the accumulator, the
     environment, the stack and the cells reached from them and from the
     global data ([lreach]). The machine creates no foreign value, a
@@ -15,8 +15,8 @@ From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine ForeignKeys.
 From VMC.Refine Require ForeignKeysRepr.
-From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63 Loop.
-From VMC.Refine Require Import Repr Sim SimFix SimSwitch SimCofix SimInt63 ReprGood.
+From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63 ModelParrayStep Loop ParrayWords RulesParraySpec.
+From VMC.Refine Require Import Repr Sim SimFix SimSwitch SimCofix SimInt63 SimParray ReprGood.
 
 Module M := VMC.Machine.Machine.
 Coercion M.cwords : M.code >-> list.
@@ -763,35 +763,188 @@ Section run.
     - move=> l [b /map_lookup_filter_Some [_ HX]]. exact: live_set_lreach.
   Qed.
 
+  (** The foreign words of a reading are blocks of the heap, if pointers. *)
+  Lemma fkeys_some m h v w : repr_val m h v w →
+    ∀ j b0, In j (fkeys v) → fw j = WPtr b0 → is_Some (h !! b0).
+  Proof using.
+    have Hfs : ∀ fs (ws : list word), Forall2 (λ v w, ∀ j b0, In j (fkeys v) → fw j = WPtr b0 → is_Some (h !! b0)) fs ws →
+        ∀ j b0, In j (flat_map fkeys fs) → fw j = WPtr b0 → is_Some (h !! b0).
+    { move=> fs ws HF j b0 /in_flat_map [y [/list_elem_of_In /list_elem_of_lookup [i Hi] Hj]] E.
+      case: (Forall2_lookup_l _ _ _ _ _ HF Hi) => u [_ Hu]. exact: Hu _ _ Hj E. }
+    move=> H. elim/repr_val_ind': H
+      => [n|t|t fs b ws' Hb _ _ IH Hn|cp info env b c ws' Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
+         |cps env i b cs ws' Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n
+         |es d b ws' wd Hb _ IH _ IHd Hn|op b Hb Hn] j b0 //=.
+    - exact: (Hfs _ _ IH).
+    - exact: (Hfs _ _ IH).
+    - move=> [<-|[]] E. move: Hk. rw E => -[[bl [Hbl _]] _]. by exists bl.
+    - exact: (Hfs _ _ IH).
+    - move=> /in_app_iff [Hj|Hj]; [exact: (Hfs _ _ IH _ _ Hj)|exact: IHd].
+  Qed.
+
+  (** A step to a state [σ'] represented in a heap that agrees with [h] on
+      the blocks of both. *)
+  Lemma live_agree m σ' s' h :
+    repr_state acc_pc fw m σ' s' → repr_gd m (st_heap σ') →
+    (∀ b, is_Some (h !! b) → is_Some (st_heap σ' !! b) → st_heap σ' !! b = h !! b) →
+    (∀ v, In v (root_vals s' ++ gd) → fgn_inert fw h v) →
+    (∀ l c, lreach gd s' l → nth_error (M.st_store s') l = Some c → fgn_cell fw h c) →
+    fgn_live fw gd (st_heap σ') s' ∧ Forall (fgn_inert fw (st_heap σ')) gd.
+  Proof.
+    move=> Hr Hgd Hag Hv Hc.
+    have Hval : ∀ v w, repr_val m (st_heap σ') v w → fgn_inert fw h v → fgn_inert fw (st_heap σ') v.
+    { move=> v w Hvw Hf j Hj. apply: (inert_keep h _ _ (Hf _ Hj)) => b0 Eb. apply: Hag.
+      - move: (Hf _ Hj). rw Eb => /inert_some [bl Hbl]. by exists bl.
+      - exact: fkeys_some Hvw _ _ Hj Eb. }
+    case: (rooted_of _ _ _ Hr Hgd) => Hro _.
+    have Hroot : ∀ v, In v (root_vals s' ++ gd) → fgn_inert fw (st_heap σ') v.
+    { move=> v Hin. case: (Hro _ Hin) => [E|[w [_ Hvw]]]; last exact: Hval Hvw (Hv _ Hin).
+      move=> j /ForeignKeysRepr.leaves_fkeys. by rw E. }
+    split; last first.
+    { apply/Forall_forall => v /list_elem_of_In Hin. apply: Hroot. apply/in_app_iff. by right. }
+    split; first by move=> v Hin; apply: Hroot; apply/in_app_iff; left.
+    move=> l c Hl Hcl. case: (Hc _ _ Hl Hcl) => Ha Hs.
+    case: (lreach_rooted _ _ _ _ _ Hro (rs_store _ _ _ _ Hr) Hl) => b [_ [_ Hu]].
+    split.
+    - case: (Hu _ Hcl (cell_atom c) (or_introl erefl)) => u [_ Hyu]. exact: Hval Hyu Ha.
+    - move=> y Hy. case: (Hu _ Hcl y (or_intror (proj1 (list_elem_of_In _ _) Hy))) => u [_ Hyu].
+      exact: Hval Hyu (Hs _ Hy).
+  Qed.
+
+  Lemma live_keep m σ h' s s' :
+    repr_state acc_pc fw m σ s → repr_gd m (st_heap σ) →
+    keep (st_heap σ) h' (st_roots σ ++ ir_list gdp) → M.step prog gd s = Some (M.Continue s') →
+    fgn_live fw gd (st_heap σ) s → Forall (fgn_inert fw (st_heap σ)) gd →
+    fgn_live fw gd h' s' ∧ Forall (fgn_inert fw h') gd.
+  Proof.
+    move=> Hr Hgd K Hst Hl Hg. case: (rooted_of _ _ _ Hr Hgd) => Hro _.
+    case: (transfer _ _ _ _ _ Hro (rs_store _ _ _ _ Hr) K Hl Hg) => Hfk Hfg.
+    have Hfk' := FK.fk_step _ _ _ Hfg _ _ Hfk Hst.
+    case: (live_of_fk h' _ _ _ Hfk' Hfg (λ k H, H)) => _ [? ?]. by split.
+  Qed.
+
+  Lemma arr_call_sub op h1 ws w h2 : arr_call_result op h1 ws w h2 → h1 ⊆ h2.
+  Proof using.
+    rw arr_call_result_unseal /arr_call_result_def.
+    case: arr_eval_words => [[v|i|l d]|] //; try (move=> [_ ->]; reflexivity).
+    case=> [[_ [_ ->]]|[_ [b [Hb [_ ->]]]]]; [reflexivity|exact: insert_subseteq].
+  Qed.
+
+  Lemma ccall_keep k nt σ σ' : ccall_step prog gdp k nt σ σ' →
+    keep (st_heap σ) (st_heap σ') (st_roots σ ++ ir_list gdp).
+  Proof using.
+    case=> [pc stk a e x h w ofs _ _ _|pc stk a e x h σ'' _ Hc]; first (apply: keep_sub; reflexivity).
+    inversion Hc as [? ? ? ? ? ? n bg gbl wf op h1 w h2 _ _ _ _ _ _ _ _ _ Hcol Hres]; subst.
+    move=> b0 Hr Hi /=. case: (collect_reach _ _ _ _ _ Hcol (λ _ H, H) Hr) => E _.
+    case: (inert_some _ _ Hi) => bl Hbl. rw Hbl. rw Hbl in E. exact: lookup_weaken E (arr_call_sub _ _ _ _ _ Hres).
+  Qed.
+
+  Lemma mkparray_step pc sp accu env extra sto s' :
+    pc ∈ M.clit prog → operand prog pc = Some (Z.of_nat (opcode_number MAKEBLOCK1)) →
+    operand prog (pc + 1) = Some 0 →
+    M.step prog gd (M.mkState (Cpos pc) sp accu env extra sto) = Some (M.Continue s') →
+    ∃ es d p, accu = Vblock 0 [Vblock 0 es; d] ∧ s' = M.mkState p sp (Varray es d) env extra sto.
+  Proof using.
+    move=> Hlit Hop Ht. rw /M.step; cbn [M.st_pc]. rw (decode_mkparray _ _ Hlit Hop Ht).
+    cbn beta iota zeta. rw /M.exec. cbn iota.
+    case: accu => // - [|tp|tp] // [|vel [|dv [|? ?]]] //; case: vel => // - [|?|?] // es [<-].
+    by eexists _, _, _.
+  Qed.
+
+  (** An adoption: the live values of the new state are those of the old
+      one, read in a heap that differs from the old one by deletions and a
+      fresh block. *)
+  Lemma live_adopt m pc stk env x h k war d l b s s' :
+    pc + 1 - 1 ∈ M.clit prog → operand prog pc = Some (Z.of_nat (opcode_number MAKEBLOCK1)) →
+    operand prog (pc + 1) = Some 0 →
+    h !! k = Some (Block 0 [war; d]) → arr_elems h war = Some l →
+    adopt_ok (stk ++ env :: ir_list gdp) h k war d → h !! b = None →
+    repr_state acc_pc fw m (St pc stk (WPtr k) env x h) s → repr_gd m h →
+    M.step prog gd s = Some (M.Continue s') → fgn_live fw gd h s → Forall (fgn_inert fw h) gd →
+    fgn_live fw gd (<[b := Block parray_tag (d :: l)]>
+      (delete k (match war with WPtr ar => delete ar h | _ => h end))) s' ∧
+    Forall (fgn_inert fw (<[b := Block parray_tag (d :: l)]>
+      (delete k (match war with WPtr ar => delete ar h | _ => h end)))) gd.
+  Proof using prog_acc gd_tailcall.
+    move=> Hlit Hop Ht Hk El Hok Hb [/= Hpc' Hst Ha He Hx Hs] Hgd Hstep Hl Hg.
+    case: s Hpc' Hst Ha He Hx Hs Hstep Hl => pc2 sp accu envv extra sto /= Hpc' Hst Ha He Hx Hs Hstep Hl.
+    case: pc2 Hpc' Hstep Hl => [p|] /= Hpc' Hstep Hl; last first.
+    { subst pc. move: Hop. rw prog_acc => -[E]. discriminate E. }
+    subst pc.
+    have Hlit' : p ∈ M.clit prog by move: Hlit; rw Z.add_simpl_r.
+    have [es [dv [p' [Ea Es']]]] := mkparray_step _ _ _ _ _ _ _ Hlit' Hop Ht Hstep. subst accu s'.
+    have Ep : p = p + 1 - 1 by lia. rw Ep in Hop Hstep.
+    have [s'' [[<-] [Hr' Hgd']]] := adopt_refine prog gd acc_pc fw gdp (na := na)
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hlit Hop Ht Hk El Hok Hb Hst Ha He Hx Hgd Hs Hstep.
+    apply: (live_agree _ _ _ h Hr' Hgd').
+    - move=> b0 [bl0 Hb0] /= [bl1]. have Nb : b ≠ b0 by move=> E; subst; congruence.
+      rw lookup_insert_ne // => Hb1. rw Hb1.
+      have Hsub : delete k (match war with WPtr ar => delete ar h | _ => h end) ⊆ h.
+      { etransitivity; first exact: delete_subseteq. case: (war) => *; try reflexivity. exact: delete_subseteq. }
+      by rw (lookup_weaken _ _ _ _ Hb1 Hsub).
+    - move=> v /in_app_iff [[<-|Hv]|Hv].
+      + move=> j Hj. apply: (proj1 Hl (Vblock 0 [Vblock 0 es; dv])); first by left.
+        rw /= app_nil_r. exact: Hj.
+      + apply: (proj1 Hl). by right.
+      + exact: (proj1 (Forall_forall _ _) Hg _ (proj2 (list_elem_of_In _ _) Hv)).
+    - move=> l0 c Hl0 Hc. apply: (proj2 Hl) _ _ _ Hc.
+      elim: Hl0 => [v l1 Hv Hl1|l1 c1 y l2 _ IH Hc1 Hy Hl2]; last exact: lr_cell IH Hc1 Hy Hl2.
+      move: Hv Hl1 => /in_app_iff [[<-|Hv]|Hv] Hl1.
+      + apply: (lr_root _ _ (Vblock 0 [Vblock 0 es; dv])); first by left.
+        move: Hl1 => /=. by rw app_nil_r.
+      + apply: lr_root _ Hl1. right. apply/in_app_iff. by left.
+      + apply: lr_root _ Hl1. apply/in_app_iff. by right.
+  Qed.
+
+  (** The same for a step of the machine with arrays: an adoption, whose
+      blocks are reached from [accu] only ([adopt_ok]), or a call, whose
+      collection roots the whole state. *)
+  Lemma live_step_pa m σ σ' s s' :
+    repr_state acc_pc fw m σ s → repr_gd m (st_heap σ) →
+    step_pa prog (M.clit prog) acc_pc gdp σ σ' → M.step prog gd s = Some (M.Continue s') →
+    fgn_live fw gd (st_heap σ) s → Forall (fgn_inert fw (st_heap σ)) gd →
+    fgn_live fw gd (st_heap σ') s' ∧ Forall (fgn_inert fw (st_heap σ')) gd.
+  Proof using prog_acc gd_tailcall.
+    move=> Hr Hgd [op [Hop Hh]] Hst Hl Hg.
+    move Ef: (fetched σ) Hh => σf Hh. case: Hh Hop Ef.
+    - move=> op1 σ0 σ1 _ Hh Hop E. subst σ0. exact: live_step Hr Hgd (ex_intro _ op1 (conj Hop Hh)) Hst Hl Hg.
+    - move=> pc stk env x h k war d l b Hlit Ht Hk El Hok Hb Hop E.
+      case: σ Hr Hgd Hl Hg E Hop => pc0 stk0 a0 e0 x0 h0 Hr Hgd Hl Hg /= [E1 E2 E3 E4 E5 E6] Hop. subst.
+      exact: live_adopt Hlit Hop Ht Hk El Hok Hb Hr Hgd Hst Hl Hg.
+    - move=> op1 kk nt σ0 σ1 _ Hcc _ E. subst σ0. exact: live_keep Hr Hgd (ccall_keep _ _ _ _ Hcc) Hst Hl Hg.
+  Qed.
+
   Lemma fgn_star_aux m σ0 σ1 s0 :
     repr_state acc_pc fw m σ0 s0 → repr_gd m (st_heap σ0) →
     safe prog gd s0 → accu_ok prog gd s0 →
     fgn_live fw gd (st_heap σ0) s0 → Forall (fgn_inert fw (st_heap σ0)) gd →
-    rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 →
+    rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ1 →
     ∃ s1 m', M.star prog gd s0 s1 ∧ repr_state acc_pc fw m' σ1 s1 ∧ repr_gd m' (st_heap σ1) ∧
       fgn_live fw gd (st_heap σ1) s1 ∧ Forall (fgn_inert fw (st_heap σ1)) gd.
   Proof.
     move=> Hr Hgd Hsafe Hacc Hl Hg Hrtc.
-    elim: Hrtc m s0 Hr Hgd Hsafe Hacc Hl Hg => {σ0 σ1} [σ|σ1 σ2 σ3 [H12|H12] _ IH]
+    elim: Hrtc m s0 Hr Hgd Hsafe Hacc Hl Hg => {σ0 σ1} [σ|σ1 σ2 σ3 H12 _ IH]
       m s Hr Hgd Hsafe Hacc Hl Hg.
     - exists s, m. split; first exact: M.star_refl. done.
-    - case: (step_pi_refine_rel prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd H12
-               (VMC.Refine.Sim.no_adopt_any _ _) (Hsafe s (M.star_refl _ _ _)) (Hacc s (M.star_refl _ _ _)))
-        => s2 [m2 [Hs2 [Hr2 Hgd2]]].
-      case: (live_step _ _ _ _ _ Hr Hgd H12 (M.step_sound _ _ _ _ Hs2) Hl Hg) => Hl2 Hg2.
-      case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2) Hl2 Hg2)
-        => s3 [m3 [Hs3 H3]].
-      exists s3, m3. split=> //. exact: M.star_step Hs2 Hs3.
-    - case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd H12) => m2 [_ [Hr2 Hgd2]].
-      case: (live_gc _ _ _ _ Hr Hgd H12 Hl Hg) => Hl2 Hg2.
-      exact: IH Hr2 Hgd2 Hsafe Hacc Hl2 Hg2.
+    - case: H12 => H12.
+      + case: (step_pa_refine_rel prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd H12
+                 (Hsafe s (M.star_refl _ _ _)) (Hacc s (M.star_refl _ _ _)))
+          => s2 [m2 [Hs2 [Hr2 Hgd2]]].
+        case: (live_step_pa _ _ _ _ _ Hr Hgd H12 (M.step_sound _ _ _ _ Hs2) Hl Hg)
+          => Hl2 Hg2.
+        case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2) Hl2 Hg2)
+          => s3 [m3 [Hs3 H3]].
+        exists s3, m3. split=> //. exact: M.star_step Hs2 Hs3.
+      + case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd H12) => m2 [_ [Hr2 Hgd2]].
+        case: (live_gc _ _ _ _ Hr Hgd H12 Hl Hg) => Hl2 Hg2.
+        exact: IH Hr2 Hgd2 Hsafe Hacc Hl2 Hg2.
   Qed.
 
   Theorem fgn_star m σ0 σ1 s0 :
     repr_state acc_pc fw m σ0 s0 → repr_gd m (st_heap σ0) →
     safe prog gd s0 → accu_ok prog gd s0 →
     fgn_live fw gd (st_heap σ0) s0 → Forall (fgn_inert fw (st_heap σ0)) gd →
-    rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 →
+    rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ1 →
     ∃ s1 m', M.star prog gd s0 s1 ∧ repr_state acc_pc fw m' σ1 s1 ∧ repr_gd m' (st_heap σ1) ∧
       (∀ l, is_Some (m' !! l) → lreach gd s1 l) ∧
       fgn_live fw gd (st_heap σ1) s1 ∧ Forall (fgn_inert fw (st_heap σ1)) gd.

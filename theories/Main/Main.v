@@ -125,7 +125,7 @@
       C array [vl_prog], a check on the concrete program): the hypotheses
       of the L3 → L2 refinement (Refine/Sim.v).
     - [Hruni], [Hfinali]: the C loop's postcondition. Calling the loop
-      needs its precondition [vm_safe_pi]; [side_pre_pi] derives it for
+      needs its precondition [vm_safe_pa]; [side_pre_pi] derives it for
       each side, given the static stack check of the compiled code
       ([StackCheck.stack_ok], decidable), the stack-capacity invariant of
       the loaded state ([StackCheck.inv], e.g. by [StackCheck.inv_init]:
@@ -136,7 +136,9 @@
       most the loaded stack size (the pending arguments then stay on the
       stack, [compile_program_pending], which, with the capacity bound
       [Types.stack_max] of the loop's runs, keeps [rocq_extra_args] in
-      range: [Progress.l2_extra]); the static conditions hold at the
+      range: [Progress.l2_extra]), the computed check of the array
+      literals of the code ([ProgCheck.lit_check]) and a loaded heap with
+      no dangling pointer ([GC.wf_ptrs]); the static conditions hold at the
       instruction boundaries of compiled code (Compile/Static.v), the
       dynamic ones on the run of compiled code ([compile_program_dyn],
       Machine/Dyn.v).
@@ -181,12 +183,12 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOn
   PCUICTyping.
 From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Import Values Machine.
-From VMC.Machine Require StackCheck CodeBound.
+From VMC.Machine Require StackCheck CodeBound Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect
   ConvLift Conv Ctable CtableSound.
-From VMC.Repr Require Model ModelCofix ModelInt63 LoopCofix.
-From VMC.Refine Require SimInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 LoopCofix ModelParrayStep GC.
+From VMC.Refine Require SimInt63 SimParray SafeParray ProgCheck AdoptInv.
 From VMC.Refine Require Repr Safe SafeCofix Boundary.
 From VMC.Compile Require StaticSyn Static.
 From VMC.Refine Require Sim SimFull.
@@ -392,7 +394,7 @@ Definition reads (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word) (gdp : 
   exists w, Repr.repr_val acc_pc fw (sn_m X) h w r /\
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (sn_W X) v w.
 
-(** [slice_gen]'s argument for [vm_step_pi], from [eval_ok] (rather than
+(** [slice_gen]'s argument for [vm_step_pa], from [eval_ok] (rather than
     from typing under an index-based substitution). The run starts with
     the store [sto] in the world [W]; the result is read in a snapshot of
     the final heap whose world extends [W]. *)
@@ -408,7 +410,7 @@ Lemma side_reads ak acc_pc fw gdp lam ρ v sp a envv x W sto m σ0 σ1 r
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp m (Model.st_heap σ0))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X, wle W (sn_W X) /\ reads ak acc_pc fw gdp lam X (Model.st_heap σ1) r v.
 Proof.
@@ -420,7 +422,7 @@ have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) s
 have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hρ Hcs
   Hsto Hfv.
 have [s3 [m' [Hs3 [Hh3 [Hr3 [Hgd3 Hv3]]]]]] :=
-  vm_step_pi_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
+  vm_step_pa_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
     (compile_program_tailcall ge Hgdc lam) _ _ _ _ _ Hload Hgd Hrun Hfinal Hsafe' Hacc.
 have E : s2 = s3 := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
 subst s3 w; exists (mk_snap W' (st_store s2) m'); split => //.
@@ -429,9 +431,8 @@ split; first exact: (snap_inv_final ge ak acc_pc fw (ccode Σ) lam gdp noslot W 
 by exists (st_accu s2).
 Qed.
 
-(** The hypothesis of a loop with the cofixpoint handlers and the
-    handlers of primitive integers ([ModelInt63.vm_safe_pi],
-    Repr/ModelInt63.v) for one side, up to the
+(** The hypothesis of the C loop with the handlers of primitive arrays
+    ([ModelParrayStep.vm_safe_pa]) for one side, up to the
     stack check ([StackCheck.stack_ok]) and hypotheses on the loaded
     state: the static part of [Safe.l2_ok] holds
     at the instruction boundaries of compiled code, given
@@ -439,8 +440,11 @@ Qed.
     no code pointer into the program ([CodeBound.nocode]), its other
     dynamic conditions on the run of compiled code
     ([compile_program_dyn], [compile_program_pending]), the bound on the arguments of a forced
-    cofixpoint accumulator ([SliceSafe.co_args_ok]) among them: the loop
-    can be called on the loaded program. *)
+    cofixpoint accumulator ([SliceSafe.co_args_ok]) and the tested arguments
+    of the calls of arrays ([Dyn.ccall_dyn]) among them; the adoption of
+    the array literals needs the computed check [ProgCheck.lit_check] and
+    no dangling pointer in the loaded state ([Hptrs]): the loop can be
+    called on the loaded program. *)
 Theorem side_pre_pi Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
@@ -460,8 +464,10 @@ Theorem side_pre_pi Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
-    (Hx0 : (x <= length sp)%nat) :
-  ModelInt63.vm_safe_pi (pg_code P) acc_pc gdp cap σ0.
+    (Hx0 : (x <= length sp)%nat)
+    (Hlit : ProgCheck.lit_check (pg_code P) (pg_globals P) = true)
+    (Hptrs : GC.wf_ptrs σ0 (Model.ir_list gdp)) :
+  ModelParrayStep.vm_safe_pa (pg_code P) (clit (pg_code P)) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
 have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hwt) Htrans) He Hwt Ho.
@@ -479,25 +485,24 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
   move=> s Hs q _.
   exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv s Hs).
-have Hco := l2_pi_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
+have Hco := l2_pa_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
-  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
-apply: (SimInt63.vm_safe_pi_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd (VMC.Refine.Sim.adopt_free_any _ _ _)).
-- exact: Hsafe'.
-- exact: Hstk.
-- exact: Hinit.
-- exact: Hl2.
-- exact: (fun s _ Hs _ => Hpend s Hs).
-- exact: Hco.
-- exact: Hacc.
+  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn
+  (fun s Hs => Dyn.dyn_ccall _ _ (Hdyn s Hs)).
+have Htc := compile_program_tailcall ge Hgdc lam.
+have H32 := Boundary.prog_small_int32 _ Hsmall.
+exact: (SafeParray.vm_safe_pa_of_l2 _ _ acc_pc fw gdp Hprog_acc H32 Htc cap σ0 _ Hload Hgd Hsafe'
+          Hstk Hinit Hl2 (fun s _ Hs _ => Hpend s Hs) Hco
+          (AdoptInv.adopt_inv_run _ _ _ _ _ _ _ Hprog_acc H32 Htc Hlit Hload Hgd erefl Hnocode Hptrs Hsafe' Hacc)
+          Hacc).
 Qed.
 
 (** The precondition [vm_safe_full] of the loop without cofixpoint
     handlers (Repr/Loop.v), which implies the one of the C loop
     ([LoopInt63.vm_safe_full_pi]): the same, for a run that executes no
-    cofixpoint instruction ([Hnocofix], [Safe.l2_nocofix_ok]). *)
+    cofixpoint instruction ([Hnocofix], [Safe.l2_nocofix_ok]) and never
+    reaches the adoption of an array literal ([Hadopt], [Sim.adopt_free]). *)
 Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
@@ -519,7 +524,8 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
     (Hx0 : (x <= length sp)%nat)
     (Hnocofix : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s ->
-       Safe.l2_nocofix_ok (pg_code P) s) :
+       Safe.l2_nocofix_ok (pg_code P) s)
+    (Hadopt : VMC.Refine.Sim.adopt_free (pg_code P) (Model.vm_step_full (pg_code P) acc_pc gdp) σ0) :
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
@@ -539,7 +545,7 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
   move=> s Hs q _.
   exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) (GG := GG) ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok (cur_inst_rel_env _) Hcs Hsto Hfv s Hs).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd (VMC.Refine.Sim.adopt_free_any _ _ _) Hsafe'
+          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hadopt Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).
 Qed.
 
@@ -591,9 +597,9 @@ Theorem vm_conv_sound pb Γ t1 t2 l1 l2
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
     (* the postcondition of the loop with the cofixpoint handlers, on each side *)
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (* the conversion test accepts the values of the terms read from the results *)
     (Hconv : forall v1 v2 X1 X2,

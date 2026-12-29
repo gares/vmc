@@ -32,8 +32,8 @@
       counterpart, for the re-entries, of [Hterm].
     [Hconv] disappears; [Hprog_acc]/[Hprog_int32] are part of [side_ok].
 
-    The runs are runs of the machine with the cofixpoint handlers
-    ([ModelInt63.vm_step_pi]), from any initial store [stoi] of cofixpoint
+    The runs are runs of the machine with primitive arrays
+    ([ModelParrayStep.vm_step_pa]), from any initial store [stoi] of cofixpoint
     cells in a world [Wi] ([store_invW]) at the blocks [mi]; [Hconv3]'s
     words are read in snapshots of the final heaps ([ConvL3Read.rsnap]).
 
@@ -48,7 +48,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch Main ConvM ConvL3Read ConvL3Reentry
@@ -98,9 +98,9 @@ Theorem vm_conv_sound_l3 pb Γ t1 t2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (Machine.clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (Machine.clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hready1 : forall v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> conv_ready Σ #|Γ| v1)
     (Hready2 : forall v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2 -> conv_ready Σ #|Γ| v2)
