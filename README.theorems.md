@@ -9,15 +9,27 @@ let, global constants, primitive projections, cofixpoints, and primitive
 integers with their 30 operations (`PrimOps.prim_op`: arithmetic, bitwise
 operations, shifts, comparisons, carries, pairs, `head0`, `tail0`,
 `addmuldiv`; the machine's `CHECK<OP>INT63` instructions, run by the
-handlers of `ModelInt63.vm_step_pi`). The statements and their proofs
-cover primitive integers (no lemma is `Admitted`; `scripts/assumptions.sh`
-checks it). A local definition `let x := d in b` is covered wherever it
+handlers of `ModelInt63.vm_step_pi`), and primitive arrays
+([Spec/ArrOps.v](theories/Spec/ArrOps.v)): literals, the six operations
+`make`, `get`, `default`, `set`, `copy` and `length` of `kernel/parray.ml`
+(the machine's `CHECKCAMLCALL2_1`, `CHECKCAMLCALL2`, `CHECKCAMLCALL3_1` and
+`CHECKCAMLCALL1`, which call the OCaml functions back,
+[c/src/vm_parray.c](c/src/vm_parray.c)), and the array case of the
+conversion test. An array literal longer than `max_length` is outside the
+fragment (the translation rejects it, as the kernel's typing does). The
+statements and their proofs cover primitive integers and arrays (no lemma
+is `Admitted`; `scripts/assumptions.sh` checks it). A local definition
+`let x := d in b` is covered wherever it
 occurs in a term; not covered are matches on an inductive type with a let-in
 in the arguments of a constructor or in its indices (the contexts of the
 branches and of the return type then have local definitions, which the VM
 compiles by eta-expansion), and a constant whose body contains one is
-treated as a constant without body. Primitive floats, arrays and strings,
-and `vm_compute`'s readback are not covered yet. Cofixpoints are covered:
+treated as a constant without body. Primitive floats and strings, and
+`vm_compute`'s readback, are not covered: a term that contains one is
+outside the translation. `CHECKCAMLCALL3`, which the compiler emits only
+for `String.sub` (`vmemitcodes.ml:442`), is not verified: the verified loop
+sends it to its `default` case (`rocq_bad_opcode`, whose precondition is
+`False`), unreachable under the loop's precondition. Cofixpoints are covered:
 the lambda language, the compiler, the abstract machine, the memory model,
 the conversion test and the verified C loop have them. The main theorems
 below are about runs of the machine with the cofixpoint handlers
@@ -40,7 +52,8 @@ In words:
 > `pb` accepts the two values computed by the verified C interpreter running
 > the bytecode that the compiler produces for t₁ and t₂. Then
 > Σ;Γ ⊢ t₁ =ηp t₂ for conversion (MetaRocq's `convSpec`, extended with
-> lambda-eta and with the reduction of primitive integer operations, and
+> lambda-eta and with the reduction of the operations on primitive integers
+> and arrays, and
 > not comparing relevance annotations), and Σ;Γ ⊢ t₁ ≤ηp t₂ for
 > cumulativity.
 
@@ -59,20 +72,25 @@ it assumes:
 - **Translation:** `vm_lambda_of_term Σ (ccode Σ) ti = Some li`, which is the
   translation and optimisation the VM performs. It is defined only on the
   fragment, so it also implies that the term has no primitive other than
-  integers and the 30 operations.
+  integers, the 30 integer operations, array literals of at most
+  `max_length` elements and the six operations on arrays.
 - **Primitive operations:** `prim_table_wf Σ`: the table `PT : prim_table`
   (which constants are primitive operations, the constant `int`, and the
   inductives `bool`, `comparison`, `carry` and `prod` the operations
   return; `int` only when the table has an operation, `carry` and `prod`
-  only when an operation of the table returns them) agrees with `Σ`
+  only when an operation of the table returns them; which constants are
+  the six operations on arrays, `pt_arr_op`, and the type `array`,
+  `pt_array`, declared when the table has an operation on arrays) agrees
+  with `Σ`
   ([Spec/PrimRed.v](theories/Spec/PrimRed.v)). The table `no_prims`,
   without operation, agrees with any `Σ`.
 - **Execution:** the bytecode `compile_program gei li` is loaded in a
   memory-level state `σ0i`. Each side has its own compiler environment
   `gei`, because the values of the constants contain code positions that
   depend on the size of the program; `ge1` and `ge2` need not be related.
-  The run `rtc (vm_step_pa …) σ0i σ1i` ends in a state that is `final` with
-  result word `ri`. These two facts are the postcondition of the verified C
+  The run `rtc (vm_step_pa prog (clit prog) …) σ0i σ1i`, where `clit prog`
+  is the compiler model's table of the positions of the array literals of
+  the code, ends in a state that is `final` with result word `ri`. These two facts are the postcondition of the verified C
   loop
   [`rocq_interprete_slice`](c/src/vm_loop.c), whose runs are runs of
   `vm_step_pa`.
@@ -93,6 +111,7 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
     (HΣ : wf Σ)
     (Hmasks : masks_ok Σ)
     (Hctors : ctors_bounded Σ)
+    (Hunivs : univs_bounded Σ)
     (Hnc : noncumul_inds Σ)
     (Hpc : prim_consts_wf Σ)
     (Hrtbl1 : forall ci, ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci)
@@ -108,8 +127,9 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
 ```
 
 Its hypotheses are: on `Σ`, `wf Σ`, `masks_ok Σ`, `ctors_bounded Σ`,
-`noncumul_inds Σ`, `prim_consts_wf Σ` and `prim_table_wf Σ`; the assumed
-metatheory of the typing extended with the integer rules,
+`univs_bounded Σ`, `noncumul_inds Σ`, `prim_consts_wf Σ` and `prim_table_wf Σ`; the assumed
+metatheory of the typing extended with the rules of the primitive
+operations,
 `rew_guard prim_rules` (subject reduction and the inversions with eta
 `eta_inv_x` are proved: `RewMetaSRAll.prim_rew_sr`,
 `EtaInvFinal.eta_inv_x_prim`); the loader's reloc tables (`Hrtbl1`, `Hrtbl2`); the typing of
@@ -130,7 +150,8 @@ The conclusion is `∥ pbηp pb Σ Γ t1 t2 ∥`
 [Spec/ConvEta.v](theories/Spec/ConvEta.v) and
 [Spec/CumulEta.v](theories/Spec/CumulEta.v) with the reduction `⇝p*`
 (MetaRocq's reduction and one step per primitive operation applied to
-integer literals). The theorem is about partial
+integer literals, or per operation on arrays applied to its type, integer
+literals and array literals of at most `max_length` elements: `PrimRed.arr_step`). The theorem is about partial
 correctness: if the VM does not terminate, it says nothing.
 
 The relations do not compare relevance annotations: the binder
@@ -173,9 +194,9 @@ lines above it.
 | Theorem | File | What it adds |
 |---|---|---|
 | `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_pa`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints, that never adopt an array literal (hypothesis `Sim.adopt_free`). |
-| `vm_safe_pi_compiled`, `side_pre_pi` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_pa` (`vm_safe_co` with the handlers of primitive integers and arrays) holds for compiled well-typed terms, so the loop can be called on them. It takes the computed check `ProgCheck.lit_check` of the array literals, and a heap without dangling pointer (`GC.wf_ptrs`), its one hypothesis on the arbitrary initial state. |
-| `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_pa` for a concrete closed program, on the state that the loader builds, from computed checks of the code (`ProgCheck.code_check`, `ProgCheck.lit_check`). `vm_safe_check_open` is the same for a term in a context. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
-| `vm_conv_safe_check` | [Main/VmSafeConv.v](theories/Main/VmSafeConv.v) | The precondition at every **re-entry of the conversion test**: for the two loaded programs, a comparison `conv3` of the two returned words is a `conv3_with run3_safe`, whose every run starts from a state satisfying `vm_safe_pa` (`ConvL3Pre.run3_pre`). Besides the hypotheses of `vm_safe_check` on each side, the computed checks `ProgCheck.reentry_check`, for an atom table of `na ≤ N` entries, `ProgCheck.lit_check` and `ProgCheck.reentry_lit_check` (the boundaries of the re-entries are instruction starts, not inside the sequence of a literal). `vm_conv_safe_check_open` is the same for terms in a context, `vm_conv_safe_open` for any OCaml side. [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v) applies them. |
+| `vm_safe_pi_compiled`, `side_pre_pi` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_pa` (`vm_safe_co` with the handlers of primitive integers and arrays) holds for compiled well-typed terms, so the loop can be called on them. It takes the computed check `ProgCheck.lit_check` of the array literals (`Hlit`), and a heap without dangling pointer (`Hptrs : GC.wf_ptrs σ0 (ir_list gdp)`), its one hypothesis on the arbitrary initial state. `vm_safe_full_compiled` and `side_pre` give the precondition `vm_safe_full` of the loop without the cofixpoint handlers (`Safe.vm_safe_full`, which the C loop no longer takes), for runs that execute no cofixpoint instruction (`Hnocofix`) and never reach the adoption of a literal (`Hadopt : Sim.adopt_free`). |
+| `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_pa` for a concrete closed program, on the state that the loader builds, from computed checks of the code (`ProgCheck.code_check`, `ProgCheck.lit_check`); the heap that the loader builds has no dangling pointer (`AdoptInv.load_mem_wf_ptrs`). `vm_safe_check_open` is the same for a term in a context, whose machine environment holds no code pointer (`Henv : CodeBound.vb (fun _ => false) envv = true`). [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
+| `vm_conv_safe_check` | [Main/VmSafeConv.v](theories/Main/VmSafeConv.v) | The precondition at every **re-entry of the conversion test**: for the two loaded programs, a comparison `conv3` of the two returned words is a `conv3_with run3_safe`, whose every run starts from a state satisfying `vm_safe_pa` (`ConvL3Pre.run3_pre`). Besides the hypotheses of `vm_safe_check` on each side, the computed checks `ProgCheck.reentry_check`, for an atom table of `na ≤ N` entries, `ProgCheck.lit_check` and `ProgCheck.reentry_lit_check` (the boundaries of the re-entries are instruction starts, not inside the sequence of a literal). `vm_conv_safe_check_open` is the same for terms in a context (with `Henv1`, `Henv2` on the two machine environments), `vm_conv_safe_open` for any OCaml side. [Test/ReentrySafeApplicable.v](theories/Test/ReentrySafeApplicable.v) applies them. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
@@ -338,11 +359,11 @@ memory words down to `convSpecη`:
   compares. The instance used by the main theorem is "the two terms have
   eta-convertible types" ([`R_vm`](theories/Lambda/VmInv.v)), the situation
   in which Rocq's kernel runs the VM. Proving `vm_inv` for it needs the
-  metatheory of conversion with eta and the integer rules, the inversions
+  metatheory of conversion with eta and the rules of the primitive operations, the inversions
   `eta_inv_x` ([Spec/RewMeta.v](theories/Spec/RewMeta.v)), proved in
   [Spec/EtaInvFinal.v](theories/Spec/EtaInvFinal.v) (`eta_inv_x_prim`).
-- **Typing extended with the integer rules.** A reduct of a well-typed
-  term by an integer operation is in general typed only when the
+- **Typing extended with the rules of the primitive operations.** A reduct of a well-typed
+  term by a primitive operation is in general typed only when the
   cumulativity of typing contains the rule (MetaRocq's does not; the
   counterexample is in [Spec/PrimRed.v](theories/Spec/PrimRed.v)). The
   invariants of the proof (`R_vm`, the typed parts of Denote.v, Conv.v,
@@ -646,6 +667,13 @@ re-entries of the conversion test of `Fix`, `types_sound` and
   environment of a program that has this problem.
 - No test has a cofixpoint, a local definition in the context, or a pair of
   sorts other than equal sorts and `Set` below a `Type`.
+- No test applies the main theorems to a program with primitive arrays:
+  [Test/ParrayApplicable.v](theories/Test/ParrayApplicable.v) runs, on
+  programs with literals and the six operations, the checks that the
+  theorems take as computed hypotheses (`lit_check`, `load_check`,
+  `link_check_on`, `code_check`), and runs the machine on them; the
+  differential tests compare the compiler and the conversion test on
+  arrays with Rocq's.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.
@@ -697,8 +725,20 @@ Every directory of the development has a `README.md` with one line per file.
 | L3 → L2: refinement | [theories/Refine/](theories/Refine/README.md) |
 | Composition and main theorems | [theories/Main/](theories/Main/README.md) |
 | Executable checkers for testing | [theories/Test/](theories/Test/README.md) |
-| L4: RefinedC's generated proofs | [c/src/proofs/vm_loop/](c/src/proofs/vm_loop/README.md), [vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_cofix/](c/src/proofs/vm_cofix/README.md), [vm_force/](c/src/proofs/vm_force/README.md), [vm_int63/](c/src/proofs/vm_int63/README.md) |
+| L4: RefinedC's generated proofs | [c/src/proofs/vm_loop/](c/src/proofs/vm_loop/README.md), [vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_cofix/](c/src/proofs/vm_cofix/README.md), [vm_force/](c/src/proofs/vm_force/README.md), [vm_int63/](c/src/proofs/vm_int63/README.md), [vm_parray/](c/src/proofs/vm_parray/README.md) |
 | Differential tests and benchmarks | [tools/difftest/conv/](tools/difftest/conv/README.md), [conv3/](tools/difftest/conv3/README.md), [corpus/](tools/difftest/corpus/README.md), [model/](tools/difftest/model/README.md), [upstream/](tools/difftest/upstream/README.md), [tools/vmbuild/bench/](tools/vmbuild/bench/README.md), [tools/vmcompiler/](tools/vmcompiler/README.md) (the Rocq build with the extracted compiler), [nat/](tools/vmcompiler/nat/README.md) |
+
+Primitive arrays go through every layer; the main files:
+
+| Layer | Files |
+|---|---|
+| L0 | [Spec/ArrOps.v](theories/Spec/ArrOps.v) (the logical arrays and the six operations, `arr_eval`), [Spec/PrimRed.v](theories/Spec/PrimRed.v) (their rules, `arr_step`) |
+| L1 | [Lambda/Syntax.v](theories/Lambda/Syntax.v) (`Lparray`, `Lcamlprim`), [Lambda/Translate.v](theories/Lambda/Translate.v), [Lambda/Eval.v](theories/Lambda/Eval.v), [Lambda/Conv.v](theories/Lambda/Conv.v) (`cw_array`, `inv_array`) |
+| L2 and the compiler | [Machine/PrimArray.v](theories/Machine/PrimArray.v) (`Icamlcall`, `arr_exec`), [Machine/Machine.v](theories/Machine/Machine.v) (`Imkparray`, the table `clit`), [Compile/Bytegen.v](theories/Compile/Bytegen.v) |
+| L3 | [Repr/ModelParray.v](theories/Repr/ModelParray.v) (the trusted resources), [Repr/ModelParrayStep.v](theories/Repr/ModelParrayStep.v) (`vm_step_pa`, `vm_safe_pa`), [Repr/LoopParray.v](theories/Repr/LoopParray.v) (the loop against `vm_safe_pa`) |
+| L3 → L2 | [Refine/SimParray.v](theories/Refine/SimParray.v), [Refine/SafeParray.v](theories/Refine/SafeParray.v), [Refine/AdoptInv.v](theories/Refine/AdoptInv.v) (the adoption invariant, `adopt_inv_run`, `load_mem_wf_ptrs`), [Refine/LitBound.v](theories/Refine/LitBound.v) (instruction starts of a code with literals), [Refine/ProgCheck.v](theories/Refine/ProgCheck.v) (`lit_check`, `reentry_lit_check`) |
+| L4 | [c/src/vm_parray.c](c/src/vm_parray.c), [c/src/proofs/vm_parray/](c/src/proofs/vm_parray/README.md) |
+| Tests | [Test/ArrOpsTest.v](theories/Test/ArrOpsTest.v) (`ArrOps` against Rocq's `PArray`), [Test/ParrayApplicable.v](theories/Test/ParrayApplicable.v) (the computed checks of the main theorems on programs with arrays) |
 
 ### L4: the C code (`c/`)
 
@@ -710,9 +750,10 @@ Every directory of the development has a `README.md` with one line per file.
 | [c/src/vm_fix.c](c/src/vm_fix.c), [vm_fix.h](c/src/vm_fix.h) | Fixpoints: CLOSUREREC, GRABREC, OFFSETCLOSURE* |
 | [c/src/vm_cofix.c](c/src/vm_cofix.c), [vm_cofix.h](c/src/vm_cofix.h) | Cofixpoints: CLOSURECOFIX, SETFIELD |
 | [c/src/vm_force.c](c/src/vm_force.c), [vm_force.h](c/src/vm_force.h) | MAKESWITCHBLOCK and PROJ, which may force a cofixpoint: their handlers and their cofixpoint cases |
-| [c/src/vm_int63.c](c/src/vm_int63.c), [vm_int63.h](c/src/vm_int63.h) | Operations on primitive integers: CHECK<OP>INT63, verified against `ModelInt63.handler_i` (the loop does not reach them yet: it is verified against the machine with cofixpoints) |
-| [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
-| `c/src/proofs/{vm_loop,vm_slice,vm_ext,vm_fix,vm_cofix,vm_force,vm_int63}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
+| [c/src/vm_int63.c](c/src/vm_int63.c), [vm_int63.h](c/src/vm_int63.h) | Operations on primitive integers: CHECK<OP>INT63, verified against `ModelInt63.handler_i` |
+| [c/src/vm_parray.c](c/src/vm_parray.c), [vm_parray.h](c/src/vm_parray.h) | Operations on primitive arrays: CHECKCAMLCALL1, CHECKCAMLCALL2, CHECKCAMLCALL2_1 and CHECKCAMLCALL3_1, verified against `RulesParraySpec.ccall_step` (the test of the arguments, the jump to the fallback code, the call of the OCaml function); CHECKCAMLCALL3 (strings) is not verified |
+| [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks, the callbacks of SUBSTINSTANCE and of the operations on arrays (`rocq_caml_call{1,2,3}_vm`) |
+| `c/src/proofs/{vm_loop,vm_slice,vm_ext,vm_fix,vm_cofix,vm_force,vm_int63,vm_parray}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |
 
 ## What is trusted
@@ -735,19 +776,30 @@ them; the next one says how each is tested.
     compared values with blocks that the model does not all name; it is
     assumed to have no dangling pointer (`GC.heap_ptrs`: the fields of its
     blocks point to its blocks), as every heap of OCaml, the same
-    assumption as the model of the collector (`GC.wf_ptrs`). The safety of
-    the re-entries needs it: the machine adopts the array literals of the
-    code, which must then be referenced by the accumulator only. The
-    executable checker of `conv3` (Test/ConvL3Check.v) checks it on each
-    concrete heap (`GC.heap_ptrsb`).
-  - The precondition of the C loop is proved for compiled programs from an
-    initial state whose heap has no dangling pointer (`GC.wf_ptrs`, a
-    hypothesis of `vm_safe_pi_compiled` and `side_pre_pi`); from the state
-    built by the loader it is proved (`AdoptInv.load_mem_wf_ptrs`).
+    assumption as the model of the collector (`GC.wf_ptrs`). It is a
+    premise of the five rules of ConvL3.v that build a heap for a
+    re-entry (the application of a closure to fresh variables, the
+    argument of a branch, for a tag below 245 and above, the copies of a
+    block of fixpoints and of a block of cofixpoints). The safety of the re-entries needs
+    it: the machine adopts the array literals of the code, whose blocks
+    must then be referenced by the accumulator only. The executable checker
+    of `conv3` ([Test/ConvL3Check.v](theories/Test/ConvL3Check.v)) checks
+    it on each concrete heap (`GC.heap_ptrsb`); the word-level
+    differential test assumes it of OCaml's heap and does not test it
+    ([tools/difftest/conv3/README.md](tools/difftest/conv3/README.md),
+    `so_ptrs`).
+  - For the same reason, the precondition of the C loop is proved for
+    compiled programs from an initial state whose heap has no dangling
+    pointer (`Hptrs : GC.wf_ptrs σ0 (ir_list gdp)`, a hypothesis of
+    `vm_safe_pi_compiled` and `side_pre_pi` on their arbitrary initial
+    state, the same assumption as the model of the collector); the
+    theorems that start from the state built by the loader prove it
+    (`AdoptInv.load_mem_wf_ptrs`).
 - **The OCaml runtime is specified, not verified.**
   - The functions the interpreter calls (`rocq_alloc_small`, `caml_alloc_shr`,
     `caml_initialize`, `caml_modify`, `rocq_check_stack`, `rocq_ensure_stack`,
-    `rocq_subst_instance_vm`) have trusted RefinedC specifications in
+    `rocq_subst_instance_vm`, and `rocq_caml_call{1,2,3}_vm` for the
+    operations on arrays, below) have trusted RefinedC specifications in
     [c/src/vm_state.h](c/src/vm_state.h). `caml_modify`, the write of a field
     of a block (CLOSURECOFIX and SETFIELD), is specified as a plain
     assignment: the generational collector (its remembered set) is not
@@ -763,23 +815,107 @@ them; the next one says how each is tested.
     (`Sim.compile_instance_run`, `Sim.subst_inst_levels_val`), whose
     universe variables are below the length `nu` of the current instance
     (`wf_lamM (Bound nu)`, `Sim.mode_ok`).
-  - The six operations on primitive arrays are OCaml functions of
-    `kernel/parray.ml`, which the interpreter calls back; the proof uses a
-    logical specification of them, not the code. That specification is
-    justified separately, outside the project's build:
-    [ocaml-proofs/parray](ocaml-proofs/parray/README.md) proves with
-    [CFML](https://github.com/charguer/cfml) that an adapted copy of
-    `parray.ml` (`make`, `get`, `default`, `set`, `copy`, `length`, with
-    `reroot`) computes the operations of
-    [Spec/ArrOps.v](theories/Spec/ArrOps.v) and that no operation changes
-    the value of an existing array. The copy differs from the kernel's file
-    (a plain `'a array` instead of the `Obj.t` array of `UArray`; `Uint63`
-    read as an OCaml `int` in `[0, 2^63)`; one pattern rewritten; the
-    functions the VM does not call removed), and the proof rests on CFML's
-    axioms (the characteristic formulae its generator emits, its array
-    primitives, an assumed specification of `Array.copy`) and on TLC's
-    classical axioms. It covers the values the operations return, not the
-    layout of arrays in memory; no theorem of `theories/` depends on it.
+  - **Primitive arrays.** `kernel/parray.ml` is not modelled: its arrays
+    and its six operations are trusted through a logical specification,
+    stated in one place, [Repr/ModelParray.v](theories/Repr/ModelParray.v),
+    and in the specifications of the callbacks in
+    [c/src/vm_state.h](c/src/vm_state.h).
+    - Two opaque predicates of the memory model. `parray_at L a l d`: `a`
+      is the address of an array handle (OCaml's `'a Parray.t`, a
+      `kind ref`) whose logical value is the elements `l` and the default
+      `d` (the view of [Spec/ArrOps.v](theories/Spec/ArrOps.v));
+      `ocaml_prim_closure a op`: `a` is the address of the OCaml closure of
+      the operation `op`, which `Vmsymtable.eval_caml_prim` puts in the
+      global data. In the L3 heap each is a block of a pseudo-tag above
+      every real tag (`Model.parray_tag`, with the fields `d :: l`, and
+      `Model.camlprim_tag`, with the index of the operation), which the
+      collector keeps alive and moves as an ordinary block: the words
+      `d :: l` are what the internals of a handle keep alive.
+    - Three axioms. `parray_at_hdr`: a handle shows a header of tag 0 and
+      size 1, which OCaml never rewrites (a `ref`), and which is all the C
+      reads of it (`Is_accu`). `ocaml_prim_closure_hdr`: the closure of an
+      operation shows a header of `Closure_tag`. `parray_adopt`: the three
+      blocks that the VM builds for a literal (`MAKEBLOCK2 0` of the block
+      of the elements `ar`, or `Atom(0)`, and of `d`, then `MAKEBLOCK1 0`
+      of that block), which is `Parray`'s layout of `ref (Array (ar, d))`,
+      are a handle of `(l, d)` once the C gives them up
+      (`Parray.unsafe_of_obj`, parray.ml:85). The adoption turns the
+      blocks of a literal into a handle: the loop's proof applies it as a
+      ghost step at the `MAKEBLOCK1 0` that ends a literal, and the L3
+      machine removes the two inner blocks from its heap there
+      (`ModelParrayStep.hpa_adopt`).
+    - The three C wrappers `rocq_caml_call1_vm`, `rocq_caml_call2_vm` and
+      `rocq_caml_call3_vm` of [c/src/vm_state.h](c/src/vm_state.h): the
+      bodies of the four verified CHECKCAMLCALL handlers around their OCaml
+      call (`Setup_for_caml_call`, `caml_callback{,2,3}_exn` of the
+      closure on `accu` and the stack words, `Restore_after_caml_call`,
+      `Handle_potential_exception`). Their trusted specifications say that
+      the closure is that of one of the six operations of
+      `kernel/parray.ml`, with that many arguments; that the function reads
+      its arguments as `ModelParray.arr_words_ok` describes them (an
+      integer is an immediate, read as an unsigned 63-bit integer; an
+      array is a handle or, for `get`, `default`, `length` and `copy`,
+      which only read it, the three blocks of a literal, which `reroot`
+      leaves unchanged); that it may allocate and collect, with the roots
+      and the layout change of the other allocations; and that it returns
+      `ModelParray.arr_call_result`, `ArrOps.arr_eval` on these views (a
+      fresh handle for `make`, `copy` and `set` in bounds, an element or
+      the default, the length, the handle itself for `set` out of bounds),
+      changes no existing block and does not re-enter the VM. An OCaml
+      exception (`Out_of_memory`, a signal handler's) means that the VM
+      does not return, which these partial specifications do not
+      describe.
+    - Handles and closures are opaque blocks of the memory model:
+      `heap_own` ([Repr/Types.v](theories/Repr/Types.v)) gives the header
+      and the fields of an `ordinary_block` (a tag below 256, `block_own`),
+      and of a pseudo-tag block only the trusted `pseudo_own`, that is
+      `parray_at` or `ocaml_prim_closure`; every L3 rule and C
+      precondition that reads a block asks for an `ordinary_block`. So the
+      trusted specification of allocation (`rocq_alloc_small`,
+      `caml_alloc_shr`, and the callbacks), which returns the whole
+      resource `heap_own` of the heap that the collector keeps, under the
+      new layout, now also asserts that the collector keeps every array
+      handle and operation closure valid at its new address.
+    - The table of literals is ghost. The specification of
+      `rocq_interprete_slice` ([c/src/vm_loop.c](c/src/vm_loop.c)) takes a
+      parameter `lit`, the positions in the bytecode of the array literals,
+      where the adoption happens; the C does not read it. The main theorems
+      take `Machine.clit` of the compiled code (`vr_run`). Trusted
+      reading: the caller runs the loop on the bytecode of the compiler,
+      with the compiler model's table of the positions of its literals.
+      The computed check `ProgCheck.lit_check` validates the table on the
+      code: each position is a `MAKEBLOCK2 0; MAKEBLOCK1 0` sequence, and
+      no entry or jump target falls inside a literal's sequence.
+    - The initial state: an array in the global data (a constant of the
+      program) is a valid handle handed over by OCaml. The loader of the
+      model lays it out as a block of `parray_tag`
+      ([Refine/Load.v](theories/Refine/Load.v), `alloc_val`), which the C
+      side reads as `parray_at`: an assumption on the global data that
+      Rocq gives to the VM.
+    - These are RefinedC-side assumptions: the axioms of ModelParray.v are
+      used by the rules of the memory model (`Types.pseudo_own_open`) and
+      by the proof of the loop ([Repr/LoopParray.v](theories/Repr/LoopParray.v),
+      the adoption), and the specifications of the wrappers by the proofs
+      of `c/src/proofs/vm_parray/`. The main theorems take the run of the
+      loop as a hypothesis (`vr_run`, the loop's postcondition), so these
+      axioms do not show in their `Print Assumptions`, which
+      `scripts/assumptions.sh` audits; they are trusted like the other
+      specifications of [c/src/vm_state.h](c/src/vm_state.h).
+    - The logical specification of the six operations is justified
+      separately, outside the project's build:
+      [ocaml-proofs/parray](ocaml-proofs/parray/README.md) proves with
+      [CFML](https://github.com/charguer/cfml) that an adapted copy of
+      `parray.ml` (`make`, `get`, `default`, `set`, `copy`, `length`, with
+      `reroot`) computes the operations of
+      [Spec/ArrOps.v](theories/Spec/ArrOps.v) and that no operation changes
+      the value of an existing array. The copy differs from the kernel's file
+      (a plain `'a array` instead of the `Obj.t` array of `UArray`; `Uint63`
+      read as an OCaml `int` in `[0, 2^63)`; one pattern rewritten; the
+      functions the VM does not call removed), and the proof rests on CFML's
+      axioms (the characteristic formulae its generator emits, its array
+      primitives, an assumed specification of `Array.copy`) and on TLC's
+      classical axioms. It covers the values the operations return, not the
+      layout of arrays in memory; no theorem of `theories/` depends on it.
   - An allocation may run a garbage collection, which can move blocks in
     memory. The trusted model of this moving collector is in
     [Repr/GC.v](theories/Repr/GC.v). It follows the approach of
@@ -888,25 +1024,25 @@ them; the next one says how each is tested.
     neither typable nor unfoldable), and the
     compiler's side conditions on the compiled bodies (`wf_lam`,
     `link_wf`).
-  - **Eta (proved):** `eta_inv_x Σ` for the integer rules
+  - **Eta (proved):** `eta_inv_x Σ` for the rules of the primitive operations
     ([Spec/RewMeta.v](theories/Spec/RewMeta.v), generalising `eta_inv` of
     [Spec/EtaInv.v](theories/Spec/EtaInv.v)), two standard inversion
-    properties of conversion with eta and the integer rules (product
+    properties of conversion with eta and the rules of the primitive operations (product
     shape; injectivity and discrimination of type heads), for the
     extended typing, which follow from confluence with eta postponement.
     Their type heads are products, applied inductive types and applied
-    primitive types (`int` now, `float` and `array` later), the latter
+    primitive types (`int`, and `array` applied to its type), the latter
     related like inductive types (a primitive type constant has no body
     and no rule rewrites it).
     MetaRocq does not prove them; they are proved in
     [Spec/EtaInvFinal.v](theories/Spec/EtaInvFinal.v) (`eta_inv_x_proof`
     for every rule set satisfying a condition on left-hand sides,
-    `rew_rules_eta`; `eta_inv_x_prim` for the integer rules)
+    `rew_rules_eta`; `eta_inv_x_prim` for the rules of the primitive operations)
     from `wf Σ`, `prim_table_wf Σ`, the guard axioms and
     `prim_consts_wf Σ`, and are no longer a hypothesis.
   - **The metatheory of the extended typing**
     ([Spec/RewMeta.v](theories/Spec/RewMeta.v)): MetaRocq's lemmas
-    restated for `typing_x` with the integer rules. All are proved
+    restated for `typing_x` with the rules of the primitive operations. All are proved
     (subject reduction in
     [Spec/RewMetaSRAll.v](theories/Spec/RewMetaSRAll.v), the others in
     [Spec/RewMetaProved.v](theories/Spec/RewMetaProved.v): scoping,
@@ -918,7 +1054,7 @@ them; the next one says how each is tested.
     heads, typing spines, the inductive type and parameters of a
     constructor's type), generically in the rule set, from confluence of
     the extended reduction and the conditions on the rules
-    (`RewRules.rew_rules_ok`), which the integer rules satisfy
+    (`RewRules.rew_rules_ok`), which the rules of the primitive operations satisfy
     (`RewPrim.prim_rules_ok`, a theorem). These conditions are syntactic:
     left-hand sides are applied symbols without body with a fixed arity
     (`rr_head`, `rr_arity`), determinism (`rr_det`), stability under
@@ -948,7 +1084,7 @@ them; the next one says how each is tested.
       reduction.
     Subject reduction (`rew_sr prim_rules`, the replay of PCUICSR and its
     dependencies) is proved from these and the type preservation of the
-    integer rules (`RewMetaSRAll.prim_rew_sr`).
+    rules of the primitive operations (`RewMetaSRAll.prim_rew_sr`).
 
     Three former assumptions were false as stated, and are now proved in a
     corrected form: the transitivity of `ws_cumul_pb_x` fails with
@@ -962,7 +1098,7 @@ them; the next one says how each is tested.
     only that no rule rewrites the primitive type itself, which is too
     weak for arrays (a rule may rewrite the symbol alone); it now assumes
     that no rule rewrites the symbol at any instance and arguments, which
-    holds for the integer rules (`RewPrim.prim_type_no_rule`).
+    holds for the rules of the primitive operations (`RewPrim.prim_type_no_rule`).
     The former assumption `rmb_cumul_ws` was false for the same reason
     as transitivity (`?e[add 1 2]` and `?e[3]` are related by the
     declarative cumulativity but have no common reduct); it is now
@@ -988,7 +1124,12 @@ What is trusted rather than proved is checked mechanically where possible:
   on a corpus of 605 terms and 78 constant bodies
   ([tools/difftest/corpus/](tools/difftest/corpus/README.md)), universe-polymorphic
   constants, non-cumulative universe-polymorphic inductive types and
-  primitive arrays included.
+  primitive arrays included (`Parray.v`: 92 terms, literals and the six
+  operations, and 16 constant bodies; the model's own translation of
+  literals and operations on 84 of them). The extracted compiler, put in
+  place of Rocq's, compiles the 553 terms of the test-suite's
+  `primitive/arrays/` with the same code and relocations as Rocq's
+  ([tools/vmcompiler/RESULTS.md](tools/vmcompiler/RESULTS.md)).
   Every term the model handles gives the same code (it skips one, whose
   inductive type is cumulative)
   ([results](tools/difftest/RESULTS.md)).
@@ -996,17 +1137,53 @@ What is trusted rather than proved is checked mechanically where possible:
   compares an executable version of the L1 test
   ([Lambda/ConvFun.v](theories/Lambda/ConvFun.v), proved sound with respect
   to `conv_val`) with Rocq's `Vconv` on 680 pairs of terms, for conversion
-  and for cumulativity, 64 of them on primitive arrays.
+  and for cumulativity, 64 of them on primitive arrays
+  ([tools/difftest/conv/ParrayPairs.v](tools/difftest/conv/ParrayPairs.v)).
   [scripts/conv3diff.sh](scripts/conv3diff.sh) does the same for the
   word-level test `conv3`, through its executable version
   [Test/ConvL3Check.v](theories/Test/ConvL3Check.v), against the real
-  interpreter, on 822 pairs ([results](tools/difftest/conv3/RESULTS.md)).
+  interpreter, on 864 pairs, 42 of them on primitive arrays
+  ([tools/difftest/conv3/ArrayPairs.v](tools/difftest/conv3/ArrayPairs.v);
+  [results](tools/difftest/conv3/RESULTS.md)). It reads an array handle
+  through `Parray.to_array`, as `Vconv` does, and it assumes, without
+  testing it, that the heaps of the re-entries have no dangling pointer
+  (`so_ptrs`, [tools/difftest/conv3/README.md](tools/difftest/conv3/README.md)).
   Both cover universe-polymorphic constants and non-cumulative
   universe-polymorphic inductive types; pairs on a cumulative inductive
   type are outside the models. Neither finds a disagreement on Rocq 9.3.1.
   On cumulative inductive types, Rocq's VM conversion and its kernel
   conversion disagree
   ([tools/difftest/upstream/cumulind.v](tools/difftest/upstream/README.md)).
+  On primitive arrays, the tests found two differences between the VM and
+  the kernel ([tools/difftest/RESULTS.md](tools/difftest/RESULTS.md),
+  `ParrayPairs.v`;
+  [tools/difftest/upstream/parray_univ.v](tools/difftest/upstream/README.md)):
+  - The VM ignores the universe and the element type of a literal
+    (genlambda.ml:766-768; `Vconv` compares neither, vconv.ml:111-115),
+    where the kernel's lazy conversion compares the element types (and the
+    universes, with the variance `Irrelevant`, conversion.ml:779-788, so
+    that two literals that differ only by their universe are accepted by
+    both; `parray_univ.v`). The pair
+    `lit_sorts`, `[| Set | Set |]` elaborated twice, with two universes in
+    `array@{u} Type@{v}`: the VM accepts, the kernel rejects; the two sides
+    do not have the same type. The theorems cover it by typing: the
+    comparison relies on `inv_array` of `vm_inv`
+    ([Lambda/Conv.v](theories/Lambda/Conv.v)), which the instance `R_vm`
+    ("the two terms have eta-convertible types",
+    [Lambda/VmInv.v](theories/Lambda/VmInv.v), `R_vm_array`) gives from the
+    typing hypotheses `Hty1`, `Hty2` (and `HT` in
+    `vm_conv_sound_same_type`): two literals compared at convertible types
+    have equal universes and convertible element types, which is what
+    `=ηp` asks of them.
+  - The VM compares the universe instance of a stuck operation on arrays
+    (an accumulator on the constant at its instance; vconv.ml:155-165) and
+    of the type `array` itself, where the kernel does not (a stuck
+    primitive is compared by its operation and arguments, `Zlprimitive`,
+    conversion.ml:875-879; the instance of an applied `array` is ignored,
+    conversion.ml:243): `pget@{w} nat ax 0` against `pget@{Set} nat ax 0`,
+    and `array@{a} nat` against `array@{b} nat`, are rejected by the VM and
+    accepted by the kernel. The VM is the less complete one, which the
+    soundness theorems allow; the models mirror it.
 - **The C rewrites.** [scripts/check-rewrites.sh](scripts/check-rewrites.sh)
   checks that every `/* ORIG: … */` comment matches the upstream source at
   the location given in `c/DISCREPANCIES.md`, and that every rewrite has an
@@ -1015,7 +1192,10 @@ What is trusted rather than proved is checked mechanically where possible:
   builds Rocq with the verified handlers in place of upstream's, and
   [scripts/vmtest.sh](scripts/vmtest.sh) runs Rocq's test-suite on it: all
   2376 files pass, and their outputs equal upstream's except for profiler
-  timings and one warning that wraps at a different path length.
+  timings and one warning that wraps at a different path length (last
+  recorded on 2026-12-24, before the handlers of the operations on arrays,
+  `vm_parray.c`, were verified; [README.setup.md](README.setup.md) has the
+  runs).
   [scripts/vmbench.sh](scripts/vmbench.sh) measures the cost
   ([c/PERF.md](c/PERF.md)).
 - **The axioms.** [scripts/assumptions.sh](scripts/assumptions.sh) runs
