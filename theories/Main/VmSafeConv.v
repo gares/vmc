@@ -13,7 +13,11 @@
     [ProgCheck.reentry_check] on the instruction boundaries of the image
     ([Static.image_bounds]) and the positions of its MAKEACCU fragments
     ([Emit.makeaccu_bounds]) for an atom table of [na] entries, where [na]
-    is at most the length [N] of the atom table that the loader lays out.
+    is at most the length [N] of the atom table that the loader lays out,
+    and two on its array literals: [ProgCheck.lit_check], and
+    [ProgCheck.reentry_lit_check] (the same boundaries are good entries
+    for them). The heap that the loader builds has no dangling pointer
+    ([AdoptInv.load_mem_wf_ptrs]).
 
     [vm_conv_safe_open] is the same for any OCaml side, from [Top.vm_ran],
     the checks of the code [ConvL3Pre.pre_ok] and inert payloads of the
@@ -32,8 +36,8 @@ From VMC.Machine Require StackCheck CodeBound Dyn.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Emit Bytegen SimCompile Sim SimProgram Link Progress.
 From VMC.Compile Require StaticSyn Static.
-From VMC.Repr Require Model ModelInt63.
-From VMC.Refine Require Repr Load ProgCheck SimSwitch.
+From VMC.Repr Require Model.
+From VMC.Refine Require Repr Load ProgCheck SimSwitch AdoptInv.
 From VMC.Refine Require Import ConvL3 ReprGood ForeignKeep.
 From VMC.Lambda Require Import Syntax Translate Optimize OptimizeCorrect Denote Ctable CtableSound VmInv Conv.
 From VMC.Main Require Import Slice Main Halting ConvL3Read World Top VmRan VmCheck VmCheckGood
@@ -164,8 +168,9 @@ have Hfl : fgn_live (rs_fw R) (pg_globals P) (Model.st_heap σ0) (mkState (Cpos 
   split; last by move=> l c _; case: l.
   move=> x /= [<-|[<-|//]]; first by move=> k.
   exact: plain_fgn_inert.
+have [_ Hhp] := AdoptInv.load_mem_wf_ptrs _ _ _ _ _ _ _ Hplain Hplaine Hmem.
 have [X [_ [Hs [Hr [Hg Hw]]]]] := reentry_post_fgn_m ge D (ccode Σ) R na Hside Hpre noslot [] Repr.no_cells
-  σ0 _ sf W' v (Model.st_heap σ1) r Hcs Hfgd Hgdn Hload Hfl Hb Hgs Hh HW ltac:(by rw Ew) Hsto'
+  σ0 _ sf W' v (Model.st_heap σ1) r Hcs Hfgd Hgdn Hhp Hload Hfl Hb Hgs Hh HW ltac:(by rw Ew) Hsto'
   ltac:(by exists σ1).
 exists X, v; split => //; split => //; split => //.
 exact: (vready_top Σ wfΣ Hmk HPT Γ t T _ v Hty Htr He).
@@ -217,7 +222,9 @@ Lemma pre_ok_check cs ids ss us M ge P lam tab vals efuel fuel k gdp na
     (Hlink : link_check_on P efuel fuel (genv cs ids ss us M Σ) tab vals k lam = true)
     (Hwfb : StaticSyn.wf_branches lam = true)
     (Hcode : ProgCheck.code_check (pg_code P) (pg_globals P) = true)
-    (Hre : ProgCheck.reentry_check (pg_code P) (Static.image_bounds ge lam) (makeaccu_bounds P) na = true) :
+    (Hre : ProgCheck.reentry_check (pg_code P) (Static.image_bounds ge lam) (makeaccu_bounds P) na = true)
+    (Hlit : ProgCheck.lit_check (pg_code P) (pg_globals P) = true)
+    (Hrl : ProgCheck.reentry_lit_check (pg_code P) (Static.image_bounds ge lam) (makeaccu_bounds P) = true) :
   pre_ok ge R na.
 Proof.
 have Hwf := link_check_on_wf _ _ _ _ _ _ _ _ Hlink.
@@ -259,8 +266,14 @@ Theorem vm_conv_safe_check_open cs ids ss us pb Γ
     (Hcode2 : ProgCheck.code_check (pg_code P2) (pg_globals P2) = true)
     (Hre1 : ProgCheck.reentry_check (pg_code P1) (Static.image_bounds ge1 lam1) (makeaccu_bounds P1)
       na1 = true)
+    (Hlit1 : ProgCheck.lit_check (pg_code P1) (pg_globals P1) = true)
+    (Hrl1 : ProgCheck.reentry_lit_check (pg_code P1) (Static.image_bounds ge1 lam1) (makeaccu_bounds P1)
+      = true)
     (Hre2 : ProgCheck.reentry_check (pg_code P2) (Static.image_bounds ge2 lam2) (makeaccu_bounds P2)
       na2 = true)
+    (Hlit2 : ProgCheck.lit_check (pg_code P2) (pg_globals P2) = true)
+    (Hrl2 : ProgCheck.reentry_lit_check (pg_code P2) (Static.image_bounds ge2 lam2) (makeaccu_bounds P2)
+      = true)
     (Hna1 : na1 <= N1) (Hna2 : na2 <= N2)
     (Hran1 : vm_ran Σ ge1 (dec cs ids ss us) Γ t1 R1 σ01 σ11 r1)
     (Hran2 : vm_ran Σ ge2 (dec cs ids ss us) Γ t2 R2 σ02 σ12 r2)
@@ -270,9 +283,9 @@ Theorem vm_conv_safe_check_open cs ids ss us pb Γ
     (Model.st_heap σ11) r1 (Model.st_heap σ12) r2.
 Proof.
 have Hpre1 := pre_ok_check cs ids ss us M1 ge1 P1 lam1 tab1 vals1 efuel1 fuel1 #|Γ| gdp1 na1 Hge1 HP1
-  Hlink1 Hwfb1 Hcode1 Hre1.
+  Hlink1 Hwfb1 Hcode1 Hre1 Hlit1 Hrl1.
 have Hpre2 := pre_ok_check cs ids ss us M2 ge2 P2 lam2 tab2 vals2 efuel2 fuel2 #|Γ| gdp2 na2 Hge2 HP2
-  Hlink2 Hwfb2 Hcode2 Hre2.
+  Hlink2 Hwfb2 Hcode2 Hre2 Hlit2 Hrl2.
 have [_ [_ [_ [Hplain1 Hplaine1]]]] := Load.load_check_ok _ _ _ _ _ Hload1.
 have [_ [_ [_ [Hplain2 Hplaine2]]]] := Load.load_check_ok _ _ _ _ _ Hload2.
 subst P1 P2.
@@ -303,8 +316,14 @@ Corollary vm_conv_safe_check cs ids ss us pb
     (Hcode2 : ProgCheck.code_check (pg_code P2) (pg_globals P2) = true)
     (Hre1 : ProgCheck.reentry_check (pg_code P1) (Static.image_bounds ge1 lam1) (makeaccu_bounds P1)
       na1 = true)
+    (Hlit1 : ProgCheck.lit_check (pg_code P1) (pg_globals P1) = true)
+    (Hrl1 : ProgCheck.reentry_lit_check (pg_code P1) (Static.image_bounds ge1 lam1) (makeaccu_bounds P1)
+      = true)
     (Hre2 : ProgCheck.reentry_check (pg_code P2) (Static.image_bounds ge2 lam2) (makeaccu_bounds P2)
       na2 = true)
+    (Hlit2 : ProgCheck.lit_check (pg_code P2) (pg_globals P2) = true)
+    (Hrl2 : ProgCheck.reentry_lit_check (pg_code P2) (Static.image_bounds ge2 lam2) (makeaccu_bounds P2)
+      = true)
     (Hna1 : na1 <= N1) (Hna2 : na2 <= N2)
     (Hran1 : vm_ran Σ ge1 (dec cs ids ss us) [] t1 R1 σ01 σ11 r1)
     (Hran2 : vm_ran Σ ge2 (dec cs ids ss us) [] t2 R2 σ02 σ12 r2)
@@ -321,7 +340,7 @@ exact: (vm_conv_safe_check_open cs ids ss us pb []
   Hty1 Hty2 Hge1 HP1 Hge2 HP2 Hlink1 Hlink2
   (fv_loaded_closed _ _ _ _ _ (link_check_on_wf _ _ _ _ _ _ _ _ Hlink1))
   (fv_loaded_closed _ _ _ _ _ (link_check_on_wf _ _ _ _ _ _ _ _ Hlink2))
-  erefl erefl Hload1 Hload2 Hmem1 Hmem2 Hwfb1 Hwfb2 Hcode1 Hcode2 Hre1 Hre2 Hna1 Hna2 Hran1 Hran2 Hconv).
+  erefl erefl Hload1 Hload2 Hmem1 Hmem2 Hwfb1 Hwfb2 Hcode1 Hcode2 Hre1 Hlit1 Hrl1 Hre2 Hlit2 Hrl2 Hna1 Hna2 Hran1 Hran2 Hconv).
 Qed.
 
 End SafeConv.

@@ -189,14 +189,6 @@ Section sim.
   Lemma adopt_free_step R σ σ' : R σ σ' → adopt_free R σ → adopt_free R σ'.
   Proof using. move=> Hs H σ'' Hr. exact: H (rtc_l _ _ _ _ Hs Hr). Qed.
 
-  (* TRANSITIONAL: false on code with literals; used only by the callers
-     that have not yet moved to [ModelParrayStep.vm_step_pa]. *)
-  Lemma adopt_free_any R σ : adopt_free R σ.
-  Proof using. Admitted. (* INTERFACE: to remove *)
-
-  Lemma no_adopt_any σ : no_adopt σ.
-  Proof using. exact: adopt_free_here (adopt_free_any (λ _ _, True) σ). Qed.
-
   Lemma is_lit_elem p : M.is_lit prog p = true → p ∈ M.clit prog.
   Proof using. rw /M.is_lit => /existsb_exists [q [/list_elem_of_In Hq /Z.eqb_eq ->]]. done. Qed.
 

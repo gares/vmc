@@ -20,7 +20,7 @@ From VMC.Machine Require Values Machine StackCheck CodeBound Dyn.
 From VMC.Machine Require Import Capacity.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Compile Require StaticSyn Static.
-From VMC.Repr Require Model ModelInt63.
+From VMC.Repr Require Model GC.
 From VMC.Refine Require Repr SimSwitch SimInt63 Boundary ProgCheck.
 From VMC.Refine Require Import ConvL3 ReprGood.
 From VMC.Main Require Import Slice Reentry ReentryFix ConvM ConvL3Read ConvL3Reentry ReadyDefs
@@ -331,15 +331,16 @@ exact: (fgn_live_of_store prog gd (rs_acc R) fw (rs_gdp R) (so_acc _ _ _ _ HR) (
   (compile_program_tailcall ge (so_const_gd _ _ _ _ HR) _) (na := na)).
 Qed.
 
-Lemma rgood_weaken X h h' : stdpp.base.subseteq h h' -> rgood ge R na X h -> rgood ge R na X h'.
+Lemma rgood_weaken X h h' : stdpp.base.subseteq h h' -> GC.heap_ptrs h' ->
+  rgood ge R na X h -> rgood ge R na X h'.
 Proof.
-move=> Hs [Hc [Hst [Hfc [Hfg Hgd]]]]; split; first exact: cells_ok_weaken Hs Hc.
+move=> Hs Hhp [Hc [Hst [Hfc [Hfg [Hgd _]]]]]; split; first exact: cells_ok_weaken Hs Hc.
 split=> //; split.
   move=> l c Hl Hcl; have [Ha Hargs] := Hfc l c Hl Hcl.
   split; first exact: fgn_inert_weaken Hs Ha.
   by move=> y Hy; apply: fgn_inert_weaken Hs (Hargs y Hy).
 split; first by elim: Hfg => // v vs Hv _ IH; constructor => //; exact: fgn_inert_weaken Hs Hv.
-exact: SimSwitch.repr_gd_weaken Hs Hgd.
+split; [exact: SimSwitch.repr_gd_weaken Hs Hgd|exact: Hhp].
 Qed.
 
 #[local] Abbreviation rpost_good := (rpost_good ge G R na).
@@ -354,7 +355,7 @@ Proof.
 move=> [x [Hx [Hvx Hfx]]] Hs Hg Hf Haf Happ.
 destruct Haf as [h0 ws c h1 r Hsub Hhp Hfr Hlen Hm Hcl Hrun]; subst m.
 have Hs0 := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
-have Hg0 := rgood_weaken _ _ _ Hsub Hg.
+have Hg0 := rgood_weaken _ _ _ Hsub Hhp Hg.
 have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs0.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
 have [xs [Hxs [Hvs Hfxs]]] := fresh_repr_fgn ge D G _ sl X _ _ _ Hpay HR Hs0 Hfr.
@@ -390,13 +391,13 @@ have Hb := binv_apply_state B (rs_stop R) x xs [] (sn_sto X)
   (proj1 (proj2 Hg0)).
 have Hfs : fgn_live fw gd h0 (apply_state (rs_stop R) x xs [] (sn_sto X)).
 { have Hfx0 := fgn_inert_weaken _ _ _ _ Hsub Hfx.
-  apply: live_of_store Hload (proj2 (proj2 (proj2 (proj2 Hg0)))) _ _; last by case: Hg0 => _ [_ [H _]].
+  apply: live_of_store Hload (proj1 (proj2 (proj2 (proj2 (proj2 Hg0))))) _ _; last by case: Hg0 => _ [_ [H _]].
   move=> y /=; rw flat_map_app /= => -[<-|[<-|]] //.
   rw in_app_iff => -[|[<-|[]]]; last by move=> ? [].
   elim: Hfxs => //= z zs Hz _ IH [<-|]; [exact: Hz|exact: IH]. }
-have [_ [_ [_ [_ Hgd]]]] := Hg0.
+have [_ [_ [_ [_ [Hgd _]]]]] := Hg0.
 have Hpre0 := reentry_pre ge D G R na (sn_m X) (apply_st (rs_side ge R) c f ws h0) _ _ HR Hpre
-  Hgd Hload Hb Hgs Hhf.
+  Hgd Hhp Hload Hb Hgs Hhf.
 split; first by econstructor; eauto; split.
 exact: (reentry_post_fgn sl X (apply_st (rs_side ge R) c f ws h0) _ _ W' w h1 r Hs0 Hg0 Hload Hfs
   Hb Hgs Hhf HW Hvw Hsto' Hrun).
@@ -418,7 +419,7 @@ destruct Haf' as [h0 ws c h1 r Hsub Hhp Hfr Hlen Hm Hcl Hrun].
 have [l [Ex Hl]] := vrel_cofix_inv _ _ _ _ _ _ _ _ _ _ _ _ Hvx; subst x.
 case: ws Hfr Hlen Hrun => [|wx [|? ?]] // Hfr _ Hrun.
 have Hs0 := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
-have Hg0 := rgood_weaken _ _ _ Hsub Hg.
+have Hg0 := rgood_weaken _ _ _ Hsub Hhp Hg.
 have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs0.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
 have [xs [Hxs [Hvs Hfxs]]] := fresh_repr_fgn ge D G _ sl X _ _ _ Hpay HR Hs0 Hfr.
@@ -479,14 +480,14 @@ have Hb := binv_apply_state B (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)
   (proj1 (proj2 Hg0)).
 have Hlv : fgn_live fw gd h0 (apply_state (rs_stop R) (Values.Vref l) [xf] [] (sn_sto X)).
 { have Hfx0 := fgn_inert_weaken _ _ _ _ Hsub Hfx.
-  apply: live_of_store Hload (proj2 (proj2 (proj2 (proj2 Hg0)))) _ _; last by case: Hg0 => _ [_ [H _]].
+  apply: live_of_store Hload (proj1 (proj2 (proj2 (proj2 (proj2 Hg0))))) _ _; last by case: Hg0 => _ [_ [H _]].
   move=> y /=.
   by case=> [<-|[<-|[<-|[<-|[]]]]] //; inversion Hfxs. }
 split.
   apply: aw_cofix; econstructor; [exact: Hsub|exact: Hhp|exact: Hfr|by []|exact: Hm|exact: Hcl|split=> //].
-  have [_ [_ [_ [_ Hgd]]]] := Hg0.
+  have [_ [_ [_ [_ [Hgd _]]]]] := Hg0.
   exact: (reentry_pre ge D G R na (sn_m X) (apply_st (rs_side ge R) c w [wx] h0) _ _ HR Hpre
-    Hgd Hload Hb Hgs Hh).
+    Hgd Hhp Hload Hb Hgs Hh).
 exact: (reentry_post_fgn sl X (apply_st (rs_side ge R) c w [wx] h0) _ _ W' v' h1 r Hs0 Hg0 Hload Hlv
   Hb Hgs Hh HW Hvw Hsto' Hrun).
 Qed.
@@ -529,11 +530,11 @@ have Hb : CodeBound.binv B (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
     exact: (wok_wgood _ _ _ _ _ _ (wok_ptr B (sn_m X) h b (inf - 2) _ _ Hb0 Hfs Hcfs) _ He).
   - exact: (proj1 (proj2 Hg)). }
 have Hlv : fgn_live fw gd h (fixtype_state (Values.Cpos tc) et [] (sn_sto X)).
-{ apply: live_of_store Hload (proj2 (proj2 (proj2 (proj2 Hg)))) _ _; last by case: Hg => _ [_ [H _]].
+{ apply: live_of_store Hload (proj1 (proj2 (proj2 (proj2 (proj2 Hg))))) _ _; last by case: Hg => _ [_ [H _]].
   by move=> y /= [<-|[<-|[]]] //; move=> ? []. }
-have [_ [_ [_ [_ Hgd]]]] := Hg.
+have [_ [_ [_ [_ [Hgd Hhp]]]]] := Hg.
 split; first exact: (reentry_pre ge D G R na (sn_m X)
-  (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ _ HR Hpre Hgd Hload Hb Hgs Hh).
+  (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ _ HR Hpre Hgd Hhp Hload Hb Hgs Hh).
 exact: (reentry_post_fgn sl X (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ _ W' vt h1 r Hs Hg
   Hload Hlv Hb Hgs Hh HW Hvw Hsto' Hrun).
 Qed.
@@ -567,7 +568,8 @@ have Hc2 : forall c, base.elem_of c cs -> B (c + 2).
   have := B_lcheck _ HBc; rw /CodeBound.lcheck Hdec.
   by case=> _ []. }
 have [Hsub Hbs] := mk_fix_body_wok B _ (sn_m X) h k fs cs inf h' bs HM Hc2 Hfs Hcfs Hmb.
-split; [exact: rgood_weaken Hsub Hg|exact: Hbs].
+have Hhp : GC.heap_ptrs h' by case: Hmb.
+split; [exact: rgood_weaken Hsub Hhp Hg|exact: Hbs].
 Qed.
 
 End Run.

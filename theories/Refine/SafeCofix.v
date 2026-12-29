@@ -18,7 +18,7 @@
       one by the L1–L2 simulation, which gives [Dyn.co_args_code] (the
       arguments of a forced cofixpoint fill the arity of its body, the
       operand of the GRAB of its code) on the runs of compiled code
-      (Main/SliceSafe.v, [l2_pi_ok_of_bound]). The other premises of the
+      (Main/SliceSafe.v, [l2_pa_ok_of_bound]). The other premises of the
       cofixpoint handlers come from the L2 step and the store invariant
       ([Repr.store_inv]: the block of a cell has the fields SETFIELD
       writes and MAKESWITCHBLOCK / PROJ read).

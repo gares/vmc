@@ -169,26 +169,6 @@ have Hb2 : B (p + 1 + 3 + Z.of_nat nf + o2)%Z = true.
 have := Hr _ Hb1. have := Hr _ Hb2. lia.
 Qed.
 
-(* TRANSITIONAL: false on code with calls of primitive arrays; used only by
-   [l2_pi_ok_of_bound], until its callers move to [l2_pa_ok_of_bound]. *)
-Lemma l2_nocamlcall_any (prog : code) gd s0 s : star prog gd s0 s -> forall op p, st_pc s = Cpos p ->
-  Model.operand prog p = Some (Z.of_nat (Opcodes.opcode_number op)) ->
-  PrimArray.camlcall_of_opcode op = None.
-Proof using. Admitted. (* INTERFACE: to remove *)
-
-Lemma l2_pi_ok_of_bound (B : Z -> bool) {na} (prog : code) gd s0 :
-  (forall q, B q = true -> CodeBound.lcheck B na gd prog q) ->
-  (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
-  Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
-  VMC.Refine.Sim.safe prog gd s0 ->
-  (forall s, star prog gd s0 s -> Dyn.dyn prog s) ->
-  forall s, star prog gd s0 s -> SimInt63.l2_pi_ok prog s.
-Proof.
-move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop.
-exact: (l2_instr_pi_of_bound B prog gd s0 Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop
-          (l2_nocamlcall_any prog gd s0 s Hst op p Hpc Hop)).
-Qed.
-
 (** The same with the calls of primitive arrays ([SafeParray.l2_pa_ok]),
     whose condition is [Dyn.ccall_dyn]. *)
 Lemma l2_pa_ok_of_bound (B : Z -> bool) {na} (prog : code) gd s0 :
