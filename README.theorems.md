@@ -77,7 +77,9 @@ it assumes:
   [`rocq_interprete_slice`](c/src/vm_loop.c), whose runs are runs of
   `vm_step_pa`.
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
-  `r1` and `r2` for the problem `pb`.
+  `r1` and `r2` for the problem `pb`. Each of its re-entries into the
+  interpreter starts from a heap without dangling pointer
+  (`GC.heap_ptrs`; see [What is trusted](#what-is-trusted)).
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl1`, `Hrtbl2`,
   `fv_loaded`, `masks_ok`, `ctors_bounded`, `wf_lam`, …): see
   [What is trusted](#what-is-trusted).
@@ -240,16 +242,14 @@ point, and PCUIC reduction is the end.
      would hold; for a call of an operation on arrays: its arguments are on
      the stack, and those it tests are integers or blocks),
      with enough free stack words. This is what makes the `default` case,
-     which handles the unverified opcodes, unreachable. The hypotheses
-     `vm_safe_co` of the machine without the checks
-     ([Repr/LoopCofix.v](theories/Repr/LoopCofix.v)) and `vm_safe_full` of
-     the machine without cofixpoints ([Repr/Loop.v](theories/Repr/Loop.v))
-     imply it (`vm_safe_co_pi`, `vm_safe_full_pi`), and then the run of the
-     loop, which its postcondition also gives with its ghost capacity
-     (`reach_pi`), is a run `rtc vm_step_full σ0 σ1` of the full machine
-     (`reach_pi_full`), the run of `slice_theorem_full`, which is a run of
-     `vm_step_pa` when it never adopts an array literal
-     (`Slice.rtc_vm_step_full_pa`).
+     which handles the unverified opcodes, unreachable. The specification
+     takes the table of array literals as a ghost parameter `lit` (the
+     main theorems take `clit` of the code); its precondition is
+     `LoopParray.vm_run_pa`, that is `vm_safe_pa`, and its postcondition
+     also gives the run with its ghost capacities (`LoopParray.reach_pa`).
+     A run of the machine without cofixpoints `vm_step_full`, the run of
+     `slice_theorem_full`, is a run of `vm_step_pa` when it never adopts an
+     array literal (`Slice.rtc_vm_step_full_pa`).
    - The memory is described with logical blocks that never move, plus an
      address map. The OCaml runtime (allocation, collections, stack checks)
      is given by trusted specifications in
@@ -726,6 +726,22 @@ them; the next one says how each is tested.
   They assume that the OCaml code computes what the ports compute. The ports
   follow the OCaml code closely, function by function, to make this easy to
   check by reading, and they are tested against the real code.
+  - The heap from which the conversion test re-enters the interpreter
+    (applying a closure to fresh variables, building the argument of a
+    branch, the copies of a block of fixpoints or cofixpoints,
+    [Refine/ConvL3.v](theories/Refine/ConvL3.v)) extends the heap of the
+    compared values with blocks that the model does not all name; it is
+    assumed to have no dangling pointer (`GC.heap_ptrs`: the fields of its
+    blocks point to its blocks), as every heap of OCaml, the same
+    assumption as the model of the collector (`GC.wf_ptrs`). The safety of
+    the re-entries needs it: the machine adopts the array literals of the
+    code, which must then be referenced by the accumulator only. The
+    executable checker of `conv3` (Test/ConvL3Check.v) checks it on each
+    concrete heap (`GC.heap_ptrsb`).
+  - The precondition of the C loop is proved for compiled programs from an
+    initial state whose heap has no dangling pointer (`GC.wf_ptrs`, a
+    hypothesis of `vm_safe_pi_compiled` and `side_pre_pi`); from the state
+    built by the loader it is proved (`AdoptInv.load_mem_wf_ptrs`).
 - **The OCaml runtime is specified, not verified.**
   - The functions the interpreter calls (`rocq_alloc_small`, `caml_alloc_shr`,
     `caml_initialize`, `caml_modify`, `rocq_check_stack`, `rocq_ensure_stack`,

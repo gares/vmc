@@ -172,7 +172,8 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
         VM, not OCaml data ([const_gd_ok]). *)
   vr_side : side_ok ge D (ccode Σ) R;
   (** The C call returned: the postcondition of [rocq_interprete_slice]
-      (c/src/vm_loop.c) is an L3 run of the verified handlers and
+      (c/src/vm_loop.c), with the ghost table of array literals
+      [lit := clit] of the code, is an L3 run of the verified handlers and
       garbage collections from [σ0] to [σ1], where STOP returns [r]. *)
   vr_run : relations.rtc (ModelParrayStep.vm_step_pa (pg_code (rs_P ge R)) (Machine.clit (pg_code (rs_P ge R))) (rs_acc R) (rs_gdp R)) σ0 σ1;
   vr_final : Model.final (pg_code (rs_P ge R)) σ1 r;

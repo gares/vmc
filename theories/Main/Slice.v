@@ -118,12 +118,14 @@
     ([VMC]), so that lemma cannot be
     imported here. The link is therefore stated at the level of the
     postcondition: [Hrun] and [Hfinal] are two of its pure conjuncts
-    ([{rtc (vm_step_pa …) σ0 σ1}], [{final (vl_prog L0) σ1 a}]), and the
-    result [a] is the word [r]: the loop's run is a run of the machine with
-    primitive arrays [ModelParrayStep.vm_step_pa prog (clit prog)], the run
-    of [slice_theorem_co]. Calling the function also needs its
-    precondition [ModelParrayStep.vm_safe_pa] (L3 progress within
-    [loop_ops_pa], stack capacity, [c_ok_pa]); that is a hypothesis of the
+    ([{rtc (vm_step_pa (vl_prog L0) lit acc0 (vl_gdp L0)) σ0 σ1}],
+    [{final (vl_prog L0) σ1 a}]; the other is [LoopParray.reach_pa], the
+    run with its ghost capacities), and the result [a] is the word [r]:
+    the loop's run is a run of the machine with primitive arrays, the run
+    of [slice_theorem_co] with the ghost table of literals
+    [lit := clit prog]. Calling the function also needs its precondition
+    [LoopParray.vm_run_pa], that is [ModelParrayStep.vm_safe_pa prog lit]
+    (L3 progress within [loop_ops_pa], stack capacity, [c_ok_pa]); that is a hypothesis of the
     C function, not of this theorem, discharged from L2 safety by
     [SafeParray.vm_safe_pa_of_l2] (Main/SliceSafe.v's
     [vm_safe_pi_compiled]). [slice_theorem_full] is the same for a run of
