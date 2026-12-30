@@ -605,7 +605,7 @@ Inductive handler_i (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
     prim_op_of_opcode op = Some pop →
     stk = y :: rest → ¬ (is_long accu ∧ is_long y) →
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
     closure_code (St pc stk accu env x h) g = Some c →
     handler_i prog acc gdp op (St pc stk accu env x h)
       (St c (accu :: y :: WRet (pc + 1) :: env :: WInt x :: rest) g g 1 h)
@@ -641,7 +641,7 @@ Inductive handler_i (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
     length ys = (prim_arity pop - 1)%nat → stk = ys ++ rest →
     ¬ (is_long accu && forallb is_long ys) →
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
     closure_code (St pc stk accu env x h) g = Some c →
     handler_i prog acc gdp op (St pc stk accu env x h)
       (St c (accu :: ys ++ WRet (pc + 1) :: env :: WInt x :: rest) g g

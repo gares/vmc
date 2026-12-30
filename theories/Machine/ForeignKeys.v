@@ -13,7 +13,7 @@
     from it satisfy [P]; [fk_restrict] passes to a closed subset. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
-From VMC.Machine Require Import Opcodes Values Machine StackCheck CodeBound Dyn.
+From VMC.Machine Require Import Opcodes Values PrimArray Machine StackCheck CodeBound Dyn.
 From VMC.Util Require Import ListsStd.
 Import ListNotations.
 
@@ -30,6 +30,7 @@ Fixpoint leaves (v : value) : list leaf :=
   | Vforeign k => [LForeign k]
   | Vref l => [LRef l]
   | Vblock _ fs | Vclos _ _ fs | Vinfix _ fs _ => flat_map leaves fs
+  | Varray es d => flat_map leaves es ++ leaves d
   | _ => []
   end.
 
@@ -77,6 +78,18 @@ Proof. split; [by move=> /Forall_cons_iff []|by constructor]. Qed.
 
 Lemma fv_int i : fv (Vint i).
 Proof. exact: Forall_nil. Qed.
+
+Lemma fv_array es d : fv (Varray es d) <-> fvs es /\ fv d.
+Proof. rw /fv /= Forall_app. by rw -/(fv d) fv_flat. Qed.
+
+Lemma arr_exec_fv op args r : fvs args -> arr_exec op args = Some r -> fv r.
+Proof.
+apply: arr_exec_pres.
+- by move=> es d H1 H2; apply/fv_array.
+- by move=> es d /fv_array.
+- exact: fv_int.
+- by move=> fs /fv_block.
+Qed.
 
 Lemma fvs_nth l n v : fvs l -> nth_error l n = Some v -> fv v.
 Proof. move=> /Forall_forall H E. exact: H _ (nth_error_In _ _ E). Qed.
@@ -146,7 +159,7 @@ Qed.
 Lemma sfield_fv σ v n w : stok σ -> fv v -> sfield σ v n = Some w -> fv w.
 Proof.
 move=> Hσ.
-case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_fv Hv.
+case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn|? ?|?] Hv; try exact: field_fv Hv.
 move=> /=. case E: nth_error => [cl|] //.
 move: (Hσ _ _ (proj1 (fv_ref l) Hv) E) => [Hat Hargs].
 case: n => [|[|n]] // => [[<-]|E']; first exact: fv_int.
@@ -478,6 +491,18 @@ case: i Hd Hex => /=.
   apply/Forall_forall => x Hx0. case: (subst_inst_levels_in _ _ _ _ Er Hx0) => Hx.
   + exact: (proj1 (Forall_forall _ _) Hli _ Hx).
   + exact: (proj1 (Forall_forall _ _) Hlu _ Hx).
+(* Icamlcall *)
+- move=> k lbl n Hd. case Ep: pop_vals => [[ys sp1]|] //.
+  case: (pop_vals_inv _ _ _ _ Ep) => Esp _. subst sp. clear Ep.
+  case: ifP => _; first by case=> <-; constructor.
+  case Eg: nth_error => [g|] //; case: g Eg => // op Eg. case: Nat.eqb => //.
+  case Er: arr_exec => [r0|] // [<-].
+  move: Hs => /fis_vals [Hys Hs].
+  constructor=> //=. apply: arr_exec_fv Er. by constructor.
+(* Imkparray *)
+- move=> Hd. case: accu Ha => // - [] // [|v [|d [|]]] //; case: v => // - [] // es.
+  move=> /fv_block /Forall_cons_iff [/fv_block Hes /Forall_cons_iff [Hd' _]] [<-].
+  constructor=> //=. exact/fv_array.
 (* Istop *)
 - done.
 Qed.

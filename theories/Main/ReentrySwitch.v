@@ -32,7 +32,7 @@ From VMC.Machine Require Import Opcodes Values Machine PrimInt.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice VrelMono Reentry.
 From stdpp Require relations.
@@ -481,7 +481,7 @@ Theorem type_reentry_sl_l3 sl lam gdp X acc ci ρ pt brs wacc z sw v rest σ0 σ
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0 (type_state sw rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
@@ -519,7 +519,7 @@ Theorem branch_reentry_sl_l3 sl lam gdp X acc ci ρ pt brs wacc z sw tc stop pop
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
                (branch_state stop popstop sw tc warg rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
@@ -552,7 +552,7 @@ Theorem type_reentry_l3 lam gdp X acc ci ρ pt brs wacc z sw v rest σ0 σ1 r
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0 (type_state sw rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp noslot X' (Model.st_heap σ1) /\
@@ -577,7 +577,7 @@ Theorem branch_reentry_l3 lam gdp X acc ci ρ pt brs wacc z sw tc stop popstop a
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
                (branch_state stop popstop sw tc warg rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp noslot X' (Model.st_heap σ1) /\

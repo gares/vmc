@@ -128,8 +128,8 @@ Section kept.
     repr_val m h v w → is_accu_word h w = Some b → M.is_accu v = b.
   Proof.
     move=> Hsi.
-    case=> [n|t|t fs bb ws Hb _ _|cp info env bb c ws Hb _ _ _|k Hk|cp bb c Hb _ _|cp c _
-           |cps env i bb cs ws Hb _ _ Hi _ _|cps bb cs Hb _ _|l bb Hl|xn] /=.
+    case=> [n|t|t fs bb ws Hb _ _ _|cp info env bb c ws Hb _ _ _|k Hk|cp bb c Hb _ _|cp c _
+           |cps env i bb cs ws Hb _ _ Hi _ _|cps bb cs Hb _ _|l bb Hl|xn|es d bb ws wd Hb _ _ _|op bb Hb _] /=.
     - by case=> <-.
     - done.
     - rw Hb /= => -[<-]. rw /M.is_accu /=. case: (Z.eqb_spec t closure_tag); case_bool_decide => //.
@@ -146,6 +146,8 @@ Section kept.
     - have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hl.
       rw Hb /=. by move=> [<-].
     - by case=> <-.
+    - rw Hb /= => -[<-]. by rw ?bool_decide_false.
+    - rw Hb /= => -[<-]. by rw ?bool_decide_false.
   Qed.
 
   (** ** Pointers into a block of mutually recursive closures *)
@@ -203,7 +205,7 @@ End kept.
 (** ** The refinement of one handler step *)
 
 Section sim_fix.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
 
@@ -591,7 +593,7 @@ Section sim_fix.
     - apply: RClos; first exact: lookup_insert_eq.
       + rw /=. done.
       + constructor.
-        * apply: RBlock; first by rw lookup_insert_ne.
+        * apply: RBlock; [by rw lookup_insert_ne|done| |].
           { constructor.
             { eapply repr_val_weaken; first exact Hs3.
               apply: K2.

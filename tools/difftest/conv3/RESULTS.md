@@ -1,4 +1,25 @@
-# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17; cofixpoint pairs and rules 2026-12-18; universe instances 2026-12-24)
+# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17; cofixpoint pairs and rules 2026-12-18; universe instances 2026-12-24; primitive arrays 2026-12-29)
+
+## Primitive arrays, switch and hybrid 9.3.1, macOS (2026-12-29)
+
+The checker reads a `Parray` handle as `W3array` (`wv_array`) and
+compares two arrays by length, elements and default (`cw3_array`). The
+plugin presents a handle as the block `Block parray_tag (default ::
+elements)` of its logical value (`Parray.to_array`, which reroots) and
+cross-checks `Varray` against `W3array`. Command: `scripts/conv3diff.sh
+-r switch -r hybrid` (default corpus).
+
+| Corpus | Pairs | CONV: AGREE (conv. / not) | CUMUL: AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked (both problems) |
+|---|---|---|---|---|---|---|---|---|
+| `conv3/ArrayPairs.v` | 42 | 42 (22 / 20) | 42 (22 / 20) | 0 | 0 | 0 | **0** | 1124 |
+
+The two variants give the same counts. Readers: 164 arrays. The whole
+corpus (each variant): 864 pairs, 1720 AGREE, 2 KNOWN, 6 OUTSIDE, 0 DIFF,
+138852 values cross-checked; the other files give the counts of the
+sections below. A first version of the reader took the levels of a
+universe instance (an OCaml array of size 1 of a record) for a handle
+and crashed in `Parray.to_array`; the reader now checks the shape of the
+handle's node.
 
 ## Non-cumulative universe-polymorphic inductive types, hybrid 9.3.1, macOS (2026-12-24)
 

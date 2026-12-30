@@ -16,15 +16,16 @@ Section rules.
   Context `{!typeG Σ}.
 
   Lemma heap_own_setfield L h b blk n w :
-    h !! b = Some blk → b ∈ dom (vl_addr L) →
+    h !! b = Some blk → b ∈ dom (vl_addr L) → ordinary_block blk →
     heap_own L (delete b h) -∗
     block_hdr (addr_of L b) (length blk.(blk_fields)) blk.(blk_tag) -∗
     (addr_of L b) ◁ₗ array value_ly (<[Z.to_nat n := w @ vmword L]> (blk.(blk_fields) `at_type` vmword L)) -∗
     heap_own L (setfield_heap h (WPtr b) n w).
   Proof.
-    iIntros (Hb Hdom) "Hh Hhdr Harr". rw /setfield_heap Hb.
+    iIntros (Hb Hdom Ho) "Hh Hhdr Harr". rw /setfield_heap Hb.
     rw /heap_own -insert_delete_eq big_sepM_insert; last exact: lookup_delete_eq.
-    iFrame "Hh". iSplit; first done. rw /block_own /= length_insert list_fmap_insert. iFrame.
+    iFrame "Hh". iSplit; first done. rw blk_own_ordinary; last by case: blk Hb Ho.
+    rw /block_own /= length_insert list_fmap_insert. iFrame.
   Qed.
 
   (** Putting back a block taken out by [type_cast_vmword_ptr], with field
@@ -35,7 +36,7 @@ Section rules.
       li_tactic (vm_find_block h1 b) (λ ob,
         match ob with
         | Some blk =>
-            ⌜b ∈ dom (vl_addr L1)⌝ ∗
+            ⌜b ∈ dom (vl_addr L1)⌝ ∗ ⌜ordinary_block blk⌝ ∗
             block_hdr (addr_of L1 b) (length blk.(blk_fields)) blk.(blk_tag) ∗
             (addr_of L1 b) ◁ₗ array value_ly
               (<[Z.to_nat (n x) := (w x) @ vmword L1]> (blk.(blk_fields) `at_type` vmword L1)) ∗ T x
@@ -46,7 +47,7 @@ Section rules.
   Proof.
     iIntros "(%x & -> & -> & -> & HT) Hh". iExists x. rw /li_tactic /vm_find_block.
     case Hlk: (h2 x !! b2 x) => [blk|]; [|by iDestruct "HT" as %[]].
-    iDestruct "HT" as "(% & Hhdr & Harr & HT)". iFrame "HT". iModIntro.
+    iDestruct "HT" as "(% & % & Hhdr & Harr & HT)". iFrame "HT". iModIntro.
     iApply (heap_own_setfield with "Hh Hhdr Harr"); done.
   Qed.
   Definition subsume_heap_own_delete_setfield_inst := [instance subsume_heap_own_delete_setfield].
@@ -59,11 +60,11 @@ Section rules.
       find_in_context (FindDirect (λ '(b', n'), block_hdr (addr_of L1 b') n' (tag x))) (λ '(b', n'),
       ⌜b' = bx x⌝ ∗ ⌜n' = length (fields x)⌝ ∗
       (addr_of L1 (bx x)) ◁ₗ array value_ly ((fields x `at_type` vmword L1)%I) ∗
-      ⌜h1 !! bx x = None⌝ ∗ ⌜bx x ∈ dom (vl_addr L1)⌝ ∗
+      ⌜h1 !! bx x = None⌝ ∗ ⌜bx x ∈ dom (vl_addr L1)⌝ ∗ ⌜tag x < 256⌝ ∗
       li_tactic (vm_find_block h1 b) (λ ob,
         match ob with
         | Some blk =>
-            ⌜b ∈ dom (vl_addr L1)⌝ ∗
+            ⌜b ∈ dom (vl_addr L1)⌝ ∗ ⌜ordinary_block blk⌝ ∗
             block_hdr (addr_of L1 b) (length blk.(blk_fields)) blk.(blk_tag) ∗
             (addr_of L1 b) ◁ₗ array value_ly
               (<[Z.to_nat (n x) := (w x) @ vmword L1]> (blk.(blk_fields) `at_type` vmword L1)) ∗ T x
@@ -74,16 +75,16 @@ Section rules.
            (setfield_heap (<[bx x := Block (tag x) (fields x)]> (h2 x)) (WPtr (b2 x)) (n x) (w x))) T.
   Proof.
     iIntros "(%x & -> & -> & -> & HF) Hh". iExists x.
-    iDestruct "HF" as ([b' n']) "(Hhdr' & -> & -> & Harr' & %Hbx & %Hdx & HT)".
+    iDestruct "HF" as ([b' n']) "(Hhdr' & -> & -> & Harr' & %Hbx & %Hdx & %Htg & HT)".
     rw /li_tactic /vm_find_block.
     case Hlk: (h2 x !! b2 x) => [blk|]; [|by iDestruct "HT" as %[]].
-    iDestruct "HT" as "(% & Hhdr & Harr & HT)". iFrame "HT". iModIntro.
+    iDestruct "HT" as "(% & % & Hhdr & Harr & HT)". iFrame "HT". iModIntro.
     have Hne : b2 x ≠ bx x by move=> E; rw E Hbx in Hlk.
     have -> : setfield_heap (<[bx x := Block (tag x) (fields x)]> (h2 x)) (WPtr (b2 x)) (n x) (w x)
             = <[bx x := Block (tag x) (fields x)]> (setfield_heap (h2 x) (WPtr (b2 x)) (n x) (w x)).
     { rw /setfield_heap (lookup_insert_ne _ _ _ _ (not_eq_sym Hne)) Hlk. exact: insert_insert_ne. }
-    iDestruct (heap_own_setfield with "Hh Hhdr Harr") as "Hh"; [done|done|].
-    iApply (heap_own_insert with "Hh"); [|done|].
+    iDestruct (heap_own_setfield with "Hh Hhdr Harr") as "Hh"; [done|done|done|].
+    iApply (heap_own_insert with "Hh"); [|done|done|].
     - by rw /setfield_heap Hlk (lookup_insert_ne _ _ _ _ Hne).
     - rw /block_own /=. iFrame.
   Qed.

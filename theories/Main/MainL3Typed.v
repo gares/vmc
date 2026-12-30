@@ -43,7 +43,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec PC
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram Progress.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch Main ConvM HaltingTyped ConvL3Read
@@ -88,7 +88,7 @@ pose proof (eval_ok_rel_env Σ wfΣ Hmk HPT (MB := MB) (SR := SR) Γ t l v El He
 have Hs : swok (ccode Σ) v.
   apply: ((eval_ok_swok _ (ccode_consts Σ wfΣ HPT)).1 _ _ _ Hok').
     by rw /rel_env forallb_rev swok_fresh.
-  exact: vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans.
+  exact: vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans.
 apply: (typed_vready Σ wfΣ HPT (MB := MB) (SR := SR)) => //; last exact: swok_fixok.
 exists Γ, t'; split => //; split => //; split; last by move=> m [].
 by exists T; exact: (redp_typing_x (SR := SR) (wfΣ := wfΣ) Σ HPT _ _ _ _ Hr HT).
@@ -118,9 +118,9 @@ Theorem vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (Machine.clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (Machine.clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
@@ -165,9 +165,9 @@ Theorem vm_conv_sound_l3_typed' pb Γ t1 t2 T1 T2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (Machine.clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (Machine.clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
@@ -204,9 +204,9 @@ Theorem vm_conv_sound_l3_types pb Γ t1 t2 s1 s2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (Machine.clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (Machine.clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :

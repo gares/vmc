@@ -11,7 +11,9 @@
     the closure [PL@{Set w}], compared by η). Every re-entry of the
     test starts from a state satisfying the precondition of the C loop
     ([conv3_with run3_safe]). The checks [reentry_check] are those of
-    ReentryCheck.v for [Fix], computed here for the others; the atom tables are the
+    ReentryCheck.v for [Fix], computed here for the others; the checks of
+    the array literals ([lit_check], [reentry_lit_check]) are computed
+    here; the atom tables are the
     [M = 40] entries that the loader lays out. Two hypotheses are left, as
     in SafeApplicable.v: [wf Σ] and [rew_guard prim_rules]. *)
 
@@ -48,12 +50,16 @@ refine (vm_conv_safe_check Σ wfΣ masks table (CB := ctors) (UB := univs) (MB :
   M ge1 P1 f_term fun_type lam1 tab vals1 200 fuel M 40 mem1.1 mem1.2 fin1 (Model.st_accu fin1)
   M ge2 P2 g_term fun_type lam2 tab vals2 200 fuel M 40 mem2.1 mem2.2 fin2 (Model.st_accu fin2)
   (f_typed wfΣ) (g_typed wfΣ) eq_refl _ eq_refl _ link1 link2 load1 load2 _ _ _ _
-  SafeApplicable.Fix.code1 SafeApplicable.Fix.code2 ReentryCheck.Fix.reentry1 ReentryCheck.Fix.reentry2
+  SafeApplicable.Fix.code1 SafeApplicable.Fix.code2 ReentryCheck.Fix.reentry1 ReentryCheck.Fix.reentry2 _ _ _ _
   (le_n _) (le_n _) ran1 ran2 converted).
 - exact: compile_program_fast_ok.
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ mem1).
 - vm_cast_no_check (@eq_refl _ mem2).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ true).
 Qed.
@@ -84,7 +90,7 @@ refine (vm_conv_safe_check_open Σ wfΣ masks table (CB := ctors) (UB := univs) 
   M ge1 P1 t1 (tSort s_types) lam1 tab vals1 200 fuel M 40 env1 mem1.1 mem1.2 fin1 (Model.st_accu fin1)
   M ge2 P2 t2 (tSort s_types) lam2 tab vals2 200 fuel M 40 env2 mem2.1 mem2.2 fin2 (Model.st_accu fin2)
   (t1_typed wfΣ) (t2_typed wfΣ) eq_refl _ eq_refl _ link1 link2 fv1 fv2 _ _ load1 load2 _ _ _ _
-  SafeApplicable.Types.code1 SafeApplicable.Types.code2 reentry1 reentry2
+  SafeApplicable.Types.code1 SafeApplicable.Types.code2 reentry1 reentry2 _ _ _ _
   (le_n _) (le_n _) ran1 ran2 converted).
 - exact: compile_program_fast_ok.
 - exact: compile_program_fast_ok.
@@ -92,6 +98,10 @@ refine (vm_conv_safe_check_open Σ wfΣ masks table (CB := ctors) (UB := univs) 
 - by [].
 - vm_cast_no_check (@eq_refl _ mem1).
 - vm_cast_no_check (@eq_refl _ mem2).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ true).
 Qed.
@@ -123,7 +133,7 @@ refine (vm_conv_safe_check Σ wfΣ masks table (CB := ctors) (UB := univs) (MB :
   fin_fI (Model.st_accu fin_fI)
   M (ge_of vals_fPL) (P_of lam_fPL vals_fPL) t_fPL f_T lam_fPL tab vals_fPL 200 fuel M 40 mem_fPL.1 mem_fPL.2
   fin_fPL (Model.st_accu fin_fPL)
-  (typed_fI wfΣ) (typed_fPL wfΣ) eq_refl _ eq_refl _ _ _ _ _ _ _ _ _ _ _ reentry_fI reentry_fPL
+  (typed_fI wfΣ) (typed_fPL wfΣ) eq_refl _ eq_refl _ _ _ _ _ _ _ _ _ _ _ reentry_fI reentry_fPL _ _ _ _
   (le_n _) (le_n _) ran_fI ran_fPL (converted _ _ _ _ _ _ _ _ _ test_partial)).
 all: first [exact: compile_program_fast_ok | vm_eq].
 Qed.

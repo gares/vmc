@@ -226,7 +226,8 @@ Proof. by move=> kn nu m b /ccode_decls_univs [cb [Hl <-]]; exact: UB Hl. Qed.
     ([CtableSound.vm_lambda_consts], [CtableSound.ccode_consts]). The
     constant of a primitive operation [Lprim kn op args] is an
     accumulator ([BCconstant], [prim_const_ok]): the fallback of the
-    operation applies it ([Eval.eval_prim_accu]). *)
+    operation applies it ([Eval.eval_prim_accu]); so is the constant of an
+    operation on arrays [Lcamlprim] ([Eval.eval_camlprim_accu]). *)
 Definition const_ok (G : ctable) (kn : kername) : bool :=
   match G kn with
   | Some (BCdefined _ _) | Some (BCdefined_poly _ _ _) | Some BCconstant => true
@@ -254,6 +255,8 @@ Fixpoint consts_ok (G : ctable) (l : lambda) : bool :=
     forallb (fun '(ty, bd) => consts_ok G ty && consts_ok G bd) defs
   | Lconst kn _ => const_ok G kn
   | Lprim kn _ args => prim_const_ok G kn && forallb (consts_ok G) args
+  | Lparray args def => forallb (consts_ok G) args && consts_ok G def
+  | Lcamlprim kn _ _ args => prim_const_ok G kn && forallb (consts_ok G) args
   end.
 
 (** The compiled bodies of a table name only constants of the table that

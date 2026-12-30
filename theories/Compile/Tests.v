@@ -10,6 +10,7 @@
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
+From VMC.Spec Require Import ArrOps.
 From VMC.Lambda Require Import Syntax Optimize.
 From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
@@ -23,8 +24,11 @@ Open Scope Z_scope.
     code image ([Emit.static_code]), for the largest size operand [N] of
     their MAKESWITCHBLOCKs: 0 in [mk_program], and without MAKEACCU fragments. *)
 Definition mk_program_sw (N : nat) (fv : list fv_elem) (code : list Z) (gd : list value) : program :=
-  Emit.mk_program fv (code ++ static_code N 0) gd N 0.
+  Emit.mk_program fv (plain_code (code ++ static_code N 0)) gd N 0.
 Definition mk_program := mk_program_sw 0.
+(** With the table of the literal handles [lits]. *)
+Definition mk_program_lit (lits : list Z) (fv : list fv_elem) (code : list Z) (gd : list value) : program :=
+  Emit.mk_program fv (mkCode (code ++ static_code 0 0) lits) gd 0 0.
 
 (** An inductive type with one constant constructor (tag 0) and two
     constructors with arguments (tags 1 and 2, arities 1 and 2). *)
@@ -782,4 +786,105 @@ Example t21_code :
 Proof. by vm_compute. Qed.
 
 Example t21_run : result (compile_program ge t21) [] = Some (Vblock 1 [Vint 7; Vint 7; Vint 7]).
+Proof. by vm_compute. Qed.
+
+(** ** 22. Array literals (vmbytegen.ml:805-818). A literal of values is
+    one global block of tag 0 (the blob), put in the kind block with the
+    default and the handle, then copied by CHECKCAMLCALL1 on a label to
+    itself (offset -1 from the label word). *)
+
+Definition t22 := Lparray [int 1; int 2] (int 0).
+
+Example t22_instructions :
+  compile ge t22 =
+  mk_compiled []
+    [[Kconst (Const_b0 0); Kpush; Kconst (Const_blob [SCint 1; SCint 2]);
+      Kmakeblock 2 0; Kmakeblock 1 0; Klabel 0; Kcamlprim Arraycopy 0; Kstop]]%nat.
+Proof. by vm_compute. Qed.
+
+Example t22_code :
+  compile_program ge t22 =
+  mk_program []
+    [ op CONST0             (* 0: the default                  *)
+    ; op PUSHGETGLOBAL; 0   (* 1: Kpush; the blob, slot 0      *)
+    ; op MAKEBLOCK2; 0      (* 3: the kind block               *)
+    ; op MAKEBLOCK1; 0      (* 5: the handle                   *)
+    ; op CHECKCAMLCALL1; -1; 1 (* 7: copy, label 7, slot 1     *)
+    ; op STOP ]             (* 10                              *)
+    [Vblock 0 [Vint 1; Vint 2]; Vcamlprim Arraycopy].
+Proof. by vm_compute. Qed.
+
+(** A literal with an element that is not a value: the three blocks are
+    built in line, the handle by the ghost [Kmkparray] (MAKEBLOCK1 0, at
+    position 10 in the table of literals). *)
+
+Definition t23 := Lparray [blk 1 [int 3]; int 4] (int 0).
+
+Example t23_instructions :
+  compile ge t23 =
+  mk_compiled []
+    [[Kconst (Const_b0 0); Kpush; Kconst (Const_b0 4); Kpush; Kconst (Const_b0 3);
+      Kmakeblock 1 1; Kmakeblock 2 0; Kmakeblock 2 0; Kmkparray; Kstop]]%nat.
+Proof. by vm_compute. Qed.
+
+Example t23_code :
+  compile_program ge t23 =
+  mk_program_lit [10] []
+    [ op CONST0             (* 0: the default                  *)
+    ; op PUSHCONSTINT; 4    (* 1                               *)
+    ; op PUSHCONST3         (* 3                               *)
+    ; op MAKEBLOCK1; 1      (* 4: C1 3                         *)
+    ; op MAKEBLOCK2; 0      (* 6: the elements                 *)
+    ; op MAKEBLOCK2; 0      (* 8: the kind block               *)
+    ; op MAKEBLOCK1; 0      (* 10: the handle                  *)
+    ; op STOP ]             (* 12                              *)
+    [].
+Proof. by vm_compute. Qed.
+
+Example t23_lits : lit_table (cp_segments (compile ge t23)) = [10].
+Proof. by vm_compute. Qed.
+
+(** ** 23. An operation on arrays (vmbytegen.ml:820-841): [get] on [t23]
+    and [1]. The main code evaluates the real arguments and calls
+    CHECKCAMLCALL2, whose label leads to the out-of-line fallback: the
+    type parameter and the arguments are pushed, then the constant [kc]
+    applied to its (closed) instance is applied to them, and BRANCH jumps
+    back to the label after the call. *)
+
+Definition t24 := Lcamlprim kc [Level.lzero] Arrayget [Lind ind0 []; t23; int 1].
+
+Example t24_instructions :
+  compile ge t24 =
+  mk_compiled []
+    [[Kconst (Const_b0 1); Kpush;
+      Kconst (Const_b0 0); Kpush; Kconst (Const_b0 4); Kpush; Kconst (Const_b0 3);
+      Kmakeblock 1 1; Kmakeblock 2 0; Kmakeblock 2 0; Kmkparray;
+      Kcamlprim Arrayget 1; Klabel 0; Kstop];
+     [Klabel 1; Kpush; Kconst (Const_ind ind0); Kpush;
+      Kconst (Const_univ_instance [Level.lzero]); Kpush; Kgetglobal kc; Kshort_apply 1;
+      Kshort_apply 3; Kbranch 0]]%nat.
+Proof. by vm_compute. Qed.
+
+Example t24_code :
+  cwords (pg_code (compile_program ge t24)) =
+    [ op CONST1             (* 0: the index                    *)
+    ; op PUSHCONST0         (* 1: Kpush; the default of t23    *)
+    ; op PUSHCONSTINT; 4    (* 2                               *)
+    ; op PUSHCONST3         (* 4                               *)
+    ; op MAKEBLOCK1; 1      (* 5                               *)
+    ; op MAKEBLOCK2; 0      (* 7                               *)
+    ; op MAKEBLOCK2; 0      (* 9                               *)
+    ; op MAKEBLOCK1; 0      (* 11: the handle                  *)
+    ; op CHECKCAMLCALL2; 3; 0 (* 13: label 17, slot 0          *)
+    ; op STOP               (* 16: label 0                     *)
+    ; op PUSHGETGLOBAL; 1   (* 17: label 1; the parameter      *)
+    ; op PUSHGETGLOBAL; 2   (* 19: the instance                *)
+    ; op PUSHGETGLOBAL; 3   (* 21: kc                          *)
+    ; op APPLY1             (* 23                              *)
+    ; op APPLY3             (* 24                              *)
+    ; op BRANCH; -10 ]      (* 25: label 0                     *)
+    ++ static_code 0 0.
+Proof. by vm_compute. Qed.
+
+Example t24_lits : pg_lit (compile_program ge t24) = [11].
 Proof. by vm_compute. Qed.

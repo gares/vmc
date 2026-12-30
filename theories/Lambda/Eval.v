@@ -197,6 +197,19 @@
       result is that accumulator applied to the arguments.
     An immediate that stands for a constructor never reaches an integer
     operation, nor an integer a match: typing excludes it.
+
+    Primitive arrays. An array literal [Lparray args def] evaluates to
+    [Varr vs vd], the logical value of the handle the VM builds or copies
+    (an OCaml [Parray.t]). An operation [Lcamlprim kn u op (p :: args)]
+    evaluates its real arguments; when none of the tested ones
+    ([arr_ntested op], the [Is_accu] tests of [CHECKCAMLCALL*]) is
+    closure-tagged ([is_closure_val]), the OCaml function computes the
+    result ([ArrOps.arr_eval], [eval_camlprim]); otherwise the fallback
+    code applies the global value of [kn] at the instance, an accumulator,
+    to the type parameter and the arguments ([eval_camlprim_accu]): the
+    parameter is evaluated only there, as in the VM. An argument that is
+    neither an array nor an integer where one is expected is stuck
+    (typing excludes it).
     Environments list the most recent binding first: variable [Lrel n] is
     the [n]-th element. Applying a closure to [v1 ... vk] evaluates its body
     in [rev [v1; ...; vk] ++ ρ]: the last argument is [Lrel 0].
@@ -244,7 +257,7 @@ From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From Stdlib Require Import ZArith.
 From Corelib Require Import PrimInt63.
 From Stdlib Require Uint63.
-From VMC.Spec Require Import PrimOps.
+From VMC.Spec Require Import PrimOps ArrOps.
 From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -273,6 +286,8 @@ Inductive value : Type :=
 | Vfix (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value)
 | Vcofix (ρ : list value) (defs : list (lambda * lambda)) (i : nat) (args : list value)
 | Vuinst (u : list Level.t)
+(** a primitive array: its elements and its default *)
+| Varr (es : list value) (d : value)
 with atom : Type :=
 | Arel (n : nat)
 | Aswitch (acc : value) (ci : case_info) (ρ : list value) (pt : lambda) (brs : lam_branches)
@@ -434,6 +449,35 @@ Definition is_imm (v : value) : bool :=
   | _ => false
   end.
 
+(** A value the VM's [Is_accu] test of the OCaml calls answers true on: a
+    block of [Closure_tag] (rocq_interp.c:220-222), which closures,
+    fixpoints, cofixpoints and accumulators are. *)
+Definition is_closure_val (v : value) : bool :=
+  match v with
+  | Vclos _ _ _ | Vaccu _ _ | Vfix _ _ _ _ | Vcofix _ _ _ _ => true
+  | _ => false
+  end.
+
+(** The number of arguments an OCaml call tests ([CHECKCAMLCALL1],
+    [CHECKCAMLCALL2_1] test the first, [CHECKCAMLCALL2] and
+    [CHECKCAMLCALL3_1] the first two, rocq_interp.c:1990-2079). *)
+Definition arr_ntested (op : arr_op) : nat :=
+  match op with Arrayget | Arrayset => 2 | _ => 1 end.
+
+(** The views of [ArrOps.arr_eval] on values. *)
+Definition val_int (v : value) : option int :=
+  match v with Vint i => Some i | _ => None end.
+
+Definition val_arr (v : value) : option (list value * value) :=
+  match v with Varr es d => Some (es, d) | _ => None end.
+
+Definition value_of_arr_res (r : arr_res value) : value :=
+  match r with
+  | ARval v => v
+  | ARint i => Vint i
+  | ARarr es d => Varr es d
+  end.
+
 (** The integers of a list of values that are all immediates. *)
 Fixpoint uints_of (vs : list value) : option (list int) :=
   match vs with
@@ -590,6 +634,25 @@ Inductive eval : env -> lambda -> value -> Prop :=
     ~~ forallb is_imm vs ->
     G kn = Some BCconstant ->
     eval ρ (Lprim kn op args) (Vaccu (Aconst kn) vs)
+(** an array literal *)
+| eval_parray ρ args def vs vd :
+    eval_args ρ args vs -> eval ρ def vd ->
+    eval ρ (Lparray args def) (Varr vs vd)
+(** [CHECKCAMLCALL*] when no tested argument is a closure: the OCaml
+    function computes the result; the type parameter is not evaluated *)
+| eval_camlprim ρ kn u op p args vs r :
+    eval_args ρ args vs ->
+    ~~ existsb is_closure_val (firstn (arr_ntested op) vs) ->
+    arr_eval val_int val_arr op vs = Some r ->
+    eval ρ (Lcamlprim kn u op (p :: args)) (value_of_arr_res r)
+(** the fallback: the global value of [kn] at the instance (an
+    accumulator) applied to the parameter and the arguments *)
+| eval_camlprim_accu ρ kn u u' op p args vp vs :
+    eval ρ p vp -> eval_args ρ args vs ->
+    existsb is_closure_val (firstn (arr_ntested op) vs) ->
+    u <> [] -> G kn = Some BCconstant ->
+    inst_eval (cur_inst ρ) u = Some u' ->
+    eval ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs))
 
 with eval_args : env -> list lambda -> list value -> Prop :=
 | eval_args_nil ρ : eval_args ρ [] []
@@ -687,6 +750,7 @@ Arguments eval_cofix {G}. Arguments eval_case_cofix_int {G}.
 Arguments eval_case_cofix_block {G}. Arguments eval_case_cofix_accu {G}.
 Arguments eval_proj_cofix {G}. Arguments eval_proj_cofix_accu {G}.
 Arguments eval_uint {G}. Arguments eval_prim {G}. Arguments eval_prim_accu {G}.
+Arguments eval_parray {G}. Arguments eval_camlprim {G}. Arguments eval_camlprim_accu {G}.
 Arguments apply_cofix {G}. Arguments force_done {G}. Arguments force_cofix {G}.
 Arguments eval_mut {G}. Arguments eval_args_mut {G}. Arguments apply_mut {G}.
 Arguments force_mut {G}. Arguments eval_apply_mut {G}.

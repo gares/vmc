@@ -76,6 +76,18 @@
     same reason on a saved count [Vextra n] (the word [Val_long(n)] of a
     return frame that MAKESWITCHBLOCK copied into a block, Values.v),
     which no L1 value denotes either ([is_opaque]).
+    Primitive arrays (PrimArray.v): [CHECKCAMLCALL1], [CHECKCAMLCALL2],
+    [CHECKCAMLCALL2_1] and [CHECKCAMLCALL3_1] (rocq_interp.c:1990-2079)
+    are [Icamlcall]. When one of the arguments the handler tests
+    ([camlcall_ntested]) is a block of [Closure_tag] ([is_accu], the
+    [Is_accu] of rocq_interp.c:222), the handler jumps to its label (the
+    fallback code). Otherwise it calls the OCaml closure of the global data
+    slot ([Vcamlprim op]) on [accu] and its [camlcall_nargs - 1] stack
+    arguments, whose result ([arr_exec], the logical semantics of [Parray])
+    goes to [accu]; the stack arguments are popped. A call that raises
+    (out of memory, a signal) does not return to the interpreter: it is not
+    a step. The [MAKEBLOCK1 0] of a non-constant array literal is
+    [Imkparray] (see the code below).
 
     Cofixpoints, deviations from the C code:
     - ACCUMULATE decides by the tag of the atom whether the accumulator
@@ -101,7 +113,8 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import Bool ZArith List Lia.
 From VMC.Spec Require Import PrimOps.
 From Corelib Require Import PrimInt63.
-From VMC.Machine Require Import Opcodes Values PrimInt.
+From VMC.Spec Require Import ArrOps.
+From VMC.Machine Require Import Opcodes Values PrimInt PrimArray.
 Import ListNotations.
 
 Open Scope Z_scope.
@@ -112,7 +125,29 @@ Local Notation "'let*' x ':=' e1 'in' e2" :=
 
 (** ** Code and state *)
 
-Definition code : Type := list Z.
+(** The code: its words, and a ghost table [clit] of the positions of the
+    [MAKEBLOCK1 0] instructions that build the handle of a non-constant
+    array literal (Compile/Emit.v, [lit_table]).
+
+    Deviation: the VM, the C and L3 see only the words. At a position of
+    [clit], [MAKEBLOCK1 0] decodes as [Imkparray], which turns the block
+    it builds (the handle, whose field is the block [[elements; default]]
+    that the two preceding instructions built) into the OCaml array
+    [Varray] (Values.v): from there on, the handle belongs to OCaml,
+    which mutates its internals. The table is validated on the words by
+    [lit_check] (Machine/StackCheck.v); elsewhere [MAKEBLOCK1 0] is
+    [Imakeblock 1 0]. *)
+Record code : Type := mkCode {
+  cwords : list Z;
+  clit : list Z }.
+#[global] Coercion cwords : code >-> list.
+
+(** A code without array literals. *)
+Definition plain_code (ws : list Z) : code := mkCode ws [].
+
+(** [p] is in the table of the literal handles. *)
+Definition is_lit (c : code) (p : Z) : bool := existsb (Z.eqb p) (clit c).
+Arguments is_lit : simpl never.
 
 Record state : Type := mkState {
   st_pc : codeptr;
@@ -305,7 +340,7 @@ Proof. by rw /imm_ints -/imm_ints. Qed.
 
 Lemma imm_ints_opaque vs xs : imm_ints vs = Some xs -> existsb is_opaque vs = false.
 Proof.
-elim: vs xs => [|[i|||||||||] vs IH] xs //. rw imm_ints_vint.
+elim: vs xs => [|[i|||||||||||] vs IH] xs //. rw imm_ints_vint.
 case E: (imm_ints vs) => [ys|] // _. exact: IH E.
 Qed.
 
@@ -566,6 +601,11 @@ Inductive instr : Type :=
                                     pair result) *)
 | Isubstinstance (n : nat)       (* SUBSTINSTANCE n: [n] is the global data
                                     slot of the instance to substitute *)
+| Icamlcall (k : camlcall) (lbl : Z) (n : nat)
+                                 (* CHECKCAMLCALL* lbl n: [lbl] the fallback,
+                                    [n] the global data slot of the OCaml
+                                    closure *)
+| Imkparray                      (* MAKEBLOCK1 0 at a position of [clit] *)
 | Istop.                         (* STOP *)
 
 (** GRAB with the signed operand [w] ([int required = *pc++]). *)
@@ -596,10 +636,10 @@ Fixpoint fetch_labels (c : code) (org : Z) (i n : nat) : option (list Z) :=
 Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
   match pc with
   | Caccumulate => Some (Iaccumulate, 0)
-  | Cpos p =>
-    let* w := fetch c p in
+  | Cpos p0 =>
+    let* w := fetch c p0 in
     let* op := opcode_of_word w in
-    let p := p + 1 in                                   (* rocq_interp.c:340 *)
+    let p := p0 + 1 in                                  (* rocq_interp.c:340 *)
     match op with
     | ACC0 => Some (Iacc 0, p)
     | ACC1 => Some (Iacc 1, p)
@@ -667,7 +707,10 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
         let* size := fetch_count c p in
         let* tag := fetch c (p + 1) in
         Some (Imakeblock size tag, p + 2)
-    | MAKEBLOCK1 => let* tag := fetch c p in Some (Imakeblock 1 tag, p + 1)
+    | MAKEBLOCK1 =>
+        let* tag := fetch c p in
+        if is_lit c p0 && (tag =? 0) then Some (Imkparray, p + 1)
+        else Some (Imakeblock 1 tag, p + 1)
     | MAKEBLOCK2 => let* tag := fetch c p in Some (Imakeblock 2 tag, p + 1)
     | MAKEBLOCK3 => let* tag := fetch c p in Some (Imakeblock 3 tag, p + 1)
     | MAKEBLOCK4 => let* tag := fetch c p in Some (Imakeblock 4 tag, p + 1)
@@ -750,6 +793,22 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
         (* [Field(rocq_global_data, *pc++)] (rocq_interp.c:1404-1412) *)
         let* n := fetch_count c p in Some (Isubstinstance n, p + 1)
     | STOP => Some (Istop, p)
+    (* CHECKCAMLCALL*: the label relative to its own word ([pc += *pc]),
+       then the global data slot of the OCaml closure
+       ([Field(rocq_global_data, *pc)] after [pc++]); the call continues
+       after the slot *)
+    | CHECKCAMLCALL1 =>
+        let* ofs := fetch c p in let* n := fetch_count c (p + 1) in
+        Some (Icamlcall CC1 (p + ofs) n, p + 2)
+    | CHECKCAMLCALL2 =>
+        let* ofs := fetch c p in let* n := fetch_count c (p + 1) in
+        Some (Icamlcall CC2 (p + ofs) n, p + 2)
+    | CHECKCAMLCALL2_1 =>
+        let* ofs := fetch c p in let* n := fetch_count c (p + 1) in
+        Some (Icamlcall CC2_1 (p + ofs) n, p + 2)
+    | CHECKCAMLCALL3_1 =>
+        let* ofs := fetch c p in let* n := fetch_count c (p + 1) in
+        Some (Icamlcall CC3_1 (p + ofs) n, p + 2)
     | o =>
       (* CHECK<OP>INT63 n (vmemitcodes.ml:544-546) *)
       match prim_op_of_opcode o with
@@ -950,6 +1009,10 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
             (* blocks of mutually recursive closures and type vectors are
                never matched by compiled code; not modelled (the C code
                would use block entry 0, [Infix_tag] or [Abstract_tag]) *)
+            None
+        | Varray _ _ | Vcamlprim _ =>
+            (* an array handle and an OCaml closure are never matched by
+               compiled code; not modelled (Values.v) *)
             None
         end in
       let* ofs := fetch c (p + idx) in
@@ -1234,6 +1297,34 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       let* lu := inst_levels g in
       let* lr := subst_inst_levels li lu in
       Some (Continue (mkState (Cpos p) sp (inst_block lr) env extra σ))
+  | Icamlcall k lbl n =>
+      (* CHECKCAMLCALL* (rocq_interp.c:1990-2079): the arguments are [accu]
+         and [sp[0] .. sp[k-2]]; the first [camlcall_ntested k] of them
+         are tested with [Is_accu] *)
+      let* (ys, sp') := pop_vals (camlcall_nargs k - 1) sp in
+      if existsb is_accu (firstn (camlcall_ntested k) (accu :: ys)) then
+        (* [pc += *pc] *)
+        Some (Continue (mkState (Cpos lbl) sp accu env extra σ))
+      else
+        (* [f = Field(rocq_global_data, *pc)], the callback on the
+           arguments, then the pops and [pc++] *)
+        let* g := nth_error gd n in
+        match g with
+        | Vcamlprim op =>
+            if (arr_nargs op =? camlcall_nargs k)%nat then
+              let* r := arr_exec op (accu :: ys) in
+              Some (Continue (mkState (Cpos p) sp' r env extra σ))
+            else None
+        | _ => None
+        end
+  | Imkparray =>
+      (* MAKEBLOCK1 0 (rocq_interp.c:993-1000) on the block [[elements;
+         default]] of a literal: the handle, adopted by OCaml *)
+      match accu with
+      | Vblock 0 [Vblock 0 es; d] =>
+          Some (Continue (mkState (Cpos p) sp (Varray es d) env extra σ))
+      | _ => None
+      end
   | Istop =>
       (* STOP (rocq_interp.c:2034-2038) *)
       Some (Halt s)
@@ -1624,6 +1715,25 @@ Inductive step_rel : state -> outcome -> Prop :=
     subst_inst_levels li lu = Some lr ->
     step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState (Cpos p) sp (inst_block lr) env extra σ))
+| SR_camlcall_accu pc sp accu env extra k lbl n p ys sp' σ :
+    decode c pc = Some (Icamlcall k lbl n, p) ->
+    pop_vals (camlcall_nargs k - 1) sp = Some (ys, sp') ->
+    existsb is_accu (firstn (camlcall_ntested k) (accu :: ys)) = true ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos lbl) sp accu env extra σ))
+| SR_camlcall pc sp accu env extra k lbl n p ys sp' op r σ :
+    decode c pc = Some (Icamlcall k lbl n, p) ->
+    pop_vals (camlcall_nargs k - 1) sp = Some (ys, sp') ->
+    existsb is_accu (firstn (camlcall_ntested k) (accu :: ys)) = false ->
+    nth_error gd n = Some (Vcamlprim op) ->
+    arr_nargs op = camlcall_nargs k ->
+    arr_exec op (accu :: ys) = Some r ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp' r env extra σ))
+| SR_mkparray pc sp es d env extra p σ :
+    decode c pc = Some (Imkparray, p) ->
+    step_rel (mkState pc sp (Vblock 0 [Vblock 0 es; d]) env extra σ)
+      (Continue (mkState (Cpos p) sp (Varray es d) env extra σ))
 | SR_stop s p :
     decode c (st_pc s) = Some (Istop, p) ->
     step_rel s (Halt s).
@@ -1658,6 +1768,7 @@ Local Ltac bool_to_prop :=
   | H : (_ <? _)%Z = true |- _ => apply Z.ltb_lt in H
   | H : (_ <? _)%Z = false |- _ => apply Z.ltb_ge in H
   | H : (_ =? _)%Z = true |- _ => apply Z.eqb_eq in H
+  | H : (_ =? _)%nat = true |- _ => apply Nat.eqb_eq in H
   | H : (_ =? _)%Z = false |- _ => apply Z.eqb_neq in H
   end.
 
@@ -1719,13 +1830,26 @@ Local Ltac solve_rule :=
   | solve [eapply SR_checkint63g; eauto; lia]
   | solve [eapply SR_checkint63g_apply; eauto; lia]
   | solve [eapply SR_substinstance; eauto; lia]
+  | solve [eapply SR_mkparray; eauto; lia]
+  | solve [eapply SR_camlcall_accu; eauto; lia]
+  | solve [eapply SR_camlcall; eauto; lia]
   | solve [eapply SR_stop; eauto; lia] ].
 
 Lemma step_complete c gd s o : step c gd s = Some o -> step_rel c gd s o.
 Proof.
 case: s => pc sp accu env extra σ; rw /step /=.
 case Hd: decode => [[i p]|] //=.
-case: i Hd; try by move=> * /=; destr_hyp; bool_to_prop; subst; solve_rule.
+case: i Hd; try (lazymatch goal with
+  | |- forall _ _ _, decode _ _ = Some (Icamlcall _ _ _, _) -> _ => fail
+  | _ => by move=> * /=; destr_hyp; bool_to_prop; subst; solve_rule end).
+2: { (* CHECKCAMLCALL *)
+  move=> k lbl n Hd; cbn -[pop_vals existsb arr_exec firstn is_accu].
+  case Ep: pop_vals => [[ys sp']|] //=.
+  case Ea: existsb => /=.
+  - case=> <-. exact: SR_camlcall_accu Hd Ep Ea.
+  - case Eg: nth_error => [g|] //; case: g Eg => // op Eg.
+    case: Nat.eqb_spec => // Hn. case Er: arr_exec => [r|] // -[<-].
+    exact: SR_camlcall Hd Ep Ea Eg Hn Er. }
 (* CHECK<OP>INT63 of the other operations *)
 move=> op n Hd; cbn -[imm_ints pop_vals prim_op_eval existsb].
 case Ep: pop_vals => [[ys sp']|] //=.
@@ -1746,6 +1870,10 @@ Local Ltac simpl_exec :=
 Lemma step_sound c gd s o : step_rel c gd s o -> step c gd s = Some o.
 Proof.
 case=> {s o}; last by case=> > /= Hd; rw /step Hd.
+59: by move=> > Hd; rw /step Hd.
+58: by move=> > Hd Ep Ea Eg Hn Er; rw /step Hd; cbn -[pop_vals existsb arr_exec firstn is_accu];
+  rw Ep Ea Eg Hn Nat.eqb_refl Er.
+57: by move=> > Hd Ep Ea; rw /step Hd; cbn -[pop_vals existsb arr_exec firstn is_accu]; rw Ep Ea.
 (* CHECK<OP>INT63 of the other operations *)
 54: by move=> > Hd Ep Ei Er; rw /step Hd; cbn -[imm_ints pop_vals prim_op_eval existsb];
   rw Ep Ei Er.

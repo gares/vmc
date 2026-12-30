@@ -174,7 +174,7 @@ Definition P_of (lam : lambda) vals : program := compile_program_fast (ge_of val
 Definition mem_of (lam : lambda) vals :=
   Load.load_mem (accumulate_pos (P_of lam vals)) fw (pg_globals (P_of lam vals)) M (Vint 0).
 Definition fin_of (lam : lambda) vals (mem : Model.iroots * Model.state) : Model.state :=
-  get mem.2 (Exec.exec_run (pg_code (P_of lam vals)) (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2).
+  get mem.2 (Exec.exec_run (pg_code (P_of lam vals)) (Machine.clit (pg_code (P_of lam vals))) (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2).
 Definition R_of (lam : lambda) vals (mem : Model.iroots * Model.state) : rside :=
   mk_rside lam ak (accumulate_pos (P_of lam vals)) fw mem.1 (stop_pos (P_of lam vals))
     (popstop_pos (P_of lam vals)).
@@ -245,7 +245,7 @@ Fixpoint count_op (op : Z) (P : program) (gdp : Model.iroots) (n : nat) (σ : Mo
   | O => 0
   | S n =>
       let k := if Model.operand (pg_code P) (Model.st_pc σ) is Some o then (o =? op)%Z else false in
-      match Exec.exec_step (pg_code P) (accumulate_pos P) gdp σ with
+      match Exec.exec_step (pg_code P) (Machine.clit (pg_code P)) (accumulate_pos P) gdp σ with
       | Some σ1 => (if k then 1 else 0) + count_op op P gdp n σ1
       | None => 0
       end
@@ -264,7 +264,7 @@ Lemma ran_of t lam vals mem fin :
   Load.load_check fw (pg_code (P_of lam vals)) (pg_globals (P_of lam vals)) (accumulate_pos (P_of lam vals))
     (Vint 0) = true ->
   mem_of lam vals = mem ->
-  Exec.exec_run (pg_code (P_of lam vals)) (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2 = Some fin ->
+  Exec.exec_run (pg_code (P_of lam vals)) (Machine.clit (pg_code (P_of lam vals))) (accumulate_pos (P_of lam vals)) mem.1 fuel mem.2 = Some fin ->
   vm_ran Σ (ge_of vals) D [] t (R_of lam vals mem) mem.2 fin (Model.st_accu fin).
 Proof.
 move=> Ht Hl Hld Hm Hr.
@@ -307,12 +307,13 @@ set s := Load.run_check fuel (pg_code (P_of lam_v vals_v)) (pg_globals (P_of lam
   (mkState (Cpos 0) nil (Vint 0) (Vint 0) 0 nil).
 have Hs : s = Some (get (mkState (Cpos 0) nil (Vint 0) (Vint 0) 0 nil) s) by vm_eq.
 refine (vm_ran_check cs ids ss us M Σ (UB := univs) (ge_of vals_v) (P_of lam_v vals_v) t_v lam_v tab vals_v 200 fuel M
-  mem_v.1 mem_v.2 _ (nat_val 2) eq_refl _ tab_ok _ _ _ _ Hs _).
+  mem_v.1 mem_v.2 _ (nat_val 2) eq_refl _ tab_ok _ _ _ _ Hs _ _).
 - exact: compile_program_fast_ok.
 - vm_eq.
 - vm_eq.
 - vm_eq.
 - by rw -surjective_pairing; vm_eq.
+- vm_eq.
 - vm_eq.
 Qed.
 

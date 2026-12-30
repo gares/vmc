@@ -484,6 +484,11 @@ with conv_whd : conv_pb -> nat -> value -> value -> Prop :=
 | cw_cofix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_cofix k ρ1 defs1 ρ2 defs2 -> conv_args k args1 args2 ->
     conv_whd pb k (Vcofix ρ1 defs1 i args1) (Vcofix ρ2 defs2 i args2)
+(** [Varray t1, Varray t2]: the same length, the elements, then the
+    defaults *)
+| cw_array pb k es1 d1 es2 d2 :
+    conv_args k es1 es2 -> conv_val Conv k d1 d2 ->
+    conv_whd pb k (Varr es1 d1) (Varr es2 d2)
 | cw_accu pb k a1 args1 a2 args2 h1 stk1 h2 stk2 :
     whd_accu a1 args1 [] = (h1, stk1) -> whd_accu a2 args2 [] = (h2, stk2) ->
     conv_atom pb k h1 stk1 h2 stk2 ->
@@ -899,6 +904,14 @@ Record vm_inv (R : context -> term -> term -> Prop) : Prop := {
   inv_int_ctor Γ i ind c u pars :
     R Γ (tInt i) (mkApps (tConstruct ind c u) pars) \/
     R Γ (mkApps (tConstruct ind c u) pars) (tInt i) -> False;
+  (** array literals: the VM compares neither their universes nor their
+      types ([cw_array]); typing makes the universes equal in the
+      constraints and the types convertible ([array] is not cumulative),
+      and the defaults and, at equal lengths, the elements comparable *)
+  inv_array Γ u1 ty1 d1 l1 u2 ty2 d2 l2 :
+    R Γ (arr_lit u1 ty1 d1 l1) (arr_lit u2 ty2 d2 l2) ->
+    compare_universe Σ Conv u1 u2 /\ conv_sq Γ ty1 ty2 /\ R Γ d1 d2 /\
+    (#|l1| = #|l2| -> Forall2 (R Γ) l1 l2);
   (** rigid terms (accumulators and constructors): once the parts below a
       frame are convertible, the frames are comparable: arguments, and for
       matches universe instances equal in the constraints and convertible
@@ -1764,8 +1777,8 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ * => _ _ _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ HR12.
-  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 tag1 Hi1 Hp1 Ha1 | | | | | | i1' | | | | | | |]; subst;
-  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 tag2 Hi2 Hp2 Ha2 | | | | | | i2' | | | | | | |]; subst => HΞ HR12.
+  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 tag1 Hi1 Hp1 Ha1 | | | | | | i1' | | | | | | | |]; subst;
+  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 tag2 Hi2 Hp2 Ha2 | | | | | | i2' | | | | | | | |]; subst => HΞ HR12.
   - have Et : tag1 = tag2.
       rw -(ctor_info_int_tag Σ _ _ _ _ _ _ Hi1) -(ctor_info_int_tag Σ _ _ _ _ _ _ Hi2).
       by match goal with E : tag_int _ = tag_int _ |- _ => rw E end.
@@ -1786,9 +1799,9 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ.
-  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | | | | | | | | | | |]; subst;
+  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | | | | | | | | | | | |]; subst;
     try by lia.
-  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | | | | | | | | | | |]; subst;
+  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | | | | | | | | | | | |]; subst;
     try by lia.
   move=> HΞ; rw length_map in Ha1; rw length_map in Ha2.
   apply: (ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag
@@ -1803,7 +1816,7 @@ Lemma den_prod_inv k vd vc T :
     otr Σ (mkApps (lift0 (n - 1) B0) (rels (n - 1))) b /\ iclosed ι (S #|σ|) B0.
 Proof.
   rw /den /reindex /=.
-  case: vc => [ρ n b|?|? ?|? ?|? ? ? ?|? ? ? ?|?] H; inversion H; subst;
+  case: vc => [ρ n b|?|? ?|? ?|? ? ? ?|? ? ? ?|?|? ?] H; inversion H; subst;
     try (by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
       move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end).
   - by exists ρ, n, b, na, A, σ, None, B0; do 3 (split => //); split; [exact/Forall2_den_reindex|].
@@ -1997,7 +2010,7 @@ Lemma whd_pre k a args t :
       (exists kn, a = Aconst kn /\ t = mkApps (tConst kn (Instance.of_level_instance u)) ts))).
 Proof.
   rw /den /reindex /= => Hd.
-  inversion Hd as [| | | |a0 ? h0 ts Ha Hts E1 E2| | | | | | | |s u args0 ts Hts E1 E2|ind u args0 ts Hts E1 E2|kn u args0 ts Hts E1 E2].
+  inversion Hd as [| | | |a0 ? h0 ts Ha Hts E1 E2| | | | | | | |s u args0 ts Hts E1 E2|ind u args0 ts Hts E1 E2|kn u args0 ts Hts E1 E2 |].
   - left; exists h0, ts; split => //; split => //; exact/Forall2_den_reindex.
   - right; clear Hd; case: args H => [|v args'] //= [Ev Ea].
     case: v Ev => //= ? [<-].
@@ -2041,7 +2054,7 @@ Proof.
         first by case=> <- <- *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
       case: z => [[|v vs]|? ? ? ?|? ? ? ?|?];
         try by move=> /pair_equal_spec [<- <-] *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
-      case: v => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u];
+      case: v => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?];
         try by move=> /pair_equal_spec [<- <-] *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
       by move=> _ /stack_den_uinst.
     - subst args; move: Hoa => /= Hoa'.
@@ -2059,11 +2072,11 @@ Proof.
         by split; [rw /= Hoa' Hsok | rw zip_app zip_apps]. }
   apply: (proj2 (value_atom_ind
     (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
-    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _ _ _)) => //.
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)) => //.
   - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
   - by move=> n args; apply: simple.
   - move=> acc ci ρ pt brs IHacc _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc;
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc|? ?] eqn:Eacc;
       try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have Hoa := okargs _ _ Hok.
@@ -2099,7 +2112,7 @@ Proof.
   - by move=> ind args; apply: simple.
   - (* a fixpoint stuck on an accumulator: the [Zfix] zipper *)
     move=> acc ρ defs i fargs IHacc _ _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc;
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc|? ?] eqn:Eacc;
       try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have Hoa := okargs _ _ Hok.
@@ -2133,7 +2146,7 @@ Proof.
       * by rw /= Hsok1 /ok /= Hcρ Hcd Hcf Hlρ Hlf.
   - (* a projection stuck on an accumulator: the [Zproj] zipper *)
     move=> n acc IHacc args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc;
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc|? ?] eqn:Eacc;
       try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have Hoa := okargs _ _ Hok.
@@ -2234,7 +2247,7 @@ Qed.
 (** An instance is never compared, nor denotes a term. *)
 Lemma conv_whd_uinst_l pb k u v : conv_whd Σ pb k (Vuinst u) v -> False.
 Proof.
-  move=> H; inversion H as [| | | | | | |? ? ? ? ? ? Hx Ha|? ? ? ? Hx Hs]; subst.
+  move=> H; inversion H as [| | | | | | | |? ? ? ? ? ? Hx Ha|? ? ? ? Hx Hs]; subst.
   - by inversion Ha.
   - case: Hs => [[? [? [? [? [E _]]]]]|[? [? [? [? [E _]]]]]] //; subst.
     by move: Hx; rw /=.
@@ -2242,7 +2255,7 @@ Qed.
 
 Lemma conv_whd_uinst_r pb k u v : conv_whd Σ pb k v (Vuinst u) -> False.
 Proof.
-  move=> H; inversion H as [| | | | | | |? ? ? ? ? ? Hx Ha1 Ha2|? ? ? ? Hx Hs]; subst.
+  move=> H; inversion H as [| | | | | | | |? ? ? ? ? ? Hx Ha1 Ha2|? ? ? ? Hx Hs]; subst.
   - by inversion Ha2.
   - case: Hs => [[? [? [? [? [E _]]]]]|[? [? [? [? [E _]]]]]] //; subst.
     by move: Hx; rw /=.
@@ -3072,7 +3085,7 @@ Lemma den_Vfix_inv k ρ defs i args t :
     Forall2 (den k) args ts /\ t = mkApps (tFix (msub σ (inst_mfix ι mfix)) i) ts.
 Proof.
   rw /den /reindex /= => H.
-  inversion H as [| | | | | ? σ mfix ? ? ? ts Hρ Hdf Hts | | | | ? u σ1 σ mfix ? ? ? ts Hρ Hs Hdf Hts Hcl E | | | | |]; subst.
+  inversion H as [| | | | | ? σ mfix ? ? ? ts Hρ Hdf Hts | | | | ? u σ1 σ mfix ? ? ? ts Hρ Hs Hdf Hts Hcl E | | | | | |]; subst.
   - exists σ, None, mfix, ts; split; first exact/Forall2_den_reindex.
     by do 2 (split => //); split => //; exact/Forall2_den_reindex.
   - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ ?s1, Hs : isubst ?s1 _ |- _ =>
@@ -3086,7 +3099,7 @@ Lemma den_Vcofix_inv k ρ defs i args t :
     Forall2 (den k) args ts /\ t = mkApps (tCoFix (msub σ (inst_mfix ι mfix)) i) ts.
 Proof.
   rw /den /reindex /= => H.
-  inversion H as [| | | | | | ? σ mfix ? ? ? ts Hρ Hdf Hts | | | | | ? u σ1 σ mfix ? ? ? ts Hρ Hs Hdf Hts Hcl E | | |]; subst.
+  inversion H as [| | | | | | ? σ mfix ? ? ? ts Hρ Hdf Hts | | | | | ? u σ1 σ mfix ? ? ? ts Hρ Hs Hdf Hts Hcl E | | | |]; subst.
   - exists σ, None, mfix, ts; split; first exact/Forall2_den_reindex.
     by do 2 (split => //); split => //; exact/Forall2_den_reindex.
   - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ ?s1, Hs : isubst ?s1 _ |- _ =>
@@ -3233,7 +3246,7 @@ have Hpa (U : Instance.t) x : prod_arity (subst_instance U x) = prod_arity x.
   by elim: x => //= *; congr S.
 move=> Hden.
 inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | |
-                   ? u σ1 σ0 mfix ? ? ? ts0 Hρ Hs Hdefs Hargs Hcl| | | |]; subst.
+                   ? u σ1 σ0 mfix ? ? ? ts0 Hρ Hs Hdefs Hargs Hcl| | | | |]; subst.
 all: rw -mkApps_app; try change (subst_instance _ (tCoFix mfix i)) with (tCoFix (inst_mfix (Some u) mfix) i).
 all: rw subst_tCoFix => -[T HT].
 all: have [[Th HTh] _] := welltyped_mkApps_inv Σ wfΣ Γ HPT _ _ (iswelltyped_x HT).
@@ -3534,6 +3547,81 @@ Qed.
 
 (** ** Soundness of the conversion test *)
 
+Lemma ok_arr k es d : ok k (Varr es d) = forallb (ok k) es && ok k d.
+Proof.
+  rw /ok /= ok_split.
+  by case: (forallb codeok es); case: (codeok d); case: (forallb (levels_lt k) es); case: (levels_lt k d).
+Qed.
+
+Lemma open_arr_lit P u ty d l :
+  on_free_vars P (arr_lit u ty d l) = on_free_vars P ty && on_free_vars P d && forallb (on_free_vars P) l.
+Proof.
+  rw /arr_lit /= /Classes.apply_noConfusion /=.
+  by case: (forallb _ l); case: (on_free_vars P d); case: (on_free_vars P ty).
+Qed.
+
+(** Congruence of [=ηp] on array literals. *)
+Lemma convSpecηp_arr Γ u1 ty1 d1 l1 u2 ty2 d2 l2 :
+  is_closed_context Γ -> is_open_term Γ (arr_lit u1 ty1 d1 l1) -> is_open_term Γ (arr_lit u2 ty2 d2 l2) ->
+  compare_universe Σ Conv u1 u2 -> Σ ;;; Γ |- ty1 =ηp ty2 -> Σ ;;; Γ |- d1 =ηp d2 ->
+  All2 (convSpecηp Σ Γ) l1 l2 ->
+  Σ ;;; Γ |- arr_lit u1 ty1 d1 l1 =ηp arr_lit u2 ty2 d2 l2.
+Proof.
+  move=> hΓ o1 o2 hu hty hd hl.
+  have op u ty d l : is_open_term Γ (arr_lit u ty d l) =
+      is_open_term Γ ty && is_open_term Γ d && forallb (is_open_term Γ) l by exact: open_arr_lit.
+  move: o1 o2; rw !op => /andP[/andP[ot1 od1] ol1] /andP[/andP[ot2 od2] ol2].
+  apply: (convηp_trans _ _ _ (arr_lit u2 ty1 d1 l1) _ hΓ); first by rw op ot1 od1 ol1.
+  { apply: convηp_eta; apply: convη_spec; apply: cumul_Prim; constructor => //=; try exact: cumul_Refl.
+    apply: All2_refl => ?; exact: cumul_Refl. }
+  apply: (convηp_trans _ _ _ (arr_lit u2 ty2 d1 l1) _ hΓ); first by rw op ot2 od1 ol1.
+  { exact: (convSpecηp_fill Σ Γ (PrimArray_ty u2 l1 d1) _ _ hty). }
+  apply: (convηp_trans _ _ _ (arr_lit u2 ty2 d2 l1) _ hΓ); first by rw op ot2 od2 ol1.
+  { exact: (convSpecηp_fill Σ Γ (PrimArray_def u2 l1 ty2) _ _ hd). }
+  apply: (convSpecηp_list Σ Γ (fun m => arr_lit u2 ty2 d2 m) _ (is_open_term Γ) _ _ hΓ _ ol1 ol2 hl).
+  - by move=> m _ hm; rw op ot2 od2 hm.
+  - move=> l1' l1'' x x' l3 _ hx _.
+    exact: (convSpecηp_fill Σ Γ (PrimArray_val u2 l1'' l3 d2 ty2) _ _ hx).
+Qed.
+
+Lemma array_sound pb k es1 d1 es2 d2 :
+  Forall2 (P_val Conv k) es1 es2 -> P_val Conv k d1 d2 ->
+  P_val pb k (Varr es1 d1) (Varr es2 d2).
+Proof.
+  move=> HP [_ Hsd]; split; first exact: can_peel_nonclos.
+  move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
+  case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
+  rw Nat.add_0_r in HΞ *; rw !ok_arr => /andP [Hoe1 Hod1] /andP [Hoe2 Hod2] _ _ Hd1 Hd2 HR12.
+  have inv es d t : den k (Varr es d) t ->
+      exists u ty td ts, t = arr_lit u ty td ts /\ Forall2 (den k) es ts /\ den k d td.
+  { rw /den /reindex /= => H; inversion H; subst.
+    do 4 eexists; split; first reflexivity.
+    by split; [exact/Forall2_den_reindex|]. }
+  have [u1 [ty1 [td1 [ts1 [Et1 [Hts1 Htd1]]]]]] := inv _ _ _ Hd1.
+  have [u2 [ty2 [td2 [ts2 [Et2 [Hts2 Htd2]]]]]] := inv _ _ _ Hd2.
+  subst t1 t2.
+  have [Hu [[Hty] [HRd HRl]]] := inv_array _ _ HR _ _ _ _ _ _ _ _ _ HR12.
+  have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+  have sound0 v1 v2 s1 s2 : sound_val Conv k v1 v2 -> ok k v1 -> ok k v2 ->
+      den k v1 s1 -> den k v2 s2 -> R Ξ s1 s2 -> conv_sq Ξ s1 s2.
+  { move=> Hs Ho1 Ho2 Hv1 Hv2 HRs.
+    apply: (Hs 0 Ξ v1 v2 s1 s2); rw ?Nat.add_0_r //; by left. }
+  have [Hcd] := sound0 _ _ _ _ Hsd Hod1 Hod2 Htd1 Htd2 HRd.
+  have Hl : #|ts1| = #|ts2|
+    by rw -(Forall2_length Hts1) -(Forall2_length Hts2); exact: Forall2_length HP.
+  have [Hcl] : ∥ All2 (convSpecηp Σ Ξ) ts1 ts2 ∥.
+  { move: (HRl Hl) Hts1 Hts2 Hoe1 Hoe2; clear -sound0 HP.
+    elim: HP ts1 ts2 => [|e1 e2 es1' es2' [_ He] _ IH] ts1 ts2 HRl Hts1 Hts2 /=.
+    - by inversion Hts1; inversion Hts2; subst; do 2 constructor.
+    - move=> /andP [Ho1 Hos1] /andP [Ho2 Hos2].
+      inversion Hts1 as [|? t1' ? ts1' Ht1 Hts1']; inversion Hts2 as [|? t2' ? ts2' Ht2 Hts2']; subst.
+      inversion HRl as [|? ? ? ? HRe HRl']; subst.
+      have [Hce] := sound0 _ _ _ _ He Ho1 Ho2 Ht1 Ht2 HRe.
+      have [Hcs] := IH _ _ HRl' Hts1' Hts2' Hos1 Hos2.
+      by do 2 constructor. }
+  by constructor; apply: convSpecηp_pbηp; exact: convSpecηp_arr.
+Qed.
+
 Theorem conv_sound_all :
   (forall pb k v1 v2, conv_val Σ pb k v1 v2 -> P_val pb k v1 v2) /\
   (forall pb k v1 v2, conv_whd Σ pb k v1 v2 -> P_val pb k v1 v2) /\
@@ -3565,6 +3653,7 @@ Proof.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
     rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
     exact: cofix_app_sound IHf IHa HΞ Ho1 Ho2 Hd1 Hd2 HR12.
+  - by move=> pb k es1 d1 es2 d2 _ IHa _ IHd; exact: array_sound.
   - move=> pb k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 Hca IH.
     split; first exact: can_peel_nonclos.
     move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.

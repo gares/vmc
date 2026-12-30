@@ -86,6 +86,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed.
+Coercion Machine.cwords : Machine.code >-> list.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -178,6 +179,8 @@ CoInductive conv_ready : nat -> value -> Prop :=
     atom_ready k a -> (forall v, In v (accu_vargs a args) -> conv_ready k v) ->
     (forall w, apply_ok (Vaccu a args) [fresh_var k] w -> conv_ready (S k) w) ->
     conv_ready k (Vaccu a args)
+| cr_arr k es d :
+    (forall v, In v es -> conv_ready k v) -> conv_ready k d -> conv_ready k (Varr es d)
 
 with atom_ready : nat -> atom -> Prop :=
 | ar_rel k n : atom_ready k (Arel n)
@@ -249,10 +252,10 @@ Context {UB : ctable_univs_bounded G}.
 Context {GG : ge_global ge}.
 
 Definition rs_P (R : rside) : program := compile_program ge (rs_lam R).
-Definition rs_prog (R : rside) : list Z := pg_code (rs_P R).
+Definition rs_prog (R : rside) : Machine.code := pg_code (rs_P R).
 
 Definition rs_side (R : rside) : side :=
-  mk_side (rs_prog R) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R) (makeaccu_pos (rs_P R)).
+  mk_side (Machine.cwords (rs_prog R)) (Machine.clit (rs_prog R)) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R) (makeaccu_pos (rs_P R)).
 
 (** The L1–L2 relation of the side in the world [W], with the function
     slots [sl] of the copies of blocks of fixpoints that the comparison
@@ -314,8 +317,8 @@ have Hnf := vrel_not_foreign _ _ _ _ _ _ _ _ _ Hv.
 case: Hr Hv Hnf => //=.
 - move=> t Hv _; case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
   subst t => _; apply: vrelW_not_atom0; exact: Hv.
-- move=> t fs b ws -> Hf _ Hv _; case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
-  rw decidable.bool_decide_true // => -[Ews]; subst t ws.
+- move=> t fs b ws -> _ Hf _ Hv _; case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
+  rw decidable.bool_decide_true //. move=> -[Ews]; subst t ws.
   inversion Hf; subst; apply: vrelW_not_atom0; exact: Hv.
 - by move=> cp info env b c ws Hb _ _ _ _ _; rw Hb decidable.bool_decide_false.
 - by move=> cp b c Hb _ _ _ _; rw Hb decidable.bool_decide_false.
@@ -325,6 +328,8 @@ case: Hr Hv Hnf => //=.
   + by rw decidable.bool_decide_false.
 - by move=> cps b cs Hb _ _ _ _; rw Hb decidable.bool_decide_false.
 - move=> l b /Hc [c [wa [ws [_ [Hb _]]]]] _ _; by rw Hb decidable.bool_decide_false.
+- by move=> es d b ws wd Hb _ _ _ _ _; rw Hb decidable.bool_decide_false.
+- by move=> op b Hb _ _ _; rw Hb decidable.bool_decide_false.
 Qed.
 
 (** A word that reads as [v] and has the layout of an instance
@@ -345,17 +350,19 @@ have [xs [Ex Hxs]] : exists xs, x = Values.Vblock 0 xs /\ Forall2 (rrepr R X h) 
   have Hnf : Machine.is_opaque x = false.
     case: Hv => [Hv|[u [_ ->]]]; [exact: vrel_not_foreign Hv|done].
   rw /rrepr in Hr; inversion Hr; subst.
-  - by move: H0 H1; rw Hb => -[-> <-]; exists fs.
+  - by move: H0 H2; rw Hb => -[-> <-]; exists fs.
   - by move: H0; rw Hb.
   - by [].
   - by move: H0; rw Hb.
   - move: H0 H; rw /Model.ptr_word; case: decidable.bool_decide => // + [Eb]; by rw Eb Hb.
   - by move: H0; rw Hb.
-  - by case: (Hc _ _ H1) => c [wa [ws1 [_ [+ _]]]]; rw Hb. }
+  - by case: (Hc _ _ H1) => c [wa [ws1 [_ [+ _]]]]; rw Hb.
+  - by match goal with H : base.lookup b h = Some _ |- _ => move: H; rw Hb end.
+  - by match goal with H : base.lookup b h = Some _ |- _ => move: H; rw Hb end. }
 subst x; inversion Hxs as [|x0 q' xs' ws' Hx0 Hxs']; subst.
 inversion Hxs' as [|x1 l1 xs1 ws1 Hx1 Hn]; subst; inversion Hn; subst.
 case: Hv => [Hv|[u [-> E]]].
-- exfalso; rw /rs_vrel in Hv; inversion Hv as [|t vs ws2 _ Hne Hf E| | | | | | | | | |]; subst.
+- exfalso; rw /rs_vrel in Hv; inversion Hv as [|t vs ws2 _ Hne Hf E| | | | | | | | | | |]; subst.
   move: H; rw /block_val; case: Nat.ltb => -[Et Ews].
   2: by move: Et; rw /last_non_constant_constructor_tag; lia.
   subst ws2; inversion Hf as [|v0 w0 vs0 ws0 H1]; subst.
@@ -363,7 +370,7 @@ case: Hv => [Hv|[u [-> E]]].
 - exists u; split => //.
   move: E; rw /inst_val /Values.inst_block => -[Ex Ex1].
   rw /rrepr Ex1 in Hx1.
-  inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | |]; subst.
+  inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 _ Hf0 _ E1 E2| | | | | | | | | | ]; subst.
   + case: u H {Hr Hxs Hxs' Hx1} => // _; move: Hl => /= [<-] //.
   + move: Hl => /=; rw Hb0 /= => -[Ews]; subst ws0.
     elim: u ws Hf0 {Hr Hxs Hxs' Hx1 Hb0} => [|l u IH] ws /= Hf; inversion Hf; subst.
@@ -380,11 +387,11 @@ Proof.
 move=> [x [Hr [Hv|[u' [Eu Ex]]]]]; first by case: (vrelW_not_uinst _ _ _ _ _ _ _ _ _ Hv u).
 case: Eu => Eu; subst x u'.
 rw /rrepr /inst_val /Values.inst_block in Hr.
-inversion Hr as [| |t fs b ws Hb Hf _ E1 E2| | | | | | | |]; subst.
+inversion Hr as [| |t fs b ws Hb _ Hf _ E1 E2| | | | | | | | | | ]; subst.
 inversion Hf as [|x0 q fs0 ws0 Hx0 Hf']; subst.
 inversion Hf' as [|x1 l fs1 ws1 Hx1 Hn]; subst; inversion Hn; subst.
 exists b, q, l.
-inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | |]; subst.
+inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 _ Hf0 _ E1 E2| | | | | | | | | | ]; subst.
 - by exists []; split => //; split => //.
 - by exists ws0; split => //; split => //=; rw Hb0.
 Qed.
@@ -395,7 +402,8 @@ Lemma whd_val3_tag0 S h b q l d :
 Proof.
 move=> Hb Hw; inversion Hw as [|t Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1
   |b1 c1 fs1 a1 stk1 Hb1 Hia Hwa|w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 d1 l1 Hb1]; subst.
+all: try (by move: Hb1; rw Hb /Model.parray_tag => -[]).
 all: try (by move: Hb1; rw Hb => -[-> ->]).
 all: try (by move: Hb1; rw Hb => -[E1 E2]; subst; case: Hpt).
 all: try (by move: Hb1; rw Hb => -[]).
@@ -404,7 +412,7 @@ Qed.
 
 Lemma whd_val3_warray_fun S h l ws f : warray h l = Some ws -> whd_val3 S h l (W3fun f) -> False.
 Proof.
-move=> Ha Hw; inversion Hw as [| | | |b1 c1 fs1 Hb1 Hia Hk1| | | | |]; subst.
+move=> Ha Hw; inversion Hw as [| | | |b1 c1 fs1 Hb1 Hia Hk1| | | | | |]; subst.
 by move: Ha; rw /= Hb1 decidable.bool_decide_false.
 Qed.
 
@@ -633,6 +641,9 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (d : w
   | W3cofix w cf o =>
       rreads R sl X h w v /\ exists ρ defs i args, v = Vcofix ρ defs i args /\
         match o with None => args = [] | Some ws => Forall2 (rreads R sl X h) ws args end
+  (* An array handle: its elements and its default ([Sim.vr_array]). *)
+  | W3array ws wd =>
+      exists vs vd, v = Varr vs vd /\ Forall2 (rreads R sl X h) ws vs /\ rreads R sl X h wd vd
   end.
 
 (** The table of a switch annotation as [read_annot] decodes it. *)

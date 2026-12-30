@@ -62,6 +62,7 @@ Fixpoint fkeys (x : value) : list nat :=
   match x with
   | Vforeign k => [k]
   | Vblock _ fs | Vclos _ _ fs | Vinfix _ fs _ => flat_map fkeys fs
+  | Varray es d => flat_map fkeys es ++ fkeys d
   | _ => []
   end.
 
@@ -231,7 +232,7 @@ Qed.
 Lemma wok_wgood m h w : wok m h w → wgood m h w.
 Proof.
   move=> Hw x Hx. move: Hw. elim/repr_val_ind': Hx => //.
-  - move=> t fs b ws Hb _ IH Hn Hw.
+  - move=> t fs b ws Hb Htg _ IH Hn Hw.
     case: (wok_fields _ _ _ _ _ _ Hw erefl Hn Hb) => H1 _ /=. exact: forall2_vb IH H1.
   - move=> cp info env b c ws Hb Hc _ IH Hn Hw.
     case: (wok_fields _ _ _ _ _ _ Hw erefl Hn Hb) => H1 H2 /=.
@@ -245,6 +246,11 @@ Proof.
     apply: forall2_vb IH _ => w' Hw'. apply: H1. apply/elem_of_app. by right.
   - move=> cps b cs Hb Hc Hn Hw. case: (wok_fields _ _ _ _ _ _ Hw erefl Hn Hb) => _ H2 /=.
     apply: cps_ok Hc _ => c' Hc'. apply: H2. exact: list_elem_of_fmap_2.
+  - move=> es d b ws wd Hb _ IH _ IHd Hn Hw.
+    case: (wok_fields _ _ _ _ _ _ Hw erefl Hn Hb) => H1 _ /=.
+    have -> : forallb vb es = true.
+    { apply: forall2_vb IH _ => w' Hw'. apply: H1. exact: list_elem_of_further. }
+    apply: IHd. apply: H1. exact: list_elem_of_here.
 Qed.
 
 Lemma fgn_inert_list h fs :
@@ -290,7 +296,7 @@ Lemma wok_of_repr m h x w :
   fgn_inert h x → B acc_pc = true → repr_val acc_pc fw m h x w → vb x = true → wok m h w.
 Proof.
   move=> Hf0 HB Hx. move: Hf0. elim/repr_val_ind': Hx; try by constructor.
-  - move=> t fs b ws Hb Hfs IH Hn /= /fgn_inert_list Hf Hv.
+  - move=> t fs b ws Hb Htg Hfs IH Hn /= /fgn_inert_list Hf Hv.
     apply: (wok_block _ _ (WPtr b) b t ws erefl Hb).
     + exact: forall2_wok IH Hf Hv.
     + move=> c Hc. by case: (forall2_no_code _ _ _ _ _ Hf Hfs Hc).
@@ -315,6 +321,18 @@ Proof.
     + move=> w' /list_elem_of_fmap [c [-> _]]. by constructor.
     + move=> c' /list_elem_of_fmap [c [[->] Hc']]. exact: B_of_cps HB Hc Hcp _ Hc'.
   - move=> l b Hl _ _. exact: (wok_cell _ _ (WPtr b) l b erefl Hl).
+  - move=> es d b ws wd Hb Hes IH Hd IHd Hn /= Hf /andb_prop [Hv Hvd].
+    have Hfe : ∀ y, y ∈ es → fgn_inert h y.
+    { apply/fgn_inert_list => k Hk. apply: Hf. apply/in_or_app. by left. }
+    have Hfd : fgn_inert h d by move=> k Hk; apply: Hf; apply/in_or_app; right.
+    apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
+    + move=> w' /elem_of_cons [->|Hw']; [exact: IHd Hfd Hvd|exact: forall2_wok IH Hfe Hv _ Hw'].
+    + move=> c /elem_of_cons [Ec|Hw'].
+      * subst wd. by case: (no_code _ _ _ _ Hfd Hd).
+      * by case: (forall2_no_code _ _ _ _ _ Hfe Hes Hw').
+  - move=> op b Hb Hn _ _. apply: (wok_block _ _ (WPtr b) b _ _ erefl Hb).
+    + move=> w' /list_elem_of_singleton ->. by constructor.
+    + by move=> c /list_elem_of_singleton.
 Qed.
 
 Lemma wgood_of_repr m h x w :
@@ -337,14 +355,14 @@ Qed.
 
 (** The fields of a block read as a [Vblock]. *)
 Lemma wgood_field m h b t fs ws n w :
-  wgood m h (WPtr b) → h !! b = Some (Block t ws) →
+  wgood m h (WPtr b) → h !! b = Some (Block t ws) → t < parray_tag →
   Forall2 (repr_val acc_pc fw m h) fs ws → not_cell m b → ws !! n = Some w → wgood m h w.
 Proof.
-  move=> Hg Hb Hfs Hn Hw y Hy.
+  move=> Hg Hb Ht Hfs Hn Hw y Hy.
   have Hl : (n < length fs)%nat by rw (Forall2_length _ _ _ Hfs); exact: lookup_lt_Some Hw.
   have Hfs' : Forall2 (repr_val acc_pc fw m h) (<[n := y]> fs) ws.
   { rw -(list_insert_id ws n w Hw). exact: Forall2_insert. }
-  have /= /forallb_forall H := Hg _ (RBlock _ _ _ _ _ _ _ _ Hb Hfs' Hn).
+  have /= /forallb_forall H := Hg _ (RBlock _ _ _ _ _ _ _ _ Hb Ht Hfs' Hn).
   apply: H. apply/list_elem_of_In. apply: (list_elem_of_lookup_2 _ n).
   by rw list_lookup_insert_eq.
 Qed.
@@ -494,6 +512,7 @@ Definition whd_wok m h (d : whd3) : Prop :=
   | W3accu w a stk => wok m h w ∧ atom_wok m h a ∧ ∀ z, z ∈ stk → zip_wok m h z
   | W3fix w f args => wok m h w ∧ wok m h f ∧ args_wok m h args
   | W3cofix w cf args => wok m h w ∧ wok m h cf ∧ args_wok m h args
+  | W3array es d => (∀ w, w ∈ es → wok m h w) ∧ wok m h d
   end.
 
 Lemma push_args_wok m h args stk :
@@ -579,6 +598,9 @@ Proof.
     + apply: (wok_sub_in _ _ (WPtr ba) _ _ _ _ Hc _ erefl Hba); [apply: Hf|]; set_solver.
     + rw /cofix_args => args'. case: args Hb Hf => [|a args] Hb Hf //= [<-] w' Hw'.
       apply: Hf. set_solver.
+  - move=> b d' l Hb Hw.
+    have Hf w' : w' ∈ d' :: l → wok m h w' := wok_sub_in _ _ _ _ _ _ _ Hc Hw erefl Hb.
+    split=> [w' Hw'|]; apply: Hf; set_solver.
 Qed.
 
 (** A block of cofixpoints read from a [wok] word. *)
@@ -632,7 +654,7 @@ Qed.
 Lemma branch_arg_wok D Sd m h k tag ar h' a :
   pay_inert D → B (sd_acc Sd) = true → branch_arg3 D Sd h k tag ar h' a → h ⊆ h' ∧ wok m h' a.
 Proof.
-  move=> Hpay HB. case=> [_|h0 ws b _ _ Hs Hf _ Hb|h0 ws b _ _ Hs Hf _ Hb]; first by split=> //; constructor.
+  move=> Hpay HB. case=> [_|h0 ws b _ _ Hs _ Hf _ Hb|h0 ws b _ _ Hs _ Hf _ Hb]; first by split=> //; constructor.
   - have Hs' : h0 ⊆ <[b := Block tag ws]> h0 by apply: insert_subseteq.
     split; first by etrans; [exact: Hs|exact: Hs'].
     apply: (wok_block _ _ _ (WPtr b) b _ _ erefl (lookup_insert_eq _ _ _)).
@@ -663,7 +685,7 @@ Lemma mk_fix_body_wok Sd m h k fs cs inf h0 bs :
   (∀ w, w ∈ fs → wok m h w) → (∀ c, WCode c ∈ fs → B c = true) →
   mk_fix_body3 Sd h k fs cs inf h0 bs → h ⊆ h0 ∧ ∀ w, w ∈ bs → wok m h0 w.
 Proof.
-  move=> HM Hc2 Hfs Hcfs [{}h0 ps b' {}bs Hs _ Hps Hb' Hl Hbs]. split=> // w /list_elem_of_lookup [j Hj].
+  move=> HM Hc2 Hfs Hcfs [{}h0 ps b' {}bs Hs _ _ Hps Hb' Hl Hbs]. split=> // w /list_elem_of_lookup [j Hj].
   have [c Hc] : is_Some (cs !! j) by apply: lookup_lt_is_Some_2; rw -Hl; exact: lookup_lt_Some Hj.
   case: (Hbs _ _ _ Hc Hj) => bj [-> Hbj].
   have Hb'ok : wok m h0 (ptr_word b' (inf - 2)).

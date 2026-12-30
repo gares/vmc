@@ -65,6 +65,11 @@
       function ([ll_prim]: [lam_like] up to the arity), whose
       eta-expansion [Translate.expand_prim] is code by [o_lam], and extra
       arguments are an application ([o_app]);
+    - an array literal of length at most [max_length] has code
+      [Lparray] of the code of its elements and default ([o_parray]), and
+      an operation on arrays applied to its type parameter and its
+      arguments has code [Lcamlprim] ([o_camlprim]; partial applications:
+      [ll_camlprim]);
     - binder names and binder types are irrelevant. *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -74,7 +79,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICInduction PCUICUnivSubst
   PCUICUnivSubstitutionConv PCUICInstConv PCUICClosed PCUICOnFreeVars PCUICTyping.
 From MetaRocq.PCUIC Require PCUICClosedTyp.
-From VMC.Spec Require Import PrimOps PrimRed ConvEta.
+From VMC.Spec Require Import PrimOps ArrOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax Translate Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
@@ -349,7 +354,12 @@ Inductive lam_like : nat -> term -> Prop :=
 (** a primitive operation still waiting for arguments *)
 | ll_prim n kn op args :
     pt_op kn = Some op -> n + #|args| <= prim_arity op ->
-    lam_like n (mkApps (tConst kn []) args).
+    lam_like n (mkApps (tConst kn []) args)
+(** an operation on arrays still waiting for arguments (its type
+    parameter included) *)
+| ll_camlprim n kn op ui args :
+    pt_arr_op kn = Some op -> n + #|args| <= S (arr_nargs op) ->
+    lam_like n (mkApps (tConst kn ui) args).
 
 (** [cofix_body_code R d l]: [l] abstracts, over the products of the type
     of the cofixpoint [d], code ([R]) for the body of [d] applied to the
@@ -421,7 +431,18 @@ Inductive otr : term -> lambda -> Prop :=
 | o_prim kn op args las :
     pt_op kn = Some op -> #|args| = prim_arity op ->
     Forall2 otr args las ->
-    otr (mkApps (tConst kn []) args) (Lprim kn op las).
+    otr (mkApps (tConst kn []) args) (Lprim kn op las)
+(** an array literal of length at most [max_length]: its universe and
+    type are dropped *)
+| o_parray u ty d l ld ls :
+    #|l| <= max_length_nat -> Forall2 otr l ls -> otr d ld ->
+    otr (arr_lit u ty d l) (Lparray ls ld)
+(** an operation on arrays applied to its type parameter and as many
+    arguments as its arity *)
+| o_camlprim kn op u args las :
+    pt_arr_op kn = Some op -> #|args| = S (arr_nargs op) ->
+    Forall2 otr args las ->
+    otr (mkApps (tConst kn (Instance.of_level_instance u)) args) (Lcamlprim kn u op las).
 
 (** The arguments of a masked application: code for the argument, or the
     dummy at an erased position. *)
@@ -715,7 +736,7 @@ Lemma lam_like_inst_mkApps n t : lam_like n t ->
   forall σ args, lam_like (n - #|args|) (mkApps (inst σ t) args).
 Proof.
 elim=> {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u args0 mib oib cdecl tag Hi Hn
-              |n m t _ IH1 _ IH2|n kn op args0 Hop Hn] σ args.
+              |n m t _ IH1 _ IH2|n kn op args0 Hop Hn|n kn op ui args0 Hop Hn] σ args.
 - exact: ll_zero.
 - exact: ll_red (sred_mkApps_f _ _ _ _ (sred_inst _ σ _ _ Hs)) (IH σ args).
 - have Eu : inst (up 1 σ) b = inst (⇑ σ) b.
@@ -742,6 +763,9 @@ elim=> {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u args0 mib oib cdecl tag H
 - rw inst_mkApps -mkApps_app /=; case: (Nat.leb_spec #|args| n) => H.
   + by apply: ll_prim Hop _; rw length_app length_map; lia.
   + have -> : n - #|args| = 0 by lia. exact: ll_zero.
+- rw inst_mkApps -mkApps_app /=; case: (Nat.leb_spec #|args| n) => H.
+  + by apply: ll_camlprim Hop _; rw length_app length_map; lia.
+  + have -> : n - #|args| = 0 by lia. exact: ll_zero.
 Qed.
 
 Lemma lam_like_inst σ n t : lam_like n t -> lam_like n (inst σ t).
@@ -756,13 +780,14 @@ Proof. by rw subst_inst; apply: lam_like_inst. Qed.
 Lemma lam_like_subst_instance u n t : lam_like n t -> lam_like n (subst_instance u t).
 Proof.
 elim=> {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u' args mib oib cdecl tag Hi Hn
-              |n m t _ IH1 _ IH2|n kn op args Hop Hn].
+              |n m t _ IH1 _ IH2|n kn op args Hop Hn|n kn op ui args Hop Hn].
 - exact: ll_zero.
 - exact: ll_red (sred_subst_instance _ _ _ _ Hs) IH.
 - exact: ll_lam IH.
 - by rw subst_instance_mkApps; apply: ll_ctor Hi _; rw length_map.
 - apply: ll_app IH1 _; move: IH2; by rw subst_instance_mkApps subst_instance_lift map_subst_instance_rels.
 - by rw subst_instance_mkApps; apply: ll_prim Hop _; rw length_map.
+- by rw subst_instance_mkApps; apply: ll_camlprim Hop _; rw length_map.
 Qed.
 
 Lemma lam_like_mkApps n t args : lam_like n t -> lam_like (n - #|args|) (mkApps t args).
@@ -774,7 +799,8 @@ Proof. by move=> H; exact: (lam_like_mkApps _ _ [a] H). Qed.
 Lemma lam_like_le m n t : m <= n -> lam_like n t -> lam_like m t.
 Proof.
 move=> Hm H; elim: H m Hm => {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u args mib oib cdecl tag Hi Hn
-                                   |n m' t H1 IH1 H2 IH2|n kn op args Hop Hn] m Hm.
+                                   |n m' t H1 IH1 H2 IH2|n kn op args Hop Hn
+                                   |n kn op ui args Hop Hn] m Hm.
 - have -> : m = 0 by lia. exact: ll_zero.
 - exact: ll_red Hs (IH _ Hm).
 - case: m Hm => [|m] Hm; first exact: ll_zero.
@@ -784,6 +810,7 @@ move=> Hm H; elim: H m Hm => {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u arg
   have -> : m = n + (m - n) by lia.
   by apply: ll_app H1 _; apply: IH2; lia.
 - by apply: ll_prim Hop _; lia.
+- by apply: ll_camlprim Hop _; lia.
 Qed.
 
 (** Applied to [k] fresh variables, a function of [n] arguments is a
@@ -801,22 +828,27 @@ Lemma lam_like_shape n t : lam_like (S n) t ->
   (exists ind c u args mib oib cdecl tag, sred Σ t (mkApps (tConstruct ind c u) args) /\
      ctor_info Σ ind c mib oib cdecl tag /\ #|args| < ind_npars mib + cstr_arity cdecl) \/
   (exists kn op args, sred Σ t (mkApps (tConst kn []) args) /\
-     pt_op kn = Some op /\ #|args| < prim_arity op).
+     pt_op kn = Some op /\ #|args| < prim_arity op) \/
+  (exists kn op ui args, sred Σ t (mkApps (tConst kn ui) args) /\
+     pt_arr_op kn = Some op /\ #|args| < S (arr_nargs op)).
 Proof.
 move=> H; remember (S n) as m eqn:E; elim: H n E => {m t}
   [t|m t t1 Hs _ IH|m na A b _ _|m ind c u args mib oib cdecl tag Hi Hm|k m t _ IH1 _ IH2
-  |m kn op args Hop Hm] n E //.
+  |m kn op args Hop Hm|m kn op ui args Hop Hm] n E //.
 - case: (IH n E) => [[na [A [b Hr]]]|[[ind [c [u [args [mib [oib [cdecl [tag [Hr Hrest]]]]]]]]]
-                     |[kn [op [args [Hr Hrest]]]]]].
+                     |[[kn [op [args [Hr Hrest]]]]|[kn [op [ui [args [Hr Hrest]]]]]]]].
   + by left; exists na, A, b; exact: sred_trans Hs Hr.
   + by right; left; exists ind, c, u, args, mib, oib, cdecl, tag; split => //; exact: sred_trans Hs Hr.
-  + by right; right; exists kn, op, args; split => //; exact: sred_trans Hs Hr.
+  + by right; right; left; exists kn, op, args; split => //; exact: sred_trans Hs Hr.
+  + by right; right; right; exists kn, op, ui, args; split => //; exact: sred_trans Hs Hr.
 - by left; exists na, A, b; exact: sred_refl.
 - right; left; exists ind, c, u, args, mib, oib, cdecl, tag; split; first exact: sred_refl.
   by split => //; lia.
 - case: k E IH1 IH2 => [|k] E IH1 IH2; last exact: IH1 k erefl.
   by have := IH2 n E; rw /= lift0_id.
-- right; right; exists kn, op, args; split; first exact: sred_refl.
+- right; right; left; exists kn, op, args; split; first exact: sred_refl.
+  by split => //; lia.
+- right; right; right; exists kn, op, ui, args; split; first exact: sred_refl.
   by split => //; lia.
 Qed.
 

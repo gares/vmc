@@ -63,7 +63,7 @@
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Spec Require Import PrimOps.
-From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+From VMC.Machine Require Import Opcodes Values Machine StackCheck PrimArray.
 Import ListNotations.
 
 Open Scope Z_scope.
@@ -87,6 +87,18 @@ Definition co_args_code (c : code) (s : state) : Prop :=
   forall atom args, sfield (st_store s) (st_accu s) 2 = Some atom ->
     tag_of atom = Some atom_cofix_tag -> accu_args (st_store s) (st_accu s) = Some args ->
     args = [] \/ exists q, fetch c q = Some (Z.of_nat (length args)).
+
+(** The condition of CHECKCAMLCALL*: the arguments that the C code
+    tests with [Is_accu] are integers, closures (the first function of a
+    block of fixpoints among them), cells, arrays or blocks with fields
+    (of a tag that fits the header byte), the values whose word it reads. *)
+Definition ccall_tst (v : value) : Prop :=
+  match v with
+  | Vint _ | Vclos _ _ _ | Vref _ | Varray _ _ => True
+  | Vblock t fs => fs <> [] /\ 0 <= t < 256
+  | Vinfix _ _ O => True
+  | _ => False
+  end.
 
 Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
   match i with
@@ -118,17 +130,28 @@ Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
   | Icheckint63g op _ =>
       (forall cp, st_accu s <> Vretaddr cp) /\
       (forall cp, ~ In (SVal (Vretaddr cp)) (firstn (prim_arity op - 1) (st_sp s)))
+  | Icamlcall k _ _ => forall ys sp, pop_vals (camlcall_nargs k - 1) (st_sp s) = Some (ys, sp) ->
+      Forall ccall_tst (firstn (camlcall_ntested k) (st_accu s :: ys))
   | _ => True
   end.
 
 Definition dyn (c : code) (s : state) : Prop :=
   forall i p, decode c (st_pc s) = Some (i, p) -> dyn_instr c i p s.
 
+Definition ccall_dyn (c : code) (s : state) : Prop :=
+  forall k lbl n p ys sp, decode c (st_pc s) = Some (Icamlcall k lbl n, p) ->
+    pop_vals (camlcall_nargs k - 1) (st_sp s) = Some (ys, sp) ->
+    Forall ccall_tst (firstn (camlcall_ntested k) (st_accu s :: ys)).
+
+Lemma dyn_ccall c s : dyn c s -> ccall_dyn c s.
+Proof. move=> H k lbl n p ys sp Hd. exact: (H _ _ Hd). Qed.
+
 (** The instructions without dynamic conditions. *)
 Definition danger (i : instr) : bool :=
   match i with
   | Ipushaccmany _ _ | Iswitch _ _ | Ipushfields _ | Igetfield _ | Irestart
-  | Imakeswitchblock _ _ _ _ | Iproj _ | Igrabrec _ | Iaccumulate | Icheckint63 _ _ | Icheckint63g _ _ => true
+  | Imakeswitchblock _ _ _ _ | Iproj _ | Igrabrec _ | Iaccumulate | Icheckint63 _ _ | Icheckint63g _ _
+  | Icamlcall _ _ _ => true
   | _ => false
   end.
 

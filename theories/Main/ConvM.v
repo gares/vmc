@@ -62,7 +62,7 @@ From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Compile Require SimBack.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice VrelMono Reentry ReentrySwitch ReentryFix Main.
 From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst OptimizeCorrect Eval Conv VmInv Ctable.
@@ -71,6 +71,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+Coercion Machine.cwords : Machine.code >-> list.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -129,6 +130,10 @@ with conv_whd_with : conv_pb -> nat -> value -> value -> Prop :=
 | cww_cofix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_cofix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
     conv_whd_with pb k (Vcofix ρ1 defs1 i args1) (Vcofix ρ2 defs2 i args2)
+(** [Conv.cw_array]: the elements, then the defaults. *)
+| cww_array pb k es1 d1 es2 d2 :
+    conv_args_with k es1 es2 -> conv_val_with Conv k d1 d2 ->
+    conv_whd_with pb k (Varr es1 d1) (Varr es2 d2)
 
 with conv_fun_with : conv_pb -> nat -> value -> value -> Prop :=
 | cfw_fun pb k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
@@ -542,9 +547,8 @@ Definition machine_post (sl : nat -> Prop) (ak : nat -> nat) (acc_pc : Z) (fw : 
     of [Vm.reduce_fix]'s bodies, [Sim.vr_fix_body], over the copy of the
     block whose functions are [MAKEACCU] fragments, [Sim.vr_slot]), which
     the application does not inspect ([apply_sl]: the VM relies on typing
-    for it). The loop is the one with the cofixpoint handlers
-    ([ModelInt63.vm_step_pi], which contains [ModelCofix.vm_step_co]; a run of [Model.vm_step_full] is such a
-    run, [ModelCofix.rtc_vm_step_full_co]). *)
+    for it). The loop is the one of the C loop, with primitive arrays
+    ([ModelParrayStep.vm_step_pa]). *)
 Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
   forall sl ak acc_pc fw lam gdp X wf ws stop rest σ0 σ1 r,
     let P := compile_program ge lam in
@@ -554,7 +558,7 @@ Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
     vrelP f wf -> Forall2 vrelP vs ws -> stop_at (pg_code P) stop ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0 (apply_state stop wf ws rest (sn_sto X)) ->
-    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (Machine.clit (pg_code P)) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -570,7 +574,7 @@ Definition machine_type (ρ : env) (pt : lambda) (v : value) : Prop :=
     vswitch_of z = Some sw ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0 (type_state sw rest (sn_sto X)) ->
-    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (Machine.clit (pg_code P)) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post noslot ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -589,7 +593,7 @@ Definition machine_branch (ρ : env) (brs : lam_branches) (a v : value) : Prop :
     vrelP a warg ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0 (branch_state stop popstop sw tc warg rest (sn_sto X)) ->
-    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (Machine.clit (pg_code P)) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post noslot ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -660,7 +664,7 @@ Definition machine_fixtype (ρ : env) (t : lambda) (v : value) : Prop :=
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0
       (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest (sn_sto X)) ->
-    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (Machine.clit (pg_code P)) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -694,7 +698,7 @@ Definition machine_cofixtype (ρ : env) (t : lambda) (v : value) : Prop :=
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0
       (fixtype_state tc (cofix_clos (prog_lpos ge lam) #|defs| l0 fvs tcs lb) rest (sn_sto X)) ->
-    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (Machine.clit (pg_code P)) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -752,7 +756,7 @@ Definition machine_cofix_body (ρ' : env) (d : lambda * lambda) (v : value) : Pr
     repr_gd acc_pc fw (pg_globals P) gdp m0 (Model.st_heap σ0) ->
     Repr.repr_state acc_pc fw m0 σ0
       (cofix_body_state (prog_lpos ge lam) stop lb rels fvs tcs rest (sn_sto X)) ->
-    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelParrayStep.vm_step_pa (pg_code P) (Machine.clit (pg_code P)) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -872,9 +876,9 @@ Theorem vm_conv_sound_m pb Γ t1 t2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (Machine.clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (Machine.clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2,
        eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
@@ -926,9 +930,9 @@ Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P1) (Machine.clit (pg_code P1)) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelParrayStep.vm_step_pa (pg_code P2) (Machine.clit (pg_code P2)) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2,
        eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->

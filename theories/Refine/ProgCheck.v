@@ -89,24 +89,26 @@ Qed.
 (** ** [stack_ok] *)
 
 Definition need_at_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) -> Z ->
-    (Z -> option needs) -> Z -> option needs :=
-  ltac:(let t := eval cbv beta delta [need_at decode fetch_count sw_need] in (need_at []) in
-        let t := eval pattern (fetch []), (fetch_labels []), (Z.of_nat (length (@nil Z))) in t in
-        match t with ?f _ _ _ => exact f end).
+    (Z -> bool) -> (Z -> option needs) -> Z -> option needs :=
+  ltac:(let t := eval cbv beta delta [need_at decode fetch_count sw_need] in (need_at (mkCode [] [])) in
+        let t := eval pattern (fetch (mkCode [] [])), (fetch_labels (mkCode [] [])), (Z.of_nat (length (cwords (mkCode [] [])))),
+          (is_lit (mkCode [] [])) in t in
+        match t with ?f _ _ _ _ => exact f end).
 
 Lemma need_at_with_ok c :
-  need_at c = need_at_with (fetch c) (fetch_labels c) (Z.of_nat (length c)).
+  need_at c = need_at_with (fetch c) (fetch_labels c) (Z.of_nat (length c)) (is_lit c).
 Proof. reflexivity. Qed.
 
 Definition need_ok_with : (Z -> option needs) -> (Z -> option Z) ->
-    (Z -> nat -> nat -> option (list Z)) -> Z -> Z -> bool :=
+    (Z -> nat -> nat -> option (list Z)) -> Z -> (Z -> bool) -> Z -> bool :=
   ltac:(let t := eval cbv beta delta
-          [need_ok succ_le succ_le0 need_le entry_ok switch_ok decode fetch_count] in (need_ok [] []) in
-        let t := eval pattern (need []), (fetch []), (fetch_labels []), (Z.of_nat (length (@nil Z))) in t in
-        match t with ?f _ _ _ _ => exact f end).
+          [need_ok succ_le succ_le0 need_le entry_ok switch_ok decode fetch_count] in (need_ok (mkCode [] []) []) in
+        let t := eval pattern (need []), (fetch (mkCode [] [])), (fetch_labels (mkCode [] [])),
+          (Z.of_nat (length (cwords (mkCode [] [])))), (is_lit (mkCode [] [])) in t in
+        match t with ?f _ _ _ _ _ => exact f end).
 
 Lemma need_ok_with_ok c T :
-  need_ok c T = need_ok_with (need T) (fetch c) (fetch_labels c) (Z.of_nat (length c)).
+  need_ok c T = need_ok_with (need T) (fetch c) (fetch_labels c) (Z.of_nat (length c)) (is_lit c).
 Proof. reflexivity. Qed.
 
 (** [StackCheck.sweep], with [M] the map of the table [acc] of the
@@ -165,10 +167,10 @@ Qed.
 Definition stack_ok_fast (c : code) (gd : list value) : bool :=
   let W := code_map c 0 in
   let len := length c in
-  let T := sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) len 8
+  let T := sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len) (is_lit c)) len 8
              (repeat (Some (0, 0)%nat) len) in
   let R := tab_map T 0 in
-  zall (need_ok_with (tab_get R) (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) (length T) 0 &&
+  zall (need_ok_with (tab_get R) (fetch_in W) (fetch_labels_in W) (Z.of_nat len) (is_lit c)) (length T) 0 &&
   forallb (v_ok T) gd && entry_ok T 0.
 
 Theorem stack_ok_fast_ok c gd : stack_ok_fast c gd = stack_ok c gd.
@@ -186,15 +188,134 @@ Definition code_check (c : code) (gd : list value) : bool :=
 Theorem code_check_ok c gd : code_check c gd = true -> prog_small c /\ stack_ok c gd = true.
 Proof. by rw /code_check stack_ok_fast_ok => /andb_prop [/prog_smallb_ok H1 H2]. Qed.
 
+(** ** The literal handles *)
+
+(** The positions [clit c] of the literal handles of [c]: at each [p], a
+    MAKEBLOCK1 0 (the handle), after a MAKEBLOCK2 0 at [p - 2] (the kind
+    block), after a MAKEBLOCK1/2/3 0 or a MAKEBLOCK n 0 (the elements), and
+    control enters the sequence at its first instruction only
+    ([lit_entries_ok]): no label of the code, no code pointer of the global
+    data and not the entry 0 points inside it ([lit_inner]). *)
+Definition is_word (c : code) (q w : Z) : bool :=
+  if fetch c q is Some w' then w' =? w else false.
+
+Definition lit_at_ok (c : code) (p : Z) : bool :=
+  let op o := Z.of_nat (opcode_number o) in
+  is_word c p (op MAKEBLOCK1) && is_word c (p + 1) 0 &&
+  is_word c (p - 2) (op MAKEBLOCK2) && is_word c (p - 1) 0 &&
+  ((existsb (is_word c (p - 4)) [op MAKEBLOCK1; op MAKEBLOCK2; op MAKEBLOCK3] && is_word c (p - 3) 0) ||
+   (is_word c (p - 5) (op MAKEBLOCK) && (if fetch c (p - 4) is Some n then 1 <=? n else false) &&
+    is_word c (p - 3) 0)).
+
+(** The first instruction of the sequence that ends at [p]: a MAKEBLOCK1/2/3
+    at [p - 4] builds a fresh block too, so entering there is harmless. *)
+Definition lit_start (c : code) (p : Z) : Z :=
+  let op o := Z.of_nat (opcode_number o) in
+  if existsb (is_word c (p - 4)) [op MAKEBLOCK1; op MAKEBLOCK2; op MAKEBLOCK3] && is_word c (p - 3) 0
+  then p - 4 else p - 5.
+
+Definition lit_inner (c : code) (q : Z) : bool :=
+  existsb (λ p, (lit_start c p <? q) && (q <=? p)) (clit c).
+
+(** The code positions that the instruction [i] at [q], which ends at
+    [p'], names: those of [CodeBound.lcheck], and the return addresses it
+    saves ([q] for PROJ, [p'] for APPLY1..4 and the checks of primitive
+    integers, the next RESTART [p'] for GRABREC). *)
+Definition instr_targets (c : code) (i : instr) (p' : Z) : list Z :=
+  match i with
+  | Iproj _ => [p' - 2]
+  | Icheckint63 _ _ | Icheckint63g _ _ | Iapply_short _ => [p']
+  | Ipush_retaddr ra => [ra]
+  | Iclosure _ lbl | Ibranch lbl | Icamlcall _ lbl _ => [lbl]
+  | Igrab _ => [p' - 3]
+  | Igrabrec _ => [p' + 1; p' - 3; p']
+  | Iswitch nc nb =>
+      map (λ j, if fetch c (p' + Z.of_nat j) is Some ofs then p' + ofs else p') (seq 0 (Z.to_nat (nc + nb)))
+  | Iclosurerec _ _ tl lbls | Iclosurecofix _ _ tl lbls => tl ++ lbls
+  | Imakeswitchblock tl sl _ _ => [tl; sl]
+  | _ => []
+  end.
+
+(** The targets of the instructions of [c] decoded one after the other from
+    [q] (a jump table and the operand of MAKEACCU, which [decode] does not
+    count since control never falls through it, are skipped); [None] if
+    the decoding stops before the end of the code. *)
+Fixpoint code_targets (c : code) (fuel : nat) (q : Z) : option (list Z) :=
+  if Z.of_nat (length c) <=? q then Some [] else
+  match fuel with
+  | O => None
+  | S f =>
+      match decode c (Cpos q) with
+      | Some (i, p') =>
+          let next := match i with Iswitch nc nb => p' + nc + nb | Imakeaccu _ => p' + 1 | _ => p' end in
+          if q <? next then
+            if code_targets c f next is Some ts then Some (instr_targets c i p' ++ ts) else None
+          else None
+      | None => None
+      end
+  end.
+
+(** The starts of the instructions decoded one after the other from [q],
+    as [code_targets] walks them. *)
+Fixpoint code_bounds (c : code) (fuel : nat) (q : Z) : option (list Z) :=
+  if Z.of_nat (length c) <=? q then Some [] else
+  match fuel with
+  | O => None
+  | S f =>
+      match decode c (Cpos q) with
+      | Some (i, p') =>
+          let next := match i with Iswitch nc nb => p' + nc + nb | Imakeaccu _ => p' + 1 | _ => p' end in
+          if q <? next then
+            if code_bounds c f next is Some bs then Some (q :: bs) else None
+          else None
+      | None => None
+      end
+  end.
+
+Definition lit_bounds (c : code) : gset Z := list_to_set (default [] (code_bounds c (length c) 0)).
+
+(** A position where control may enter: an instruction start of the
+    sequential decoding, not inside a literal sequence. *)
+Definition lit_good (c : code) (S : gset Z) (q : Z) : bool := bool_decide (q ∈ S) && negb (lit_inner c q).
+
+Definition lit_goodB (c : code) (q : Z) : bool :=
+  if clit c is [] then true else lit_good c (lit_bounds c) q.
+
+(** The entry 0, the targets of the instructions and the code pointers of
+    the global data are good, and every literal sequence starts at an
+    instruction start. *)
+Definition lit_entries_ok (c : code) (gd : list value) : bool :=
+  let S := lit_bounds c in
+  lit_good c S 0 &&
+  (if code_targets c (length c) 0 is Some ts then forallb (lit_good c S) ts else false) &&
+  forallb (vb (lit_good c S)) gd &&
+  forallb (λ p, bool_decide (lit_start c p ∈ S)) (clit c).
+
+Definition lit_check (c : code) (gd : list value) : bool :=
+  forallb (lit_at_ok c) (clit c) && (if clit c is [] then true else lit_entries_ok c gd).
+
+Lemma is_word_ok c q w : is_word c q w = true -> fetch c q = Some w.
+Proof. by rw /is_word; case: fetch => // w' /Z.eqb_eq ->. Qed.
+
+Lemma lit_check_ok c gd p : lit_check c gd = true -> is_lit c p = true ->
+  fetch c p = Some (Z.of_nat (opcode_number MAKEBLOCK1)) /\ fetch c (p + 1) = Some 0 /\
+  fetch c (p - 2) = Some (Z.of_nat (opcode_number MAKEBLOCK2)) /\ fetch c (p - 1) = Some 0.
+Proof.
+rw /lit_check /is_lit => /andb_prop [/forallb_forall H _] /existsb_exists [q [Hq /Z.eqb_eq ->]].
+move: (H _ Hq); rw /lit_at_ok /=.
+by move=> /andb_prop [/andb_prop [/andb_prop [/andb_prop [/is_word_ok -> /is_word_ok ->]
+  /is_word_ok ->] /is_word_ok ->] _].
+Qed.
+
 (** ** The re-entries *)
 
-Definition decode_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) ->
+Definition decode_with : (Z -> option Z) -> (Z -> nat -> nat -> option (list Z)) -> (Z -> bool) ->
     codeptr -> option (instr * Z) :=
-  ltac:(let t := eval cbv beta delta [decode fetch_count] in (decode []) in
-        let t := eval pattern (fetch []), (fetch_labels []) in t in
-        match t with ?f _ _ => exact f end).
+  ltac:(let t := eval cbv beta delta [decode fetch_count] in (decode (mkCode [] [])) in
+        let t := eval pattern (fetch (mkCode [] [])), (fetch_labels (mkCode [] [])), (is_lit (mkCode [] [])) in t in
+        match t with ?f _ _ _ => exact f end).
 
-Lemma decode_with_ok c : decode c = decode_with (fetch c) (fetch_labels c).
+Lemma decode_with_ok c : decode c = decode_with (fetch c) (fetch_labels c) (is_lit c).
 Proof. reflexivity. Qed.
 
 Definition entry_ok_with : (Z -> option needs) -> Z -> bool :=
@@ -211,7 +332,7 @@ Definition reentry_at (D : codeptr -> option (instr * Z)) (na : nat) (q : Z) : b
 Definition need_table_fast (c : code) : table :=
   let W := code_map c 0 in
   let len := length c in
-  sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len)) len 8
+  sweeps_in (need_at_with (fetch_in W) (fetch_labels_in W) (Z.of_nat len) (is_lit c)) len 8
     (repeat (Some (0, 0)%nat) len).
 
 Definition reentry_bounds (c : code) (bounds : list Z) : bool :=
@@ -219,7 +340,7 @@ Definition reentry_bounds (c : code) (bounds : list Z) : bool :=
 
 Definition reentry_makeaccu (c : code) (frags : list Z) (na : nat) : bool :=
   let W := code_map c 0 in
-  forallb (reentry_at (decode_with (fetch_in W) (fetch_labels_in W)) na) frags.
+  forallb (reentry_at (decode_with (fetch_in W) (fetch_labels_in W) (is_lit c)) na) frags.
 
 (** The checks of the code for the re-entries of the conversion test:
     every boundary of [bounds] and every position of a MAKEACCU fragment
@@ -240,3 +361,11 @@ rw -entry_ok_with_ok -decode_with_ok => /andb_prop [/forallb_forall Hb Hm].
 split; first exact: Hm.
 move=> q /orb_prop [|] /existsb_exists [x [Hx /Z.eqb_eq ->]]; apply: Hb; apply/in_app_iff; by [left|right].
 Qed.
+
+(** The code positions [ps] where the conversion test re-enters the
+    machine are good. *)
+Definition reentry_lit_check (c : code) (ps : list Z) : bool := forallb (lit_goodB c) ps.
+
+Theorem reentry_lit_check_ok c ps : reentry_lit_check c ps = true ->
+  forall q, In q ps -> lit_goodB c q = true.
+Proof. by move=> /forallb_forall. Qed.

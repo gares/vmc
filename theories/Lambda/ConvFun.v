@@ -64,7 +64,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICEquality.
 From Stdlib Require Uint63Axioms.
-From VMC.Spec Require Import ConvEta CumulEta PrimOps PrimRed RewRules RewPrim RewMeta RewMetaProved.
+From VMC.Spec Require Import ConvEta CumulEta PrimOps ArrOps PrimRed RewRules RewPrim RewMeta RewMetaProved.
 From VMC.Lambda  Require Import Syntax Eval Optimize Ctable Denote OtrInst OptimizeCorrect Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -212,6 +212,23 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
         end
       | None => None
       end
+    | Lparray args def =>
+      match eval_args_fun n ρ args, eval_fun n ρ def with
+      | Some vs, Some vd => Some (Varr vs vd)
+      | _, _ => None
+      end
+    | Lcamlprim _ _ _ [] => None
+    | Lcamlprim kn u op (p :: args) =>
+      match eval_args_fun n ρ args with
+      | Some vs =>
+        if existsb is_closure_val (firstn (arr_ntested op) vs) then
+          match u, G kn, inst_eval (cur_inst ρ) u, eval_fun n ρ p with
+          | _ :: _, Some BCconstant, Some u', Some vp => Some (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs))
+          | _, _, _, _ => None
+          end
+        else option_map value_of_arr_res (arr_eval val_int val_arr op vs)
+      | None => None
+      end
     end
   end
 
@@ -337,7 +354,7 @@ Lemma eval_fun_sound_all n :
 Proof.
   elim: n => [|n [IHe [IHa [IHp IHf]]]]; first by (split; [|split; [|split]]) => ? ? ? /=.
   split; [|split; [|split]].
-  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind uI|dom codom|na d b|c|init defs|p c|init defs|kn uC|ui|kn op args] v /=.
+  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind uI|dom codom|na d b|c|init defs|p c|init defs|kn uC|ui|kn op args|args def|kn uC op [|p args]] v /=.
     + by move=> H; constructor.
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] //.
@@ -346,14 +363,14 @@ Proof.
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] // [<-].
       by constructor; auto.
-    + case Es: (eval_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs|?]|] //.
+    + case Es: (eval_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs|?|? ?]|] //.
       * case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
         by econstructor; eauto.
       * case: (Nat.ltb_spec 0 tag) => // Ht.
         case Eb: (nth_error _ (tag - 1)) => [[ids b]|] // Hb.
         by eapply eval_case_block; eauto.
       * by case=> <-; constructor; auto.
-      * case Ef: (force_fun n _) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?|?]|] //.
+      * case Ef: (force_fun n _) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?|?|? ?]|] //.
         -- case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
            by eapply eval_case_cofix_int; eauto.
         -- case: (Nat.ltb_spec 0 tag) => // Ht.
@@ -372,10 +389,10 @@ Proof.
       by econstructor; eauto.
     + by case=> <-; constructor.
     + by case=> <-; constructor.
-    + case Ec: (eval_fun n ρ c) => [[? ? ?|?|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs|?]|] //.
+    + case Ec: (eval_fun n ρ c) => [[? ? ?|?|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs|?|? ?]|] //.
       * by move=> H; apply: eval_proj (IHe _ _ _ Ec) H.
       * by case=> <-; apply: eval_proj_accu; apply: IHe.
-      * case Ef: (force_fun n _) => [[? ? ?|?|tag vs|a args|? ? ? ?|? ? ? ?|?]|] //.
+      * case Ef: (force_fun n _) => [[? ? ?|?|tag vs|a args|? ? ? ?|? ? ? ?|?|? ?]|] //.
         -- by move=> H; apply: eval_proj_cofix (IHe _ _ _ Ec) (IHf _ _ Ef) H.
         -- by case=> <-; apply: eval_proj_cofix_accu (IHe _ _ _ Ec) (IHf _ _ Ef).
     + by case=> <-; constructor.
@@ -397,6 +414,16 @@ Proof.
       * case: ifP => // Hi.
         case Eg: (G kn) => [[]|] // [<-].
         by apply: eval_prim_accu Eg; [apply: IHa | rw Hi].
+    + case Ea: (eval_args_fun n ρ args) => [vs|] //; case Ed: (eval_fun n ρ def) => [vd|] // [<-].
+      by constructor; [apply: IHa | apply: IHe].
+    + by [].
+    + case Ea: (eval_args_fun n ρ args) => [vs|] //.
+      case: ifP => Hc.
+      * case: uC => [|l u] //=; case Eg: (G kn) => [[]|] //; case Eu: (inst_eval _ _) => [u'|] //.
+        case Ep: (eval_fun n ρ p) => [vp|] // [<-].
+        by apply: eval_camlprim_accu (IHe _ _ _ Ep) (IHa _ _ _ Ea) Hc _ Eg Eu.
+      * case Er: (arr_eval _ _ _ _) => [r|] //= [<-].
+        by apply: eval_camlprim (IHa _ _ _ Ea) _ Er; rw Hc.
   - move=> ρ [|l ls] vs /=; first by case=> <-; constructor.
     case El: (eval_fun n ρ l) => [v|] //.
     case Els: (eval_args_fun n ρ ls) => [vs'|] // [<-].
@@ -404,7 +431,7 @@ Proof.
   - move=> f vs v /=.
     case: (Nat.eqb_spec #|vs| 0) => //= Hl0.
     have Hne : vs <> [] by move=> E; apply: Hl0; rw E.
-    case: f => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args|?] //.
+    case: f => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args|?|? ?] //.
     + case: (Nat.eqb_spec #|vs| k) => [Hk H|Hk].
         by apply: apply_exact; auto.
       case: (Nat.ltb_spec #|vs| k) => [Hlt [<-]|Hge].
@@ -448,7 +475,7 @@ Proof.
         have E3 : skipn #|ids| (args ++ vs) <> [].
           by move=> E; have := length_skipn #|ids| (args ++ vs); rw E /=; lia.
         exact: apply_fix_over Hne Ed Hb En Hc E1 E2 E3 (IHe _ _ _ Eb) Hp.
-      case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?|? ? ? ?|?] En Hfix //=.
+      case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?|? ? ? ?|?|? ?] En Hfix //=.
       * by case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb.
       * case: (Nat.ltb_spec 0 tag) => //= Ht.
         case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb => /=.
@@ -459,8 +486,8 @@ Proof.
       case: (Nat.leb_spec #|args ++ vs| #|ids|) => // Hl [<-].
       exact: apply_cofix Hne Ed Eb Hl.
   - move=> v w /=.
-    case: v => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args|?].
-    1-5,7: by case=> <-; apply: force_done.
+    case: v => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args|?|? ?].
+    1-5,7,8: by case=> <-; apply: force_done.
     case Ed: (nth_error defs i) => [[ty bd]|] //.
     case Eb: (decompose_Llam bd) => [ids b].
     case: (Nat.eqb_spec #|args| #|ids|) => // Hl.
@@ -480,7 +507,7 @@ Proof. exact: (proj2 (proj2 (proj2 (eval_fun_sound_all n)))). Qed.
 Lemma run_switch_fun_sound n ρ brs v w :
   run_switch_fun n ρ brs v = Some w -> run_switch G ρ brs v w.
 Proof.
-  case: v => [ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?|?] //=.
+  case: v => [ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?|?|? ?] //=.
   - case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
     by econstructor; eauto using eval_fun_sound.
   - case: (Nat.ltb_spec 0 tag) => // Ht.
@@ -605,6 +632,9 @@ with conv_whd_fun (n : nat) (pb : conv_pb) (k : nat) (v1 v2 : value) {struct n} 
       else Some false
     | Vclos _ _ _, Vclos _ _ _ => conv_fun_fun n Conv k v1 v2
     | Vint i1, Vint i2 => Some (PrimInt63.eqb i1 i2)
+    | Varr es1 d1, Varr es2 d2 =>
+      if #|es1| =? #|es2| then conv_args_fun n k es1 es2 &&& conv_val_fun n Conv k d1 d2
+      else Some false
     | Vaccu a1 args1, Vaccu a2 args2 =>
       let '(h1, stk1) := whd_accu a1 args1 [] in
       let '(h2, stk2) := whd_accu a2 args2 [] in
@@ -861,8 +891,8 @@ Proof.
       case E2: (apply_fun n v2 _) => [w2|] // H.
       by apply: (cw_eta _ _ _ _ _ w1 w2) => //; [exact: apply_fun_sound' E1|
                                               exact: apply_fun_sound' E2|exact: IHv]. }
-    case: v1 Heta => [ρ1 n1 b1|t1|t1 vs1|a1 args1|ρ1 d1 i1 fa1|ρ1 d1 i1 fa1|?];
-      case: v2 => [ρ2 n2 b2|t2|t2 vs2|a2 args2|ρ2 d2 i2 fa2|ρ2 d2 i2 fa2|?] //= Heta; try exact: (Heta isT).
+    case: v1 Heta => [ρ1 n1 b1|t1|t1 vs1|a1 args1|ρ1 d1 i1 fa1|ρ1 d1 i1 fa1|?|es1 dd1];
+      case: v2 => [ρ2 n2 b2|t2|t2 vs2|a2 args2|ρ2 d2 i2 fa2|ρ2 d2 i2 fa2|?|es2 dd2] //= Heta; try exact: (Heta isT).
     + by move/IHf => H; constructor.
     + (* [Int.equal] on the immediates, the primitive equality of the
          kernel on 63-bit integers *)
@@ -882,8 +912,10 @@ Proof.
     + case: (Nat.eqb_spec #|fa1| #|fa2|) => // _.
       case: (Nat.eqb_spec i1 i2) => // <-.
       by case/seq_true => /IHc H1 /IHargs H2; constructor.
+    + case: (Nat.eqb_spec #|es1| #|es2|) => // _.
+      by case/seq_true => /IHargs H1 /IHv H2; constructor.
   - (* conv_fun *)
-    move=> pb k [ρ1 n1 b1||||||] // [ρ2 n2 b2||||||] //=.
+    move=> pb k [ρ1 n1 b1|||||||] // [ρ2 n2 b2|||||||] //=.
     case E1: (apply_fun n _ _) => [w1|] //.
     case E2: (apply_fun n _ _) => [w2|] // H.
     by apply: (cf_fun _ _ _ _ _ _ _ _ _ w1 w2);
@@ -911,11 +943,11 @@ Proof.
       move: Hc; case: s1 => [|z1 s1]; first exact: Hd.
       case: z1 => [args1|? ? ? ?|? ? ? ?|?]; try exact: Hd.
       case: args1 => [|v1 args1]; first exact: Hd.
-      case: v1 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u1]; try exact: Hd.
+      case: v1 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u1|? ?]; try exact: Hd.
       case: s2 => [|z2 s2]; first exact: Hd.
       case: z2 => [args2|? ? ? ?|? ? ? ?|?]; try exact: Hd.
       case: args2 => [|v2 args2]; first exact: Hd.
-      case: v2 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u2]; try exact: Hd.
+      case: v2 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u2|? ?]; try exact: Hd.
       move=> Hc; case Hu: (inst_cmpb _ _) => //; case/seq_true => /IHs H1 /IHargs H2.
       exact: ca_ind_inst Hc (inst_cmpb_sound _ _ Hu) H1 H2.
     + case: (eqb_spec c1 c2) => //= <-.
@@ -926,11 +958,11 @@ Proof.
       move: Hc; case: s1 => [|z1 s1]; first exact: Hd.
       case: z1 => [args1|? ? ? ?|? ? ? ?|?]; try exact: Hd.
       case: args1 => [|v1 args1]; first exact: Hd.
-      case: v1 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u1]; try exact: Hd.
+      case: v1 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u1|? ?]; try exact: Hd.
       case: s2 => [|z2 s2]; first exact: Hd.
       case: z2 => [args2|? ? ? ?|? ? ? ?|?]; try exact: Hd.
       case: args2 => [|v2 args2]; first exact: Hd.
-      case: v2 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u2]; try exact: Hd.
+      case: v2 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u2|? ?]; try exact: Hd.
       move=> Hc; case Hu: (inst_cmpb _ _) => //; case/seq_true => /IHs H1 /IHargs H2.
       exact: ca_const_inst Hc (inst_cmpb_sound _ _ Hu) H1 H2.
   - (* conv_stack *)

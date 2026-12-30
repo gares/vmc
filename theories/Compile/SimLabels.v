@@ -853,6 +853,70 @@ apply: comp_app_CL H.
   exact: Ha.
 Qed.
 
+(** The array cases of [compile_lam_CL]. *)
+Lemma compile_lam_CL_parray {md} :
+  forall args def,
+  Forall (fun t => forall n r sz cont st code st', rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st') args ->
+  (forall n r sz cont st code st', rec_ok r -> wf_lamM md n def -> compile_lam env r def sz cont st = (code, st') -> CL cont code st st') ->
+  forall n r sz cont st code st', rec_ok r -> wf_lamM md n (Lparray args def) -> compile_lam env r (Lparray args def) sz cont st = (code, st') -> CL cont code st st'.
+Proof.
+move=> args def /Forall_forall IHargs IHdef n r sz cont st code st' Hr /=.
+move=> /andP [/forallb_forall Hargs Hdef] H; binv H.
+apply: CL_pre E (kfl_set_max_stack_size _) _.
+case: as_value H => [vs|] H.
+- binv H; binv H; binv H; binv H.
+  apply: CL_comp (IHdef _ _ _ _ _ _ _ Hr Hdef H) _.
+  apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
+  apply: CL_comp (compile_structured_constant_CL _ _ _ _ _ _ E2) _.
+  apply: CL_post E1 (kfl_set_max_stack_size _) _; apply: CL_post E0 (kfl_set_max_stack_size _) _.
+  apply: CL_comp (CL_app [Kmakeblock 2 0; Kmakeblock 1 0] _ _ erefl) _.
+  move: E => [= <- <-].
+  exact: (CL_label_P [Klabel _; Kcamlprim _ _]).
+- binv H; binv H; binv H.
+  apply: CL_comp (IHdef _ _ _ _ _ _ _ Hr Hdef H) _.
+  apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
+  apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
+  apply: CL_comp _ (CL_app [Kmakeblock _ 0; Kmakeblock 2 0; Kmkparray] _ _ erefl).
+  case: (_ =? 0) E1 => E1; first by move: E1 => [<- <-]; exact: CL_refl.
+  have Ha : forall a d c st code st', In a args ->
+      compile_lam env r a d c st = (code, st') -> CL c code st st'.
+    by move=> a d c t0 cd t1 Ha; exact: IHargs a Ha n r d c t0 cd t1 Hr (Hargs a Ha).
+  rw comp_args_loop in E1; exact: args_loop_CL _ _ _ _ _ _ _ _ Ha E1.
+Qed.
+
+Lemma compile_lam_CL_camlprim {md} :
+  forall kn u op args,
+  Forall (fun t => forall n r sz cont st code st', rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st') args ->
+  forall n r sz cont st code st', rec_ok r -> wf_lamM md n (Lcamlprim kn u op args) -> compile_lam env r (Lcamlprim kn u op args) sz cont st = (code, st') -> CL cont code st st'.
+Proof.
+move=> kn u op args /Forall_forall IHargs n r sz cont st code st' Hr /=.
+move=> /andP [/andP [Hn /forallb_forall Hargs] _] H; binv H; binv H; binv H; binv H.
+apply: CL_pre E (kfl_set_max_stack_size _) _.
+have Hb := make_branch_CL _ _ _ _ _ E0.
+move: E1 => [= Ex0 Es1].
+case: args Hn IHargs Hargs H => [|p args] // _ IHargs Hargs H; binv H; binv H.
+move: E1 => [= _ Es4].
+have Hg : CL [Kshort_apply (S (ArrOps.arr_nargs op)); branch_instr b] x1 s1 s2.
+  move: E2; rw /compile_get_global; case: u => [|l0 u] E2; last exact: compile_constant_CL E2.
+  apply bind_inv in E2 as [? [s5 [E5 E2]]]; move: E2 => [<- <-].
+  apply: CL_pre E5 (kfl_set_max_stack_size _) _.
+  exact: (CL_app [Kgetglobal _] _ _ erefl).
+have Hp := IHargs p (or_introl erefl) _ _ _ _ _ _ _ Hr (Hargs _ (or_introl erefl)) E.
+have Hf : CL [] [] s0 s4.
+  apply: (CL_push_fun [Kshort_apply (S (ArrOps.arr_nargs op)); branch_instr b]
+            (Klabel x0 :: Kpush :: x2) s0 s3 s4); [|by clear; case: b|by rw -Es4|by rw -Es4].
+  apply: (CL_label_before [Klabel x0] _ _ s0 s1); [by rw Ex0|by rw -Es1|by rw -Es1|].
+  apply: CL_comp (CL_app [Kpush] x2 s3 erefl) _.
+  apply: CL_comp Hp _.
+  exact: CL_comp (CL_app [Kpush] x1 s2 erefl) Hg.
+have Ha : forall a d c st code st', In a args ->
+    compile_lam env r a d c st = (code, st') -> CL c code st st'.
+  move=> a d c t0 cd t1 Ha.
+  exact: IHargs a (or_intror Ha) n r d c t0 cd t1 Hr (Hargs a (or_intror Ha)).
+rw comp_args_loop in H; apply: CL_comp (args_loop_CL _ _ _ _ _ _ _ _ Ha H) _.
+exact: CL_comp (CL_funs [Kcamlprim op x0] l s0 s4 Hf erefl) Hb.
+Qed.
+
 Lemma compile_lam_CL {md} n r t sz cont st code st' :
   rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st'.
 Proof.
@@ -999,6 +1063,8 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   apply: CL_comp (CL_app [Kprim _ _] _ _ erefl).
   rw comp_args_loop in H; exact: args_loop_CL _ _ _ _ _ _ _ _ Ha H.
+- exact: compile_lam_CL_parray.
+- exact: compile_lam_CL_camlprim.
 Qed.
 
 (** The code [compile_lam] prepends to (the live part of) its continuation,

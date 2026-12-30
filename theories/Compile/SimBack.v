@@ -120,6 +120,7 @@ From MetaRocq.Common Require Import BasicAst Kernames.
 From VMC.Machine Require Import Opcodes Values Machine PrimInt.
 From VMC.Lambda Require Import Syntax.
 From VMC.Spec Require Import PrimOps.
+From VMC.Spec Require ArrOps.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -142,7 +143,7 @@ Definition no_branch (brs : lam_branches) (v : L.value) : Prop :=
       | Some (ids, _) => #|ids| <> #|vs|
       | None => True
       end
-  | L.Vclos _ _ _ | L.Vfix _ _ _ _ | L.Vuinst _ => True
+  | L.Vclos _ _ _ | L.Vfix _ _ _ _ | L.Vuinst _ | L.Varr _ _ => True
   | L.Vaccu _ _ | L.Vcofix _ _ _ _ => False
   end.
 
@@ -251,6 +252,38 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
 | w_prim_const ρ kn op args vs :
     eval_args_ok G ρ args vs -> ~~ forallb L.is_imm vs -> G kn <> Some BCconstant ->
     wrong G sl ρ (Lprim kn op args)
+(** An array literal: an element or the default goes wrong. *)
+| w_parray_args ρ args def : wrong_args G sl ρ args -> wrong G sl ρ (Lparray args def)
+| w_parray_def ρ args def : wrong G sl ρ def -> wrong G sl ρ (Lparray args def)
+(** An operation on arrays, following [ok_camlprim] and
+    [ok_camlprim_accu]: no type parameter, an argument goes wrong, no
+    tested argument is a closure but the operation is stuck on the
+    arguments, or one is and the parameter goes wrong or the fallback
+    has no accumulator to apply. *)
+| w_camlprim_nil ρ kn u op : wrong G sl ρ (Lcamlprim kn u op [])
+| w_camlprim_args ρ kn u op p args :
+    wrong_args G sl ρ args -> wrong G sl ρ (Lcamlprim kn u op (p :: args))
+| w_camlprim_stuck ρ kn u op p args vs :
+    eval_args_ok G ρ args vs -> ~~ existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+    ArrOps.arr_eval L.val_int L.val_arr op vs = None ->
+    wrong G sl ρ (Lcamlprim kn u op (p :: args))
+| w_camlprim_param ρ kn u op p args vs :
+    eval_args_ok G ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+    wrong G sl ρ p -> wrong G sl ρ (Lcamlprim kn u op (p :: args))
+| w_camlprim_const ρ kn u op p args vs :
+    eval_args_ok G ρ args vs -> existsb L.is_closure_val (firstn (L.arr_ntested op) vs) ->
+    u = [] \/ G kn <> Some BCconstant ->
+    wrong G sl ρ (Lcamlprim kn u op (p :: args))
+(** A tested argument is a slot: [Is_accu] is false on its word. *)
+| w_camlprim_slot ρ kn u op p args vs :
+    eval_args_ok G ρ args vs -> Exists (slot sl) (firstn (L.arr_ntested op) vs) ->
+    wrong G sl ρ (Lcamlprim kn u op (p :: args))
+(** A tested argument is the bare function of a block of fixpoints: an
+    infix pointer, on which [Is_accu] is false. *)
+| w_camlprim_fix ρ kn u op p args vs :
+    eval_args_ok G ρ args vs ->
+    Exists (fun v => exists ρ' defs i, v = L.Vfix ρ' defs (S i) []) (firstn (L.arr_ntested op) vs) ->
+    wrong G sl ρ (Lcamlprim kn u op (p :: args))
 
 with wrong_args (G : ctable) (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
 | wa_head ρ l ls : wrong G sl ρ l -> wrong_args G sl ρ (l :: ls)
@@ -343,6 +376,9 @@ Arguments w_case_cofix_block {G sl}. Arguments w_proj_force {G sl}.
 Arguments w_proj_cofix_nofield {G sl}. Arguments w_proj_cofix_slot {G sl}.
 Arguments wfo_nodef {G sl}. Arguments wfo_arity {G sl}. Arguments wfo_body {G sl}.
 Arguments wfo_next {G sl}.
+Arguments w_parray_args {G sl}. Arguments w_parray_def {G sl}. Arguments w_camlprim_nil {G sl}.
+Arguments w_camlprim_args {G sl}. Arguments w_camlprim_stuck {G sl}.
+Arguments w_camlprim_param {G sl}. Arguments w_camlprim_const {G sl}. Arguments w_camlprim_fix {G sl}.
 Arguments wap_cofix_nodef {G sl}. Arguments wap_cofix_arity {G sl}.
 
 Lemma not_wrong_fun {G sl} f vs : ~ wrong_apply G sl f vs -> is_fun f.
@@ -422,6 +458,13 @@ move=> Hu Hg Hi Hn H; inversion H; subst; first by case: Hu.
   exact: Hn (wrong_poly_inst _ _ _ _ _ H3 H6).
 - by match goal with Hp : forall _ _, _ <> _ |- _ => exact: Hp _ _ Hg end.
 Qed.
+
+Lemma slot_closure sl vs : Exists (slot sl) vs -> existsb L.is_closure_val vs.
+Proof. by elim=> [v l [n [-> _]]|v l _ IH] //=; rw IH orbT. Qed.
+
+Lemma fix_closure vs :
+  Exists (fun v => exists ρ' defs i, v = L.Vfix ρ' defs (S i) []) vs -> existsb L.is_closure_val vs.
+Proof. by elim=> [v l [ρ' [defs [i ->]]]|v l _ IH] //=; rw IH orbT. Qed.
 
 Lemma eval_sl_not_wrong_all G sl :
   (forall ρ t v, eval_sl G sl ρ t v -> ~ wrong G sl ρ t) /\
@@ -523,6 +566,22 @@ apply: eval_sl_all_mut.
 - by move=> ρ ind u u' _ _ H; inversion H.
 - by move=> ρ kn u m b u' v Hu Hg Hi _ IHb; exact: not_wrong_const_inst Hu Hg Hi IHb.
 - by move=> ρ kn u u' Hu Hg _ H; inversion H; subst; [case: Hu|congruence|congruence].
+- by move=> ρ args def vs vd _ IHa _ IHd H; inversion H; subst; [exact: IHa|exact: IHd].
+- move=> ρ kn u op p args vs r Ha IHa Hn He H; inversion H; subst; first exact: IHa.
+  all: have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst.
+  all: first [congruence | by match goal with Hx : is_true (existsb _ _) |- _ => rw Hx in Hn end
+    | by match goal with Hs : Exists _ _ |- _ => move: Hn; rw (slot_closure _ _ Hs) end
+    | by match goal with Hs : Exists _ _ |- _ => move: Hn; rw (fix_closure _ Hs) end].
+- move=> ρ kn u u' op p args vp vs Hp IHp Ha IHa Hx Hnf Hu Hk Hi H; inversion H; subst; first exact: IHa.
+  all: have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst.
+  + by match goal with Hn : is_true (~~ _) |- _ => rw Hx in Hn end.
+  + exact: IHp.
+  + by match goal with Ho : _ \/ _ |- _ => case: Ho; congruence end.
+  + by match goal with Hs : Exists _ _ |- _ =>
+      case/Exists_exists: Hs => v [Hin Hs]; case: (proj1 (Forall_forall _ _) Hnf v Hin) => _ /(_ Hs) end.
+  + by match goal with Hs : Exists _ _ |- _ =>
+      case/Exists_exists: Hs => v [Hin [ρ' [defs [i Ev]]]];
+      case: (proj1 (Forall_forall _ _) Hnf v Hin) => /(_ ρ' defs i Ev) end.
 - by move=> ρ H; inversion H.
 - by move=> ρ l ls v vs _ IHl _ IHls H; inversion H; subst.
 - move=> ρ n b vs v Hne Hn _ IHb H; inversion H; subst; first [done|lia|len_contra].
@@ -613,7 +672,11 @@ apply: eval_ok_all_mut;
  | (move=> ρ kn u mask b vf u' v Hu Hk Hf _ Hi _ IHa Hnw;
     apply: (sl_const_inst _ _ _ _ _ _ _ _ Hu Hk Hi); apply: (poly_inst_ok_sl _ _ _ _ _ _ Hf (IHa _)) => Hw;
     apply: Hnw; exact: w_const_inst Hk Hf Hi Hw)
- | c sl_const_accu_inst
+ | c sl_const_accu_inst | c sl_parray | c sl_camlprim
+ | (move=> ρ kn u u' op p args vp vs Hp IHp Ha IHa Hx Hnf Hu Hk Hi Hnw;
+    apply: sl_camlprim_accu; [eapply IHp; nw|eapply IHa; nw|exact Hx| |exact Hu|exact Hk|exact Hi];
+    apply/Forall_forall => v Hv; split; first exact: (proj1 (Forall_forall _ _) Hnf v Hv);
+    move=> Hs; apply: Hnw; apply: w_camlprim_slot Ha _; apply/Exists_exists; by exists v)
  | c sl_args_nil | c sl_args_cons
  | c sl_apply_exact | c sl_apply_partial | c sl_apply_over | c sl_apply_accu | c sl_apply_fix_partial
  | c sl_apply_fix_accu | c sl_apply_fix_exact | c sl_apply_fix_grab | c sl_apply_fix_over
@@ -1286,7 +1349,7 @@ have Hokf := force_sl_ok G sl _ _ Hv1.
 have Hnc := force_sl_not_cofix _ _ _ _ Hv1.
 have Hnf : ~ no_field (proj_arg p) v1.
   by move=> H; apply: Hnw; exact: wrong_proj_nofield Hokv Hokf H.
-case: v1 Hv1 Hokf Hnc Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args|ρ' defs i args|?] Hv1 Hokf Hnc
+case: v1 Hv1 Hokf Hnc Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args|ρ' defs i args|?|? ?] Hv1 Hokf Hnc
   Hnf //; try by case: Hnf.
 - case E: (nth_error vs (proj_arg p)) => [v'|]; last by case: Hnf; right.
   have Ht : tag < last_non_constant_constructor_tag.
@@ -1362,7 +1425,7 @@ have Hshb : forall L ct Rb', r_sp Rb' = L ++ r_sp Rb -> r_extra Rb' = r_extra Rb
     by split => //; split => //; lia.
   - exists [], (Cpos (lpos l)), (r_env R), (r_extra R), (r_sp R), L.
     by rw E1 Esp E2 Ex /=; split => //; split => //; lia. }
-case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc defs i args|?] Hv1 Hokf
+case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc defs i args|?|? ?] Hv1 Hokf
   Hnc1 Hvw //.
 - (* a closure: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
@@ -1448,6 +1511,8 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc def
 - (* a fixpoint: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
 - (* an instance: no branch *)
+  by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
+- (* an array: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
 Qed.
 
@@ -1772,7 +1837,7 @@ have [vr Hnth] : exists vr, nth_error (args ++ vs) (lf_rarg d) = Some vr.
   case E: (nth_error (args ++ vs) (lf_rarg d)) => [vr|]; first by exists vr.
   by move/nth_error_None: E; lia.
 case Ector: (L.is_ctor_value vr); last first.
-  case: vr Hnth Ector => [ρ1 m1 b1|t1|t1 vs1|a1 aargs|ρ1 defs1 i1 args1|ρ1 defs1 i1 args1|?] Hnth
+  case: vr Hnth Ector => [ρ1 m1 b1|t1|t1 vs1|a1 aargs|ρ1 defs1 i1 args1|ρ1 defs1 i1 args1|?|? ?] Hnth
     Ector;
     try (by exfalso; apply: Hnw; exact: (wap_fix_rarg _ _ _ _ _ _ _ Hd Hnth Ector)).
   (* not a bare slot: GRABREC would unfold on it *)
@@ -1851,7 +1916,7 @@ move: {2}#|vs| (le_n #|vs|) => k Hk.
 elim: k f vs Hk => [|k IHk] f vs Hk.
   move=> _ Hne; exfalso.
   by case: vs Hk Hne => [|v0 vs0] /= Hk Hne; [case: Hne|lia].
-case: f => [ρ m b|tag|tag vs0|a0 args0|ρf defs i args0|ρf defs i args0|?].
+case: f => [ρ m b|tag|tag vs0|a0 args0|ρf defs i args0|ρf defs i args0|?|? ?].
 5: exact: back_apply_fix IHm IHe.
 5: { (* a cofixpoint: within its arity, more arguments in a new cell *)
   move=> Hnw Hne *.
@@ -2581,6 +2646,178 @@ all: have [s1 [Hs1 Hm1]] := const_inst_prefix (off:=off) ge c gd lpos ak sl _ _ 
   exact: Hend m _ [] (Cpos p) (r_env R) (r_extra R) (r_sp R) Em Hsi Hfm.
 Qed.
 
+(** The array cases of [back_eval]. *)
+Lemma back_parray n ρ args def :
+  Forall (fun t => forall ρ, B_eval n ρ t) args -> (forall ρ, B_eval n ρ def) ->
+  B_eval n ρ (Lparray args def).
+Proof using Hcs UB GG.
+move=> IHargs IHdef Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi
+  Hnp Htr Hsh Hfin.
+have Hnd : ~ wrong sl ρ def by move=> H; apply: Hnw; apply: w_parray_def.
+have Hna : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_parray_args.
+move: Hwf => /= /andP [Hwa Hwd].
+rw /= in Hc; case Eav: (as_value args) Hc => [cs|] Hc.
+- (* constant elements: they evaluate, and the default is compiled first *)
+  have [vs Hvs] : exists vs, eval_args_sl sl ρ args vs.
+    clear -Eav; elim: args cs Eav => [|a args IH] cs /=; first by exists []; constructor.
+    case Ea: (match a with Lint t => Some (SCint t) | Luint i => Some (SCuint i)
+      | Lval c => Some c | _ => None end) => [c0|] //.
+    case Er: (as_value args) => [cs'|] // _.
+    have [vs Hvs] := IH _ Er.
+    have [v Hv] : exists v, eval_sl sl ρ a v.
+      by case: a Ea => //= [t|c1|i] _; eexists; [apply: sl_int|apply: sl_val|apply: sl_uint].
+    by exists (v :: vs); constructor.
+  apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+  apply bind_inv in Hc as [lbl [st2 [E2 Hc]]].
+  apply bind_inv in Hc as [[] [st3 [E3 Hc]]].
+  apply bind_inv in Hc as [[] [st4 [E4 Hc]]].
+  apply bind_inv in Hc as [c1 [st5 [E5 Hc]]].
+  have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+  have [_ Hok2] := mono_new_label _ _ _ E2 Hok1.
+  have [_ Hok3] := mono_set_max_stack_size _ _ _ _ E3 Hok2.
+  have [_ Hok4] := mono_set_max_stack_size _ _ _ _ E4 Hok3.
+  move: E5; rw /compile_structured_constant => E5.
+  apply bind_inv in E5 as [[] [st6 [E6 E7]]]; case: E7 => Ec1 Est5; subst c1 st5.
+  have [_ Hok5] := mono_set_max_stack_size _ _ _ _ E6 Hok4.
+  have [vd Hd] := IHdef ρ Hnd W1 md r sz _ code st6 st' FV tt s R HW Hmd Hwd Hc Hok5 Hpre Hfuns Hcenv Hm
+    Henv Hsi ltac:(exact: npops0) (tail_ret_none (Kpush :: _) sz erefl) (shape_none (Kpush :: _) R erefl)
+    Hfin.
+  by eexists; apply: sl_parray Hvs Hd.
+- (* the default, then the elements as in [back_makeblock_gen] *)
+  apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+  apply bind_inv in Hc as [[] [st2 [E2 Hc]]].
+  apply bind_inv in Hc as [[] [st3 [E3 Hc]]].
+  apply bind_inv in Hc as [c1 [st4 [E4 Hc]]].
+  have Hne : args <> [] by move=> E; rw E in Eav.
+  move: E4; rw (_ : (#|args| =? 0) = false); first by apply/Nat.eqb_neq => /length_zero_iff_nil.
+  rw comp_args_loop => E4.
+  have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+  have [_ Hok2] := mono_set_max_stack_size _ _ _ _ E2 Hok1.
+  have [_ Hok3] := mono_set_max_stack_size _ _ _ _ E3 Hok2.
+  have [Hle4 Hok4] := mono_args_loop (compile_lam (gmode md) r) _ 0 args _
+    (fun a d c _ => compile_lam_mono _ r a d c) _ _ _ E4 Hok3.
+  have [Hle5 _] := compile_lam_mono _ _ _ _ _ _ _ _ Hc Hok4.
+  have [vd Hd] := IHdef ρ Hnd W1 md r sz _ code st4 st' FV tt s R HW Hmd Hwd Hc Hok4 Hpre Hfuns Hcenv Hm
+    Henv Hsi ltac:(exact: npops0) (tail_ret_none (Kpush :: _) sz erefl) (shape_none (Kpush :: _) R erefl)
+    Hfin.
+  have := (proj1 sim) _ _ _ Hd W1 HW md r sz _ code st4 st' FV tt s R Hmd Hwd Hc Hok4 Hpre
+    Hfuns Hcenv Hm Henv Hsi ltac:(exact: npops0) (tail_ret_none (Kpush :: _) sz erefl).
+  rw /PostW /= => -[W2 [w [s1 [HW2 [Hs1 [Hvw [Hsi1 Hm1]]]]]]].
+  have [s2 [Hs2 Hm2]] := advance ge c gd lpos _ _ _ _ _ Hm1 erefl erefl.
+  set R2 := set_sp _ _ in Hm2.
+  have Henv2 : env_relW W2 ρ r (sz + 1) FV R2.
+    by apply: (env_rel_push W2 _ _ _ _ R R2 [SVal w] _ Hcenv erefl erefl (le_n _)
+                (env_mono _ _ _ _ _ _ _ HW2 Henv)).
+  have Ed : S sz + (#|args| - 1) - (0 + #|args| - 1) = sz + 1 by lia.
+  have [vs Hvs] := back_args_of _ _ IHargs ρ Hna W2 md r _ 0 _ c1 st3 st4 FV (tt + 1) s2 R2
+    (wle_trans _ _ _ HW HW2) Hmd Hwa Hne E4 Hok3 (prefix_le _ _ _ Hle5 Hpre) (funs_le _ _ Hle5 Hfuns)
+    ltac:(lia) ltac:(rw Ed; exact: (cenv_ok_push r sz tt 1 Hcenv)) Hm2 ltac:(by rw Ed) Hsi1
+    erefl isT (fin_star _ _ _ _ _ Hfin (Dyn.gstar_trans _ _ _ _ _ Hs1 Hs2)).
+  by eexists; apply: sl_parray Hvs Hd.
+Qed.
+
+Lemma back_camlprim n ρ kn u op args :
+  (forall m, n = S m -> forall f vs, B_apply m f vs) ->
+  (forall m, n = S m -> forall ρ t, B_eval m ρ t) ->
+  Forall (fun t => forall ρ, B_eval n ρ t) args -> B_eval n ρ (Lcamlprim kn u op args).
+Proof using Hcs UB GG.
+move=> _ He IHargs Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi
+  Hnp Htr Hsh Hfin.
+case: args IHargs Hnw Hwf Hc => [|p args] IHargs Hnw Hwf Hc; first by case: Hnw; apply: w_camlprim_nil.
+move: Hwf => /= /andP [/andP [/Nat.eqb_eq Hn /andP [Hwp Hwa]] Hwu].
+move/Forall_cons_iff: IHargs => [_ IHas].
+have Hna : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_camlprim_args.
+rw /= in Hc.
+apply bind_inv in Hc as [[] [st0 [E0 Hc]]].
+apply bind_inv in Hc as [[jump cont1] [st1 [E1 Hc]]].
+apply bind_inv in Hc as [lbl [st2 [E2 Hc]]].
+apply bind_inv in Hc as [cg [st3 [E3 Hc]]].
+apply bind_inv in Hc as [cp [st4 [E4 Hc]]].
+apply bind_inv in Hc as [[] [st5 [E5 Hc]]].
+have [L0 Hok0] := mono_set_max_stack_size _ _ _ _ E0 Hok.
+have [L1 Hok1] := mono_make_branch _ _ _ _ E1 Hok0.
+have [L2 Hok2] := mono_new_label _ _ _ E2 Hok1.
+have [L3 Hok3] : st_le st2 st3 /\ fv_ok st3.
+{ move: E3; rw /compile_get_global; case: (u) => [|l0 u0] E3.
+  - apply bind_inv in E3 as [[] [st6 [E6 E7]]]; case: E7 => _ <-.
+    exact: mono_set_max_stack_size _ _ _ _ E6 Hok2.
+  - exact: mono_compile_constant _ _ _ _ [] _ _ (fun _ H => match H with end) _ _ _ E3 Hok2. }
+have [L4 Hok4] := compile_lam_mono _ _ _ _ _ _ _ _ E4 Hok3.
+have [L5 Hok5] := mono_push_fun _ _ _ _ E5 Hok4.
+have Hne : args <> [] by move=> E; move: Hn; rw E; case: (op).
+cbv beta in Hc; rw comp_args_loop in Hc.
+have [L6 _] := mono_args_loop (compile_lam (gmode md) r) _ 0 args _
+  (fun a d c _ => compile_lam_mono _ r a d c) _ _ _ Hc Hok5.
+(* the arguments evaluate *)
+have Ed : sz + (#|args| - 1) - (0 + #|args| - 1) = sz by lia.
+have [vs Hvs] := back_args_of _ _ IHas ρ Hna W1 md r _ 0 _ code st5 st' FV tt s R HW Hmd Hwa Hne Hc Hok5
+  Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi erefl isT Hfin.
+have Hvs_ok := ok_of_args_sl _ _ _ Hvs.
+case Ex: (existsb L.is_closure_val (firstn (L.arr_ntested op) vs)).
+2: { case Ev: (ArrOps.arr_eval L.val_int L.val_arr op vs) => [res|].
+     - by eexists; apply: sl_camlprim Hvs _ Ev; rw Ex.
+     - by case: Hnw; apply: w_camlprim_stuck Hvs_ok _ Ev; rw Ex. }
+(* a tested argument is closure-like: the fallback code *)
+have Hu : u <> [] by move=> Eu; apply: Hnw; apply: w_camlprim_const Hvs_ok Ex (or_introl Eu).
+have Hg : G kn = Some BCconstant.
+  by case Eg: (G kn) => [[]|]; try (exfalso; apply: Hnw;
+    apply: w_camlprim_const Hvs_ok Ex (or_intror _); rw Eg; discriminate).
+have Hall : Forall (fun v => (forall ρ' defs i, v <> L.Vfix ρ' defs (S i) []) /\ ~ slot sl v)
+    (firstn (L.arr_ntested op) vs).
+{ apply/Forall_forall => v Hin; split.
+  - move=> ρ' defs i Ev; apply: Hnw; apply: w_camlprim_fix Hvs_ok _.
+    by apply/Exists_exists; exists v; split => //; exists ρ', defs, i.
+  - move=> Hs; apply: Hnw; apply: w_camlprim_slot Hvs_ok _.
+    by apply/Exists_exists; exists v. }
+have [u' Hi] := inst_eval_total _ _ u Hmd Hwu.
+have Hlen := eval_args_sl_length _ _ _ Hvs.
+have [V1 [w [ws [s1 [HV1 [Hs1 [Hf [Hsi1 Hm1]]]]]]]] := (proj1 (proj2 sim)) _ _ _ Hvs W1 HW md r _ 0 _
+  code st5 st' FV tt s R Hmd Hwa Hne Hc Hok5 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi
+  erefl isT.
+rw /= in Hm1.
+move: (st_store s1) Hsi1 Hm1 => σ1 Hsi1 Hm1.
+have [q [Es1 Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm1 erefl.
+subst s1.
+move: Hpl => /placed_app [Hpl1 Hpl2].
+have [id [Hid Hd]] := decode_camlcall ge c gd lpos _ _ q Hpl1.
+have Hk : #|ws| = PrimArray.camlcall_nargs (PrimArray.camlcall_of_arr_op op) - 1.
+  by rw PrimArray.camlcall_nargs_op -Hn Hlen (Forall2_length Hf) /=; lia.
+have Hya : existsb is_accu
+    (firstn (PrimArray.camlcall_ntested (PrimArray.camlcall_of_arr_op op)) (w :: ws)) = true.
+  rw (_ : PrimArray.camlcall_ntested _ = L.arr_ntested op); first by case: (op).
+  exact: existsb_closure_is_accu Hf Ex Hall.
+have Hin : In (Klabel lbl :: Kpush :: cp) (cs_funs st').
+  have [_ [[fs Efs] _]] := L6; rw Efs; apply/in_or_app; right.
+  by move: E5; rw /push_fun => -[<-]; left.
+have [q0 Hpl0] := Funs_In ge c gd lpos _ _ Hfuns Hin.
+move: Hpl0; rw emit_code_step /= => -[Hq0 Hpl0].
+set Rj := mkRegs (map SVal ws ++ r_sp R) w (r_env R) (r_extra R) σ1.
+have Hstep : step_rel c gd (at_pc (Cpos q) Rj) (Continue (at_pc (Cpos q0) Rj)).
+  rw /at_pc /= -Hq0; eapply SR_camlcall_accu; [exact: Hd|rw -Hk; exact: pop_vals_map|exact: Hya].
+have Hgd : Dyn.gdyn off c (at_pc (Cpos q) Rj).
+  (eapply Dyn.gdyn_at; [exact: Hd| |pend]) => ys sp' /=.
+  rw -Hk pop_vals_map => -[<- _].
+  apply: ccall_tst_firstn Hf _.
+  by rw (_ : PrimArray.camlcall_ntested _ = L.arr_ntested op); first by case: (op).
+have [m [Em Hfm]] := fin_plus _ _ _ _ _ _ Hfin Hs1 Hstep Hgd.
+(* the type parameter evaluates, after the jump *)
+have [s2 [Hs2 Hm2]] := advance ge c gd lpos _ _ _ _ _ (code_at _ _ Rj Hpl0 ltac:(pend)) erefl erefl.
+set R2 := set_sp _ _ in Hm2.
+have Hnw' : S #|ws| = ArrOps.arr_nargs op by rw -Hn Hlen (Forall2_length Hf).
+have Henv2 : env_relW V1 ρ r (sz + ArrOps.arr_nargs op) FV R2.
+  rw -Hnw' (_ : S #|ws| = #|map SVal (w :: ws)|); first by rw /= length_map.
+  apply: (env_rel_push V1 _ _ _ _ R R2 _ _ Hcenv _ erefl (le_n _)
+            (env_mono _ _ _ _ _ _ _ HV1 Henv)).
+  done.
+have L46 := st_le_trans _ _ _ L5 L6.
+have [vp Hp] := He m Em ρ p (fun H => Hnw (w_camlprim_param _ _ _ _ _ _ _ Hvs_ok Ex H))
+  V1 md r _ _ cp st3 st4 FV (tt + ArrOps.arr_nargs op) s2 R2 (wle_trans _ _ _ HW HV1) Hmd
+  Hwp E4 Hok3 (prefix_le _ _ _ L46 Hpre) (funs_le _ _ L46 Hfuns) (cenv_ok_push _ _ _ _ Hcenv) Hm2
+  Henv2 Hsi1 ltac:(exact: npops0) (tail_ret_none (Kpush :: _) _ erefl) (shape_none (Kpush :: _) R2 erefl)
+  (fin_star _ _ _ _ _ Hfm Hs2).
+by eexists; apply: sl_camlprim_accu Hp Hvs Ex Hall Hu Hg Hi.
+Qed.
+
 Lemma back_eval n :
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
   (forall m, n = S m -> forall ρ t, B_eval m ρ t) -> (forall v, B_force n v) ->
@@ -2589,7 +2826,7 @@ Proof.
 move=> Hb He Hfo.
 elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   |ci pt sc brs _ IHsc IHc IHb|s0|ind uI|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx
-  |init defs _|kn uC|ui|kn op args IHargs] ρ.
+  |init defs _|kn uC|ui|kn op args IHargs|args def IHargs IHdef|kn u op args IHargs] ρ.
 - move=> Hnw W1 md r sz cont code st st' FV tt s R _ Hmd /wf_rel_lt Hk *.
   have [v Hv] : exists v, nth_error ρ k = Some v.
     by case E: (nth_error ρ k) => [v|]; [exists v|move/nth_error_None: E; lia].
@@ -2684,6 +2921,8 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
     case Eg: (G kn) => [[m b|kn'||nu m b]|];
       try by exfalso; apply: Hnw; apply: (w_prim_const _ _ _ _ _ _ _ Hvs_ok Hni); rw Eg; discriminate.
     by eexists; apply: sl_prim_accu Hvs Hni Eg.
+- exact: back_parray.
+- exact: back_camlprim.
 Qed.
 
 Lemma back_level n :
@@ -2814,10 +3053,10 @@ Context {GG : ge_global ge}.
     [compile_program_correct_ext]: in a code and global data extending
     the program's) reaches a state where it cannot continue, and the
     evaluation of the term does not go wrong, then the term evaluates. *)
-Theorem compile_program_terminates_ext ρ sp a envv x s' c gd lpos W σ :
+Theorem compile_program_terminates_ext ρ sp a envv x s' (c : Machine.code) gd lpos W σ :
   wf_lam #|ρ| lam -> ~ wrong G noslot ρ lam -> Sim.L.cur_inst ρ = None ->
   let P := compile_program ge lam in
-  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> clit c = pg_lit P -> is_prefix (pg_globals P) gd ->
   (forall l, In l (prog_labels ge lam) -> lpos l = prog_lpos ge lam l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -2831,9 +3070,9 @@ Proof.
 move=> Hwf Hnw Hρ.
 have Hpl := program_placed_ext ge lam ak _ _ _ c gd lpos Hwf.
 rw /compile_program.
-case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hg Hl Hcs Hσ HFV Hs Hf.
+case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hcl Hg Hl Hcs Hσ HFV Hs Hf.
 have [n Hfin] := fin_of_star _ _ _ _ Hs Hf.
-have {}Hpl := Hpl _ _ erefl (prefix_app_l _ _ _ Hc) Hg Hl.
+have {}Hpl := Hpl _ _ erefl (prefix_app_l _ _ _ Hc) Hcl Hg Hl.
 move: Hpl HFV; rw /term_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.
@@ -2876,7 +3115,7 @@ Theorem compile_program_terminates ρ sp a envv x s' W σ :
 Proof.
 move=> Hwf Hnw Hρ P Hcs Hσ HFV Hs Hf.
 exact: compile_program_terminates_ext ρ sp a envv x s' _ _ (prog_lpos ge lam) W σ Hwf Hnw Hρ
-  (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV Hs Hf.
+  (prefix_refl _) erefl (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV Hs Hf.
 Qed.
 
 End Program.

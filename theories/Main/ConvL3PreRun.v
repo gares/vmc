@@ -14,8 +14,8 @@ From VMC.Machine Require Values Machine StackCheck CodeBound Dyn.
 From VMC.Machine Require Import Capacity.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimBack.
 From VMC.Compile Require StaticSyn Static.
-From VMC.Repr Require Model ModelInt63.
-From VMC.Refine Require Repr SimSwitch SimInt63 Boundary ProgCheck.
+From VMC.Repr Require Model ModelParrayStep GC.
+From VMC.Refine Require Repr SimSwitch SimInt63 Boundary ProgCheck AdoptInv.
 From VMC.Refine Require Import ConvL3 ReprGood ForeignKeep.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix ConvM ConvL3Read ConvL3Reentry
   ConvL3Back ConvL3Fix ReadyDefs ConvL3Typed ConvL3Pre ReentryPre.
@@ -46,6 +46,7 @@ have Hl fs : Values.list_all Values.value (fun v => CodeBound.vb B v -> CodeBoun
 elim/Values.value_ind: v => //=.
 all: try (by move=> t fs IH; apply: Hl).
 all: try (by move=> cp info fs IH /andP [/Hcp -> /(Hl _ IH)]).
+all: try (by move=> es IH d IHd /andP [/(Hl _ IH) -> /IHd]).
 all: by move=> cps fs IH i /andP [/Hcps -> /(Hl _ IH)].
 Qed.
 
@@ -67,19 +68,40 @@ Context {UB : ctable_univs_bounded G} {GG : ge_global ge}.
 
 (** The checks of [pre_ok] give the hypotheses of the local check. *)
 Lemma pre_lcheck (R : rside) na : pre_ok ge R na ->
-  forall q, rs_B ge R q -> CodeBound.lcheck (rs_B ge R) na (pg_globals (rs_P ge R)) (rs_prog ge R) q.
+  forall q, rs_Bc ge R q -> CodeBound.lcheck (rs_Bc ge R) na (pg_globals (rs_P ge R)) (rs_prog ge R) q.
 Proof.
-move=> Hp; have [[n Hwf] Hbr Hlk _ _ _ Hre _ _ _] := Hp.
+move=> Hp; have [[n Hwf] Hbr Hlk _ _ _ Hre _ _ _ _ _] := Hp.
 apply: CodeBound.lcheck_with_frags; first exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).1.
 exact: Static.compiled_lcheck Hwf Hbr Hlk.
+Qed.
+
+Lemma pre_gd_vbc (R : rside) na : pre_ok ge R na ->
+  forallb (CodeBound.vb (rs_Bc ge R)) (pg_globals (rs_P ge R)).
+Proof.
+move=> Hp; apply: Static.globals_vb => kn.
+apply: (vb_monoB (Static.bset ge (rs_lam R))); last by case: Hp.
+by move=> q Hq; rw /rs_Bc /CodeBound.with_frags Hq.
 Qed.
 
 Lemma pre_gd_vb (R : rside) na : pre_ok ge R na ->
   forallb (CodeBound.vb (rs_B ge R)) (pg_globals (rs_P ge R)).
 Proof.
-move=> Hp; apply: Static.globals_vb => kn.
-apply: (vb_monoB (Static.bset ge (rs_lam R))); last by case: Hp.
-by move=> q Hq; rw /rs_B /CodeBound.with_frags Hq.
+move=> Hp; apply: LitBound.gd_and; [exact: po_lit Hp|exact: pre_gd_vbc Hp].
+Qed.
+
+Lemma binv_Bc (R : rside) s : CodeBound.binv (rs_B ge R) s -> CodeBound.binv (rs_Bc ge R) s.
+Proof. by apply: LitBound.binv_sub => q /andP []. Qed.
+
+Lemma binv_lit (R : rside) s :
+  CodeBound.binv (rs_B ge R) s -> CodeBound.binv (ProgCheck.lit_goodB (rs_prog ge R)) s.
+Proof. by apply: LitBound.binv_sub => q /andP []. Qed.
+
+(** A boundary where the test re-enters the code is good. *)
+Lemma pre_entry (R : rside) na : pre_ok ge R na -> forall q, rs_Bc ge R q ->
+  In q (label_starts ge (rs_lam R) ++ makeaccu_bounds (rs_P ge R)) -> rs_B ge R q.
+Proof.
+move=> Hp q Hq Hin; rw /rs_B Hq /=.
+exact: ProgCheck.reentry_lit_check_ok (po_reentry_lit _ _ _ Hp) _ Hin.
 Qed.
 
 (** A start state with its code pointers at boundaries, from which the
@@ -87,20 +109,23 @@ Qed.
 Lemma reentry_pre (R : rside) na m σ0 s0 sf :
   side_ok ge D G R -> pre_ok ge R na ->
   SimSwitch.repr_gd_n (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_gdp R) na m (Model.st_heap σ0) ->
+  GC.heap_ptrs (Model.st_heap σ0) ->
   Repr.repr_state (rs_acc R) (rs_fw R) m σ0 s0 -> CodeBound.binv (rs_B ge R) s0 ->
   Dyn.gstar (off:=0) (rs_prog ge R) (pg_globals (rs_P ge R)) s0 sf ->
   Machine.step_rel (rs_prog ge R) (pg_globals (rs_P ge R)) sf (Machine.Halt sf) ->
   run3_pre (rs_side ge R) σ0.
 Proof.
-move=> Hok Hp Hgd Hr Hb Hs Hh cap Hcap.
-have [_ _ _ _ Hsm Hst Hre _ _ _] := Hp.
-apply: (vm_safe_pi_reentry (rs_acc R) (rs_fw R) (rs_B ge R) (na := na)) Hgd Hs Hh _ => //.
+move=> Hok Hp Hgd Hhp Hr Hb Hs Hh cap Hcap.
+have [_ _ _ _ Hsm Hst Hre Hlit _ _ _ _] := Hp.
+apply: (vm_safe_pa_reentry (rs_acc R) (rs_fw R) (rs_Bc ge R) (na := na)) Hgd Hhp Hs Hh _ => //.
 - exact: so_acc Hok.
 - exact: (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)).
 - exact: (pre_lcheck R na Hp).
 - apply: CodeBound.with_frags_range; [exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).1|exact: Static.bset_range].
 - exact: (ProgCheck.reentry_check_ok _ _ _ _ Hre).2.
-- exact: (pre_gd_vb R na Hp).
+- exact: (pre_gd_vbc R na Hp).
+- exact: binv_lit Hb.
+- exact: binv_Bc Hb.
 - by rw (Forall2_length (Repr.rs_stack _ _ _ _ Hr)).
 Qed.
 
@@ -125,6 +150,7 @@ Lemma reentry_post_fgn_m sl W m σ0 s0 sf W' v h1 r :
   const_slotsW ge prog gd (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G W ->
   Forall (fgn_inert fw (Model.st_heap σ0)) gd ->
   SimSwitch.repr_gd_n gd (rs_acc R) fw (rs_gdp R) na m (Model.st_heap σ0) ->
+  GC.heap_ptrs (Model.st_heap σ0) ->
   Repr.repr_state (rs_acc R) fw m σ0 s0 -> fgn_live fw gd (Model.st_heap σ0) s0 ->
   CodeBound.binv B s0 ->
   Dyn.gstar (off:=0) prog gd s0 sf -> Machine.step_rel prog gd sf (Machine.Halt sf) ->
@@ -134,7 +160,9 @@ Lemma reentry_post_fgn_m sl W m σ0 s0 sf W' v h1 r :
   exists X', wle W (sn_W X') /\ rsnap ge G R sl X' h1 /\ rreads_fgn ge R sl X' h1 r v /\
     rgood ge R na X' h1 /\ wok B (sn_m X') h1 r.
 Proof.
-move=> Hcs Hfgd Hgd Hload Hfs Hb Hgs Hh HW Hv Hsto [σ1 [Hrun [Hfin <-]]].
+move=> Hcs Hfgd Hgd Hhp Hload Hfs Hb Hgs Hh HW Hv Hsto [σ1 [Hrun [Hfin <-]]].
+have [_ Hhp1] := AdoptInv.wf_ptrs_run _ _ _ _ _ _
+  (repr_state_wf_ptrs (rs_acc R) fw gd (rs_gdp R) m σ0 s0 Hload Hgd Hhp) Hrun.
 have Hst := Dyn.gstar_star _ _ _ _ Hgs.
 have [s' [m' [Hs' [Hr' [Hgd' [Hdom [Hlive Hfg]]]]]]] := fgn_star prog gd (rs_acc R) fw (rs_gdp R)
   (so_acc _ _ _ _ HR) (so_int32 _ _ _ _ HR) (compile_program_tailcall ge (so_const_gd _ _ _ _ HR) _)
@@ -143,7 +171,10 @@ have [s' [m' [Hs' [Hr' [Hgd' [Hdom [Hlive Hfg]]]]]]] := fgn_star prog gd (rs_acc
 have [Hh' Hv1] := VMC.Refine.Sim.final_refine prog gd (rs_acc R) fw (so_acc _ _ _ _ HR)
   _ _ _ Hr' Hfin.
 have E := halt_unique _ _ _ _ _ Hs' Hh' Hst Hh; subst s'.
-have Hb' := CodeBound.binv_star _ _ _ _ (pre_lcheck R na Hpre) (pre_gd_vb R na Hpre) _ _ Hb Hst.
+have Hbc := CodeBound.binv_star _ _ _ _ (pre_lcheck R na Hpre) (pre_gd_vbc R na Hpre) _ _ (binv_Bc R _ Hb) Hst.
+have Hb' : CodeBound.binv B (LitBound.vals_of sf).
+  apply: (LitBound.lit_vals_star _ _ _ s0) (po_lit _ _ _ Hpre) (binv_lit R _ Hb) Hst _.
+  by case: Hbc => *; constructor.
 have Hfa : fgn_inert fw (Model.st_heap σ1) (Machine.st_accu sf) by apply: (proj1 Hlive); left.
 have Hfc : fgn_store fw m' (Model.st_heap σ1) (Machine.st_store sf).
   by move=> l c Hl Hc; exact: (proj2 Hlive) l c (Hdom l Hl) Hc.
@@ -157,7 +188,7 @@ split.
 split; first by exists (Machine.st_accu sf).
 split; last exact: wok_of_repr Hfa HB Hv1 (CodeBound.bi_accu _ _ Hb').
 split; first exact: cells_ok_of_store Hfc HB Hsi (CodeBound.bi_store _ _ Hb').
-by split; [exact: (CodeBound.bi_store _ _ Hb')|split].
+by split; [exact: (CodeBound.bi_store _ _ Hb')|split; [|split; [|split]]].
 Qed.
 
 (** The same from a snapshot of the start heap. *)
@@ -170,8 +201,8 @@ Lemma reentry_post_fgn sl X σ0 s0 sf W' v h1 r :
   store_invW ge prog gd (prog_lpos ge (rs_lam R)) (rs_ak R) sl G W' (Machine.st_store sf) ->
   run3 (rs_side ge R) σ0 h1 r -> rpost_good sl X h1 r v.
 Proof.
-move=> Hs [_ [_ [_ [Hfgd Hgd]]]].
-exact: reentry_post_fgn_m (si_consts _ _ _ _ _ _ _ _ _ _ Hs) Hfgd Hgd.
+move=> Hs [_ [_ [_ [Hfgd [Hgd Hhp]]]]].
+exact: reentry_post_fgn_m (si_consts _ _ _ _ _ _ _ _ _ _ Hs) Hfgd Hgd Hhp.
 Qed.
 
 End Post.

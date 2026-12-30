@@ -89,6 +89,11 @@ let is_check_int63 name =
   let n = String.length name in
   n > 10 && String.sub name 0 5 = "CHECK" && String.sub name (n - 5) 5 = "INT63"
 
+(* The opcodes CHECKCAMLCALL* (vmemitcodes.ml:434-438, 548-551), followed
+   by a label relative to its own word and the slot of the OCaml function. *)
+let is_check_caml_call name =
+  String.length name >= 13 && String.sub name 0 13 = "CHECKCAMLCALL"
+
 let disassemble (words : int array) (slot : int -> string) : instr list =
   let names, arities = Lazy.force opcodes in
   let n = Array.length words in
@@ -114,6 +119,7 @@ let disassemble (words : int array) (slot : int -> string) : instr list =
         (* vmemitcodes.ml:544-546: the opcode, then the slot of the
            constant ([slot_for_getglobal]) *)
         [Slot (slot (p + 1))], p + 2
+      | _ when is_check_caml_call name -> [lab (p + 1); Slot (slot (p + 2))], p + 3
       | "SWITCH" ->
         let sizes = word (p + 1) in
         let lenb = sizes land 0xFF and lenc = sizes lsr 8 in
@@ -178,7 +184,7 @@ type nonsubst_reloc =
   | SReloc_Const_float of Obj.t
   | SReloc_Const_string of Obj.t
   | SReloc_annot of Vmvalues.annot_switch
-  | SReloc_caml_prim of Obj.t
+  | SReloc_caml_prim of Vmbytecodes.caml_prim
 
 type subst_reloc =
   | SReloc_Const_ind of inductive
@@ -273,7 +279,7 @@ let real_reloc_string env tp_reloc = function
     | SReloc_Const_uint i -> "uint " ^ Uint63.to_string i
     | SReloc_Const_float _ -> "float"
     | SReloc_Const_string _ -> "string"
-    | SReloc_caml_prim _ -> "caml_prim"
+    | SReloc_caml_prim p -> "caml_prim " ^ CPrimitives.to_string (Vmbytecodes.caml_prim_to_prim p)
 
 type compiled = {
   words : int array;
@@ -501,6 +507,20 @@ let model_prim_op (op : CPrimitives.t) : M.prim_op =
   | op -> raise (Outside ("primitive operation " ^ CPrimitives.to_string op
                           ^ " (not one of the 30 of PrimOps.prim_op)"))
 
+(* The operations on arrays ([ArrOps.arr_op]), and back for printing. *)
+let model_arr_op (op : CPrimitives.t) : M.arr_op option =
+  match op with
+  | CPrimitives.Arraymake -> Some M.Arraymake | Arrayget -> Some M.Arrayget
+  | Arraydefault -> Some M.Arraydefault | Arrayset -> Some M.Arrayset
+  | Arraycopy -> Some M.Arraycopy | Arraylength -> Some M.Arraylength
+  | _ -> None
+
+let rocq_arr_op (op : M.arr_op) : CPrimitives.t =
+  match op with
+  | M.Arraymake -> CPrimitives.Arraymake | M.Arrayget -> Arrayget
+  | M.Arraydefault -> Arraydefault | M.Arrayset -> Arrayset
+  | M.Arraycopy -> Arraycopy | M.Arraylength -> Arraylength
+
 let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   let tm = to_model ctx in
   let tms a = List.map tm (Array.to_list a) in
@@ -546,6 +566,9 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lproj ({ M.proj_ind = model_ind ctx (Names.Projection.Repr.inductive p);
                M.proj_npars = nat_of_int (Names.Projection.Repr.npars p);
                M.proj_arg = nat_of_int (Names.Projection.Repr.arg p) }, tm c)
+  | Genlambda.Lprim ((kn, u), op, args) when model_arr_op op <> None ->
+    (* an operation on arrays, with its type parameter and its instance *)
+    M.Lcamlprim (model_const ctx kn, model_instance ctx u, Option.get (model_arr_op op), tms args)
   | Genlambda.Lprim ((kn, u), op, args) ->
     (* the constant genlambda keeps is the one of the term, before
        [get_alias] (genlambda.ml:772-776) *)
@@ -566,7 +589,7 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
        [ndef] recursive variables, the types are not *)
     M.Lcofix (nat_of_int init,
               List.init (Array.length bodies) (fun i -> (tm types.(i), tm bodies.(i))))
-  | Genlambda.Lparray _ -> raise (Outside "Lparray")
+  | Genlambda.Lparray (args, def) -> M.Lparray (tms args, tm def)
   | Genlambda.Luint i -> M.Luint i
   | Genlambda.Lfloat _ -> raise (Outside "Lfloat")
   | Genlambda.Lstring _ -> raise (Outside "Lstring")
@@ -614,6 +637,8 @@ let model_compile ?md ctx (lam : M.lambda) : compiled =
     | M.Reloc_const (M.Const_val c) -> "val " ^ sconst_string c
     | M.Reloc_const (M.Const_uint i) -> "uint " ^ Uint63.to_string i
     | M.Reloc_const (M.Const_univ_instance u) -> "univ_instance " ^ model_instance_string u
+    | M.Reloc_const (M.Const_blob es) -> "val " ^ sconst_string (M.SCblock (M.O, es))
+    | M.Reloc_caml_prim o -> "caml_prim " ^ CPrimitives.to_string (rocq_arr_op o)
     | M.Reloc_getglobal (_, kn) ->
       let k = int_of_string (string_of_bytestring kn) in
       "global " ^ constant_string (List.nth ctx.consts k) in
@@ -706,6 +731,10 @@ let rec pp_mlam (l : M.lambda) : string =
                              ^ (if u = [] then "" else model_instance_string u)
   | M.Luint i -> "uint:" ^ Uint63.to_string i
   | M.Lprim ((_, kn), _, a) -> Printf.sprintf "(prim %s %s)" (string_of_bytestring kn) (args a)
+  | M.Lparray (a, d) -> Printf.sprintf "[|%s | %s|]" (args a) (pp_mlam d)
+  | M.Lcamlprim ((_, kn), u, op, a) ->
+    Printf.sprintf "(camlprim %s %s%s %s)" (CPrimitives.to_string (rocq_arr_op op))
+      (string_of_bytestring kn) (if u = [] then "" else model_instance_string u) (args a)
 
 (* The optimiser: the extracted [Optimize.optimize] on the term before
    optimisation, against [Genlambda.optimize]. *)
@@ -741,7 +770,8 @@ let rec let_of_var (l : M.lambda) : bool =
   | M.Llet (_, d, b) -> let_of_var d || let_of_var b
   | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ | M.Lconst _ | M.Luint _ -> false
   | M.Llam (_, b) -> let_of_var b
-  | M.Lprim (_, _, a) -> any a
+  | M.Lprim (_, _, a) | M.Lcamlprim (_, _, _, a) -> any a
+  | M.Lparray (a, d) -> any a || let_of_var d
   | M.Lapp (f, a) -> let_of_var f || any a
   | M.Lmakeblock (_, a) -> any a
   | M.Lcase (_, pt, sc, brs) ->

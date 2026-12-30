@@ -175,9 +175,31 @@ let int_word (r : nativeint) : M.word = M.WInt (z_of_int (Nativeint.to_int (Nati
    and Infix headers (ModelFix's [rec_funs]); then values. A bytecode
    wrapper ([Abstract_tag], [tcode]): a code pointer. Other unscanned
    blocks (strings, floats, custom blocks) are not read by the model:
-   their fields are placeholders. *)
+   their fields are placeholders. A block of tag 0 and size 1, which
+   [whd_val] reads as an array (vmvalues.ml:366-368), is a [Parray] handle
+   when its field has the shape of [Array (a, def)] or [Updated (i, v, p)]
+   (parray.ml:82-84; the levels of a universe instance are an OCaml array
+   of size 1 of a record [{ hash; data }], which is not that shape):
+   it is the model's abstract block [Block parray_tag (def :: elements)]
+   of its logical value, read with [Parray.to_array], which reroots the
+   handle as [Parray.fold_left2] does in [Vconv]. *)
+let parray_tag = 256
+
+let is_parray (o : Obj.t) : bool =
+  Obj.tag o = 0 && Obj.size o = 1 &&
+  let k = Obj.field o 0 in
+  Obj.is_block k &&
+  ((Obj.tag k = 0 && Obj.size k = 2 && Obj.is_block (Obj.field k 0) && Obj.tag (Obj.field k 0) = 0) ||
+   (Obj.tag k = 1 && Obj.size k = 3 && Obj.is_int (Obj.field k 0) && Obj.is_block (Obj.field k 2)
+    && Obj.tag (Obj.field k 2) = 0 && Obj.size (Obj.field k 2) = 1))
+
 let block_of_obj (o : Obj.t) : M.block =
   let tag = Obj.tag o and size = Obj.size o in
+  if is_parray o then begin
+    let (es, d) = Parray.to_array (Obj.obj o : Obj.t Parray.t) in
+    { M.blk_tag = z_of_int parray_tag;
+      M.blk_fields = word_of_obj d :: Array.to_list (Array.map word_of_obj es) }
+  end else
   let fields =
     if tag = Obj.closure_tag then begin
       let info = Obj.raw_field o 1 in
@@ -459,8 +481,22 @@ let rec crosscheck depth (o : Obj.t) =
              crosscheck (depth - 1) v) ws
        | _ -> bad "cofixpoint arguments");
       crosscheck_cofix depth vcf cf3
+    | Values.Varray _, _ when not (is_parray o) ->
+      mismatch "array: Rocq reads an array, the block is not a Parray handle"
+    | Values.Varray t, Some (M.W3array (es, d)) ->
+      feature "array";
+      let (ts, td) = Parray.to_array t in
+      if Array.length ts <> List.length es then bad "array length"
+      else begin
+        List.iteri (fun i e ->
+            let v = Obj.repr ts.(i) in
+            if not (same e v) then bad "array element";
+            crosscheck (depth - 1) v) es;
+        if not (same d (Obj.repr td)) then bad "array default";
+        crosscheck (depth - 1) (Obj.repr td)
+      end
     | _, None when is_cofix_kind rk -> feature "cofixpoint (not read)"
-    | (Values.Vint64 _ | Values.Vfloat64 _ | Values.Vstring _ | Values.Varray _), None -> ()
+    | (Values.Vint64 _ | Values.Vfloat64 _ | Values.Vstring _), None -> ()
     | _ -> bad "value"
   end
 
@@ -686,8 +722,14 @@ let makeaccu n =
    ([obj_of_atom]). *)
 let accumulate_index = code_index (Obj.raw_field (Obj.repr (Vmvalues.val_of_rel 0)) 0)
 
+(* The model re-enters the machine only on a heap without dangling pointer
+   ([GC.heap_ptrs]). The heap here is OCaml's own, which this plugin cannot
+   walk: the condition is assumed of it, not checked. *)
+let heap_closed () = true
+
 let ops = { M.so_code = code; M.so_accumulate = accumulate_index; M.so_fresh = fresh; M.so_alloc = alloc; M.so_apply = apply;
-            M.so_type = tysw; M.so_branch = branch; M.so_fixtype = fixtype; M.so_makeaccu = makeaccu }
+            M.so_type = tysw; M.so_branch = branch; M.so_fixtype = fixtype; M.so_makeaccu = makeaccu;
+            M.so_ptrs = heap_closed }
 
 (* ------------------------------------------------------------------------ *)
 (* The three sides *)

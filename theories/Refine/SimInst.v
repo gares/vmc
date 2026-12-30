@@ -31,7 +31,7 @@ Local Instance word_eq_dec : EqDecision word.
 Proof. solve_decision. Defined.
 
 Section sim_inst.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
 
@@ -45,7 +45,7 @@ Section sim_inst.
   Lemma warray_repr {m} h fs w : repr_val m h (Vblock default_tag fs) w →
     ∃ ws, warray h w = Some ws ∧ Forall2 (repr_val m h) fs ws.
   Proof.
-    move=> Hv; inversion Hv as [|t|t fs' b ws Hb Hfs| | | | | | | |]; subst => /=.
+    move=> Hv; inversion Hv as [|t|t fs' b ws Hb Htg Hfs| | | | | | | | | | ]; subst => /=.
     - by exists [].
     - rw Hb /=. by exists ws.
   Qed.
@@ -55,7 +55,7 @@ Section sim_inst.
     ∃ q ws, inst_words h w = Some (q, ws) ∧ Forall2 (repr_val m h) ls ws.
   Proof.
     move=> Hv /M.inst_levels_inv E; subst v.
-    inversion Hv as [| |t fs b ws Hb Hfs| | | | | | | |]; subst.
+    inversion Hv as [| |t fs b ws Hb Htg Hfs| | | | | | | | | | ]; subst.
     inversion Hfs as [|? ? ? ? Hq Hl1]; subst. inversion Hl1 as [|? ? ? ? Hl Hn2]; subst.
     inversion Hn2; subst.
     have [? [Eq Hwq]] := warray_repr _ _ _ Hq. have [wl [El Hwl]] := warray_repr _ _ _ Hl.
@@ -66,11 +66,11 @@ Section sim_inst.
     repr_val m h v w → M.level_index v = Some r → wlevel_index h w = Some r.
   Proof.
     move=> Hv. rw /M.level_index.
-    inversion Hv as [| |t fs b ws Hb Hfs Hn| | | | | | | |]; subst => //.
+    inversion Hv as [| |t fs b ws Hb Htg Hfs Hn| | | | | | | | | | ]; subst => //.
     destruct fs as [|x [|d [|? ?]]] => //.
     inversion Hfs as [|? ? ? ? Hx Hl1]; subst. inversion Hl1 as [|? ? ? ? Hd Hn2]; subst.
     inversion Hn2; subst. rw /= Hb.
-    inversion Hd as [|t'|t' fs' bd ws' Hbd Hfs' Hnd| | | | | | | |]; subst => //=.
+    inversion Hd as [|t'|t' fs' bd ws' Hbd Htg2 Hfs' Hnd| | | | | | | | | | ]; subst => //=.
     - rw /var_level_tag. by case: Z.eqb_spec; case_bool_decide.
     - rw Hbd /var_level_tag. case: Z.eqb_spec; case_bool_decide => // _.
       clear Hv Hfs Hl1 Hd.
@@ -102,7 +102,7 @@ Section sim_inst.
       repr_val m h (Vblock default_tag []) q ∧ repr_val m h (Vblock default_tag ls) l ∧
       warray h l = Some ws ∧ not_cell m b.
   Proof.
-    move=> Hv. inversion Hv as [| |t fs b ws0 Hb Hfs Hn| | | | | | | |]; subst.
+    move=> Hv. inversion Hv as [| |t fs b ws0 Hb Htg Hfs Hn| | | | | | | | | | ]; subst.
     inversion Hfs as [|? ? ? ? Hq Hl1]; subst. inversion Hl1 as [|? ? ? ? Hl Hn2]; subst.
     inversion Hn2; subst. rw /= Hb /=.
     have [? [Eq Hwq]] := warray_repr _ _ _ Hq. have [wl [El Hwl]] := warray_repr _ _ _ Hl.
@@ -113,9 +113,9 @@ Section sim_inst.
     repr_val m h (Vblock default_tag fs) w → warray h w = Some ws → Forall2 (repr_val m h) fs' ws →
     repr_val m h (Vblock default_tag fs') w.
   Proof.
-    move=> Hv; inversion Hv as [|t|t fs0 b ws0 Hb Hfs Hn| | | | | | | |]; subst => /=.
+    move=> Hv; inversion Hv as [|t|t fs0 b ws0 Hb Htg Hfs Hn| | | | | | | | | | ]; subst => /=.
     - move=> [<-] H. inversion H; subst. by constructor.
-    - rw Hb /= => -[<-] H. exact: RBlock Hb H Hn.
+    - rw Hb /= => -[<-] H. exact: RBlock Hb Htg H Hn.
   Qed.
 
   Lemma step_subst q sp accu env extra sto o :
@@ -140,7 +140,7 @@ Section sim_inst.
     nth_error gd n = Some g → repr_val m h g wu.
   Proof.
     move=> [Hg _] E Hb Hw Hn. rw E in Hg.
-    inversion Hg as [| |t fs b ws Hb' Hfs| | | | | | | |]; subst.
+    inversion Hg as [| |t fs b ws Hb' Htg Hfs| | | | | | | | | | ]; subst.
     move: Hb'; rw Hb => -[?]; subst gbl. rw StdppLists.nth_error_lookup in Hn.
     have [w [Hw' Hr]] := Forall2_lookup_l _ _ _ _ _ Hfs Hn.
     move: Hw; rw /= Hw' => -[<-]. exact Hr.
@@ -156,8 +156,8 @@ Section sim_inst.
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof using prog_acc prog_int32.
     move=> H. have Hsub := handler_u_heap_sub _ _ _ _ _ H.
-    case: H Hsub => [pc stk a3 e3 x h n bg gbl wu qi li qu lu Hn Hn0 Hg Hbg Hwu Hia Hiu Hs
-                    |pc stk a3 e3 x h n bg gbl wu qi li qu lu lr bp bl Hn Hn0 Hg Hbg Hwu Hia Hiu Hs Hne Hbp Hbl Hpl]
+    case: H Hsub => [pc stk a3 e3 x h n bg gbl wu qi li qu lu Hn Hn0 Hg Hbg Hgo Hwu Hia Hiu Hs
+                    |pc stk a3 e3 x h n bg gbl wu qi li qu lu lr bp bl Hn Hn0 Hg Hbg Hgo Hwu Hia Hiu Hs Hne Hbp Hbl Hpl]
       Hsub pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep.
     all: case: Hpc => [[? Hf]|[_ ?]] //; subst pc2.
     all: have [n' [g [li2 [lu2 [lr2 [Hf' [Eg [Ei [Eu [Er ->]]]]]]]]]] := step_subst _ _ _ _ _ _ _ Hf Hstep.
@@ -175,12 +175,13 @@ Section sim_inst.
     all: split=> /=; [rw /repr_cp; lia|exact: repr_stack_weaken Hst| |exact: repr_val_weaken He|done
                      |exact: store_inv_weaken Hsi].
     - (* hu_same: the slot of the global data *)
-      subst wu. apply: RBlock Hb _ Hnb. constructor=> //. constructor=> //.
+      subst wu. apply: RBlock Hb _ _ Hnb; first done. constructor=> //. constructor=> //.
       exact: warray_repr_inv Hl El Hwr.
     - (* hu_fresh *)
-      rw /inst_block. apply: RBlock; first exact: lookup_insert_eq.
+      rw /inst_block. apply: RBlock; [exact: lookup_insert_eq|done| |].
       + constructor; first exact: repr_val_weaken Hq. constructor=> //. apply: RBlock.
         * by simplify_map_eq.
+        * done.
         * exact: repr_vals_weaken Hwr.
         * exact: store_inv_fresh Hsi Hbl.
       + exact: store_inv_fresh Hsi Hbp.
@@ -201,14 +202,16 @@ Section sim_inst.
     have [qu [lu [Eiu Hlu]]] := inst_words_repr _ _ _ _ Hgw Eu.
     have [wr [Ewr _]] := wsubst_levels_repr _ _ _ _ _ _ Hli Hlu Er.
     have Hn : Z.to_nat (Z.of_nat n) = n by lia. rw -Hn in Hwu. rw /Loop.fetched /=.
+    have Hgo : ordinary_block gbl.
+    { apply: (repr_block_ordinary _ _ _ _ _ _ _ _ _ Hg _ Hbg). by rw Egdp. }
     case: (decide (wr = lu)) => [?|Hne].
     - subst wr. eexists _, _; split; first done.
-      exact: (hu_same _ _ _ _ _ _ _ _ _ bg gbl wu qi li qu lu Hf' ltac:(lia) Egdp Hbg Hwu Eia Eiu Ewr).
+      exact: (hu_same _ _ _ _ _ _ _ _ _ bg gbl wu qi li qu lu Hf' ltac:(lia) Egdp Hbg Hgo Hwu Eia Eiu Ewr).
     - have [bp Hbp] := StdppLists.fresh_key h.
       have [bl Hbl] := StdppLists.fresh_key (<[bp := Block 0 []]> h).
       have Hpl : bp ≠ bl by move=> E; subst; rw lookup_insert_eq in Hbl.
       rw lookup_insert_ne // in Hbl. eexists _, _; split; first done.
-      exact: (hu_fresh _ _ _ _ _ _ _ _ _ bg gbl wu qi li qu lu wr bp bl Hf' ltac:(lia) Egdp Hbg Hwu Eia Eiu
+      exact: (hu_fresh _ _ _ _ _ _ _ _ _ bg gbl wu qi li qu lu wr bp bl Hf' ltac:(lia) Egdp Hbg Hgo Hwu Eia Eiu
                 Ewr Hne Hbp Hbl Hpl).
   Qed.
 

@@ -156,12 +156,12 @@ Lemma makeswitch_step prog acc g pc stk a e x h tofs sofs annot sz bm tm fm atom
   operand prog pc = Some tofs → operand prog (pc + 1) = Some sofs →
   operand prog (pc + 2) = Some annot → operand prog (pc + 3) = Some sz →
   0 ≤ annot → 0 ≤ sz →
-  a = WPtr bm → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some atom →
+  a = WPtr bm → h !! bm = Some (Block tm fm) → tm < 256 → fm !! 2%nat = Some atom →
   word_tag h atom = Some t → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
-  ir_gdata g = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
+  ir_gdata g = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
   (* the saved stack *)
   (sz = 0 → sv = WAtom 0 ∧ H1 = h) →
-  (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
+  (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ ordinary_block abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
      (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) stk) ∧
      ∃ bs h1, sv = WPtr bs ∧ collect (atom :: e :: an :: a :: stk ++ ir_list g) h h1 ∧ h1 !! bs = None ∧
               H1 = <[bs := Block Default_tag saved]> h1) →
@@ -184,7 +184,7 @@ Lemma makeswitch_step prog acc g pc stk a e x h tofs sofs annot sz bm tm fm atom
       (St (pc + 4) stk (WPtr bc) e x
          (<[bc := Block Closure_tag [WCode acc; WInt 2; WPtr bat]]> h6)).
 Proof.
-  move=> Hop0 Hop1 Hop2 Hop3 Hann Hsz Ea Hbm Hatom Htag Hnc Hnce Eg Hbg Han Hsz0 Hszp
+  move=> Hop0 Hop1 Hop2 Hop3 Hann Hsz Ea Hbm Htm Hatom Htag Hnc Hnce Eg Hbg Hgo Han Hsz0 Hszp
     HC2 Hbt HC3 Hbw HC4 Hbz HC5 Hbat HC6 Hbc.
   case: HC2 => R2 [HR2 [Hc2 E2]].
   case: HC3 => R3 [HR3 [Hc3 E3]].
@@ -242,6 +242,7 @@ Proof.
     exact: (Inv_step _ _ _ _ _ _ _ _ I5 Hbat Hc6 E6 bat6
       (List.Forall_cons (λ b, b ∈ R6) _ _ bz6 (List.Forall_cons (λ b, b ∈ R6) _ _ (Wbw6 _ eq_refl)
         (List.Forall_cons (λ b, b ∈ R6) _ _ (Wbt6 _ eq_refl) (F _ Ws6))))). }
+  have Htm' : tm < parray_tag by rw /parray_tag; lia.
   have [Hz|Hz] : sz = 0 ∨ 0 < sz by lia.
   - (* no saved stack *)
     case: (Hsz0 Hz) => Esv EH1. subst sz sv H1.
@@ -271,7 +272,7 @@ Proof.
     + exact: nodup_final.
     + move: Hfr'. rw !Forall_cons. tauto.
   - (* the saved stack *)
-    case: (Hszp Hz) => ba [abl [f1 [Ean [Hba [Hf1 [Hlen [Esaved [bs [h1 [Esv [HC1 [Hbs EH1]]]]]]]]]]]].
+    case: (Hszp Hz) => ba [abl [f1 [Ean [Hba [Hbo [Hf1 [Hlen [Esaved [bs [h1 [Esv [HC1 [Hbs EH1]]]]]]]]]]]]].
     case: HC1 => R1 [HR1 [Hc1 E1]].
     rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR1.
     case: HR1 => _ [We1 [_ [Wa1 [Wk1 [Wg1 [Wt1 _]]]]]].

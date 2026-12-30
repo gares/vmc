@@ -37,7 +37,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 From MetaRocq.PCUIC Require Import PCUICPosition.
 From VMC.Spec Require Import ConvEta.
-From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+From VMC.Spec Require Import ArrOps PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
 
@@ -61,6 +61,7 @@ Fixpoint ren_val (f : nat -> nat) (v : value) : value :=
   | Vfix ρ defs i args => Vfix (map (ren_val f) ρ) defs i (map (ren_val f) args)
   | Vcofix ρ defs i args => Vcofix (map (ren_val f) ρ) defs i (map (ren_val f) args)
   | Vuinst u => Vuinst u
+  | Varr es d => Varr (map (ren_val f) es) (ren_val f d)
   end
 with ren_atom (f : nat -> nat) (a : atom) : atom :=
   match a with
@@ -85,6 +86,7 @@ Hypotheses
   (Hfix : forall ρ defs i args, Forall P ρ -> Forall P args -> P (Vfix ρ defs i args))
   (Hcofix : forall ρ defs i args, Forall P ρ -> Forall P args -> P (Vcofix ρ defs i args))
   (Huinst : forall u, P (Vuinst u))
+  (Harr : forall es d, Forall P es -> P d -> P (Varr es d))
   (Hrel : forall n, Q (Arel n))
   (Hswitch : forall acc ci ρ pt brs, P acc -> Forall P ρ -> Q (Aswitch acc ci ρ pt brs))
   (Hsort : forall s, Q (Asort s))
@@ -105,6 +107,7 @@ Fixpoint value_ind' (v : value) : P v :=
   | Vfix ρ defs i args => Hfix ρ defs i args (lst ρ) (lst args)
   | Vcofix ρ defs i args => Hcofix ρ defs i args (lst ρ) (lst args)
   | Vuinst u => Huinst u
+  | Varr es d => Harr es d (lst es) (value_ind' d)
   end
 with atom_ind' (a : atom) : Q a :=
   let fix lst (l : list value) : Forall P l :=
@@ -129,6 +132,49 @@ Proof. by case: r => [i|[]|[]|[]|[]]. Qed.
 
 Lemma is_imm_ren f v : is_imm (ren_val f v) = is_imm v.
 Proof. by case: v. Qed.
+
+Lemma existsb_closure_ren f l :
+  existsb is_closure_val (map (ren_val f) l) = existsb is_closure_val l.
+Proof. by elim: l => //= v l ->; case: v. Qed.
+
+(** A property of values that holds of integers and of an array exactly
+    when it holds of its elements and default holds of the result of an
+    operation on arrays whose arguments have it. *)
+Lemma arr_eval_pres (P : value -> bool) op vs r :
+  (forall es d, P (Varr es d) = forallb P es && P d) -> (forall i, P (Vint i)) ->
+  forallb P vs -> arr_eval val_int val_arr op vs = Some r -> P (value_of_arr_res r).
+Proof using.
+move=> Harr Hint; case: op; case: vs => [|v1 [|v2 [|v3 [|v4 vs]]]] //=; case: v1 => //=.
+- move=> i /and3P [_ H _] [<-]; rw /= Harr /arr_make; apply/andP; split => //.
+  by elim: (trunc_size _) => //= n ->; rw H.
+- move=> es d; rw Harr => /and3P [/andP [Hes Hd] _ _]; case: v2 => //= i [<-] /=.
+  by rw /arr_get; elim: es Hes (int_nat i) => [|e es IH] /= Hes [|n] //;
+    move: Hes => /andP [He Hes]; [|apply: IH].
+- by move=> es d; rw Harr => /andP [/andP [_ Hd] _] [<-].
+- move=> es d; rw Harr => /and4P [/andP [Hes Hd] _ Hv3 _]; case: v2 => //= i [<-] /=.
+  rw Harr Hd andbT /arr_set.
+  elim: es Hes (int_nat i) => [|e es IH] /= Hes [|n] //=; move: Hes => /andP [He Hes] /=;
+    rw ?Hv3 ?He ?Hes //=.
+  exact: IH.
+- by move=> es d; rw Harr => /andP [/andP [Hes Hd] _] [<-] /=; rw Harr Hes Hd.
+- by move=> es d _ [<-]; exact: Hint.
+Qed.
+
+Lemma arr_eval_ren f op vs r :
+  arr_eval val_int val_arr op vs = Some r ->
+  exists r', arr_eval val_int val_arr op (map (ren_val f) vs) = Some r' /\
+    value_of_arr_res r' = ren_val f (value_of_arr_res r).
+Proof using.
+case: op; case: vs => [|v1 [|v2 [|v3 [|v4 vs]]]] //=; case: v1 => //=.
+- by move=> i [<-]; eexists; split; first reflexivity; rw /= /arr_make map_repeat.
+- move=> es d; case: v2 => //= i [<-]; eexists; split; first reflexivity.
+  by rw /= /arr_get map_nth.
+- by move=> es d [<-]; eexists; split; first reflexivity.
+- move=> es d; case: v2 => //= i [<-]; eexists; split; first reflexivity.
+  rw /= /arr_set; congr Varr; elim: es (int_nat i) => [|e es IH] [|n] //=; by rw IH.
+- by move=> es d [<-]; eexists; split; first reflexivity.
+- by move=> es d [<-]; eexists; split; first reflexivity; rw /= /arr_length length_map.
+Qed.
 
 Lemma ren_sconst f c : ren_val f (value_of_sconst c) = value_of_sconst c.
 Proof.
@@ -174,6 +220,7 @@ apply: value_atom_ind => //=.
 - by move=> a vs -> /Hl ->.
 - by move=> ρ defs i args /Hl -> /Hl ->.
 - by move=> ρ defs i args /Hl -> /Hl ->.
+- by move=> es d /Hl -> ->.
 - by move=> acc ci ρ pt brs -> /Hl ->.
 - by move=> acc ρ defs i args -> /Hl -> /Hl ->.
 - by move=> n acc ->.
@@ -239,6 +286,13 @@ apply: eval_apply_mut => /=.
   have E : forall l, forallb is_imm (map (ren_val f) l) = forallb is_imm l.
     by elim => //= v l ->; rw is_imm_ren.
   by rw E.
+- move=> *; econstructor; eauto.
+- move=> ρ kn u op p args vs r _ IH Hc Hr.
+  have [r' [Hr' <-]] := arr_eval_ren f op vs r Hr.
+  by apply: eval_camlprim IH _ Hr'; rw firstn_map existsb_closure_ren.
+- move=> ρ kn u u' op p args vp vs _ IHp _ IH Hc Hne Hg Hu.
+  apply: eval_camlprim_accu IHp IH _ Hne Hg _; first by rw firstn_map existsb_closure_ren.
+  by rw cur_inst_ren.
 - move=> *; econstructor.
 - move=> *; econstructor; eauto.
 - move=> ρ n b vs v Hne Hlen _ IH; apply: apply_exact.
@@ -320,6 +374,7 @@ Fixpoint codeok (v : value) : bool :=
   | Vcofix ρ defs _ args =>
     forallb codeok ρ && closed_cofix_defs #|ρ| defs && forallb codeok args
   | Vuinst _ => true
+  | Varr es d => forallb codeok es && codeok d
   end
 with atom_codeok (a : atom) : bool :=
   match a with
@@ -341,6 +396,7 @@ apply: value_atom_ind => //=.
 - by move=> a vs -> H; rw forallb_map_eq.
 - by move=> ρ defs i args H1 H2; rw !forallb_map_eq // length_map.
 - by move=> ρ defs i args H1 H2; rw !forallb_map_eq // length_map.
+- by move=> es d H ->; rw forallb_map_eq.
 - by move=> acc ci ρ pt brs -> H; rw forallb_map_eq // length_map.
 - by move=> acc ρ defs i args -> H1 H2; rw !forallb_map_eq // length_map.
 Qed.
@@ -472,6 +528,20 @@ Inductive eval_ar : env -> lambda -> value -> Prop :=
     ~~ forallb is_imm vs ->
     G kn = Some BCconstant ->
     eval_ar ρ (Lprim kn op args) (Vaccu (Aconst kn) vs)
+| ear_parray ρ args def vs vd :
+    eval_args_ar ρ args vs -> eval_ar ρ def vd ->
+    eval_ar ρ (Lparray args def) (Varr vs vd)
+| ear_camlprim ρ kn u op p args vs r :
+    eval_args_ar ρ args vs ->
+    ~~ existsb is_closure_val (firstn (arr_ntested op) vs) ->
+    arr_eval val_int val_arr op vs = Some r ->
+    eval_ar ρ (Lcamlprim kn u op (p :: args)) (value_of_arr_res r)
+| ear_camlprim_accu ρ kn u u' op p args vp vs :
+    eval_ar ρ p vp -> eval_args_ar ρ args vs ->
+    existsb is_closure_val (firstn (arr_ntested op) vs) ->
+    u <> [] -> G kn = Some BCconstant ->
+    inst_eval (cur_inst ρ) u = Some u' ->
+    eval_ar ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs))
 with eval_args_ar : env -> list lambda -> list value -> Prop :=
 | ear_args_nil ρ : eval_args_ar ρ [] []
 | ear_args_cons ρ l ls v vs :
@@ -575,6 +645,10 @@ Proof.
 move=> H Hk; apply: closedL_liftL1; apply: (liftL_closed _ k) => //.
 Qed.
 
+Lemma arr_eval_codeok op vs r :
+  forallb codeok vs -> arr_eval val_int val_arr op vs = Some r -> codeok (value_of_arr_res r).
+Proof using. exact: arr_eval_pres. Qed.
+
 Lemma codeok_sconst c : codeok (value_of_sconst c).
 Proof.
 elim/sconst_ind_all: c => //= tag args IH.
@@ -667,6 +741,9 @@ move=> HG; apply: eval_ar_apply_mut => //=.
 - move=> ρ kn u m b vf u' v _ Hg _ IHf _ _ IHa _ _; apply: IHa => //.
   by apply: IHf => //; apply: (closedL_mkLlam 0 [anonR]); apply: HG.2 Hg.
 - by move=> ρ kn op args xs [i|[]|[]|[]|[]].
+- by move=> ρ args def vs vd _ IHa _ IHd H /andP [Ha Hd]; rw (IHa H Ha) (IHd H Hd).
+- move=> ρ kn u op p args vs r _ IHa _ Hr H /andP [_ Ha]; exact: arr_eval_codeok (IHa H Ha) Hr.
+- by move=> ρ kn u u' op p args vp vs _ IHp _ IHa _ _ _ _ H /andP [Hp Ha]; rw (IHp H Hp) (IHa H Ha).
 - by move=> ρ l ls v vs _ IHl _ IHls H /andP [Hl Hls]; rw (IHl H Hl) (IHls H Hls).
 - move=> ρ n b vs v _ Hlen _ IH /andP [H Hb] Hvs; apply: IH.
     by rw forallb_app forallb_rev Hvs H.
@@ -731,7 +808,8 @@ Arguments ear_const_accu_inst {G}.
 Arguments ear_prod {G}. Arguments ear_let {G}. Arguments ear_val {G}. Arguments ear_fix {G}.
 Arguments ear_proj {G}. Arguments ear_proj_accu {G}. Arguments ear_const {G}.
 Arguments ear_const_accu {G}. Arguments ear_uint {G}. Arguments ear_prim {G}.
-Arguments ear_prim_accu {G}. Arguments ear_args_nil {G}. Arguments ear_args_cons {G}.
+Arguments ear_prim_accu {G}. Arguments ear_parray {G}. Arguments ear_camlprim {G}.
+Arguments ear_camlprim_accu {G}. Arguments ear_args_nil {G}. Arguments ear_args_cons {G}.
 Arguments aar_exact {G}. Arguments aar_partial {G}. Arguments aar_over {G}. Arguments aar_accu {G}.
 Arguments aar_fix_partial {G}. Arguments aar_fix_accu {G}. Arguments aar_fix_exact {G}.
 Arguments aar_fix_grab {G}. Arguments aar_fix_over {G}.
@@ -817,7 +895,7 @@ Lemma fix_unfold_den ρ defs i args vs d ids b vr t ts :
     Forall2 (denote Σ) (args ++ vs) us /\ wt (mkApps (subst σ0 0 t0) us).
 Proof.
 move=> Hni Hd Hbody Hnth Hctor Hden Hvs Hwt.
-inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | | | | |]; subst;
+inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | | | | | |]; subst;
   last by rw cur_inst_snoc in Hni.
 have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
 have Hb := otr_decompose_inv _ _ _ _ _ Hbd Hbody.
@@ -841,6 +919,75 @@ exists (fix_subst mfix' ++ σ0), (dbody dd), (ts0 ++ ts); split.
   exact: fix_env_denote _ _ _ _ _ Hρ Hdefs.
 split => //; split => //; move: Hwt; rw -mkApps_app => Hwt.
 exact: (welltyped_red _ wfΣ _ HPT _ _ Hwt (sq (red1_red _ _ _ _ Hstep))).
+Qed.
+
+(** The statements of [eval_wt_ar_gen] on an evaluation and on the
+    evaluation of a list of arguments, for its new cases. *)
+Definition ar_eval ρ l v : Prop :=
+  forall ι t σ, otr t l -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+    wt (subst σ 0 (inst_term ι t)) -> eval_ar ρ l v.
+
+Definition ar_args ρ ls vs : Prop :=
+  forall ι ts σ m, margs Σ m ts ls -> inst_env Σ ρ σ ι ->
+    (ι = None \/ forallb (closedn #|σ|) ts) ->
+    Forall wt (map (subst σ 0 ∘ inst_term ι) ts) -> eval_args_ar ρ ls vs.
+
+Lemma eval_wt_ar_parray ρ args def vs vd :
+  eval_args ρ args vs -> ar_args ρ args vs -> eval ρ def vd -> ar_eval ρ def vd ->
+  ar_eval ρ (Lparray args def) (Varr vs vd).
+Proof.
+move=> _ IHargs _ IHd ι t σ /otr_Lparray_inv [u [ty [d [l [Hs [Hlen [Hl Hd]]]]]]] Hρ Hc0 Hwt0.
+have [Hc [Hwt _]] := @sred_inst_wt _ _ Σ wfΣ Γ HPT SR _ _ _ _ Hs Hc0 Hwt0.
+have [u' Eu] := inst_term_arr_lit ι u ty d l.
+move: Hwt; rw Eu subst_arr_lit => /(wt_arr_lit _ wfΣ _ HPT) [Hwd Hwl].
+rw -map_subst_inst in Hwl.
+have [Hcd Hcl] : (ι = None \/ closedn #|σ| d) /\ (ι = None \/ forallb (closedn #|σ|) l).
+  by case: Hc => [->|]; [split; left|rw closedn_arr_lit => /andP [/andP [? ?] _]; split; right].
+exact: ear_parray (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Hl) Hρ Hcl Hwl) (IHd _ _ _ Hd Hρ Hcd Hwd).
+Qed.
+
+Lemma eval_wt_ar_camlprim ρ kn u op p args vs r :
+  eval_args ρ args vs -> ar_args ρ args vs ->
+  ~~ existsb is_closure_val (firstn (arr_ntested op) vs) ->
+  arr_eval val_int val_arr op vs = Some r ->
+  ar_eval ρ (Lcamlprim kn u op (p :: args)) (value_of_arr_res r).
+Proof.
+move=> _ IHargs Hnc Hev ι t σ /otr_Lcamlprim_inv [targs [Hs [Hop [_ Eargs]]]] Hρ Hc0 Hwt0.
+case: targs Eargs Hs => [|tp targs] Eargs Hs; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
+have [Hc [Hwt _]] := @sred_inst_wt _ _ Σ wfΣ Γ HPT SR _ _ _ _ Hs Hc0 Hwt0.
+have [ui Eui] : exists ui, inst_term ι (tConst kn (Instance.of_level_instance u)) = tConst kn ui.
+  by clear; case: ι => [w|]; eexists.
+have Ek : subst σ 0 (tConst kn ui) = tConst kn ui by [].
+move: Hwt; rw inst_term_mkApps Eui subst_mkApps Ek => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
+  by case: Hc => [->|]; [left|rw closedn_mkApps => /andP [_ /= /andP [_ ?]]; right].
+exact: ear_camlprim (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hnc Hev.
+Qed.
+
+Lemma eval_wt_ar_camlprim_accu ρ kn u u' op p args vp vs :
+  eval ρ p vp -> ar_eval ρ p vp -> eval_args ρ args vs -> ar_args ρ args vs ->
+  existsb is_closure_val (firstn (arr_ntested op) vs) ->
+  u <> [] -> ccode Σ kn = Some BCconstant ->
+  inst_eval (cur_inst ρ) u = Some u' ->
+  ar_eval ρ (Lcamlprim kn u op (p :: args)) (Vaccu (Aconst kn) (Vuinst u' :: vp :: vs)).
+Proof.
+move=> _ IHp _ IHargs Hex Hne Hk Hu ι t σ /otr_Lcamlprim_inv [targs [Hs [Hop [_ Eargs]]]] Hρ Hc0 Hwt0.
+case: targs Eargs Hs => [|tp targs] Eargs Hs; inversion Eargs as [|? ? ? ? Ep Eargs']; subst.
+have [Hc [Hwt _]] := @sred_inst_wt _ _ Σ wfΣ Γ HPT SR _ _ _ _ Hs Hc0 Hwt0.
+have [ui Eui] : exists ui, inst_term ι (tConst kn (Instance.of_level_instance u)) = tConst kn ui.
+  by clear; case: ι => [w|]; eexists.
+have Ek : subst σ 0 (tConst kn ui) = tConst kn ui by [].
+move: Hwt; rw inst_term_mkApps Eui subst_mkApps Ek => Hwt.
+have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+inversion Hwargs as [|? ? Hwp Hwargs']; subst.
+rw -map_subst_inst in Hwargs'.
+have [Hcp Hcargs] : (ι = None \/ closedn #|σ| tp) /\ (ι = None \/ forallb (closedn #|σ|) targs).
+  by case: Hc => [->|]; [split; left|rw closedn_mkApps => /andP [_ /= /andP [? ?]]; split; right].
+exact: ear_camlprim_accu (IHp _ _ _ Ep Hρ Hcp Hwp)
+  (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs') Hρ Hcargs Hwargs') Hex Hne Hk Hu.
 Qed.
 
 (** [eval_wt_ar_all] in every instance [ι], with the closedness premises
@@ -934,7 +1081,7 @@ apply: eval_apply_mut.
                   (map_branches_k (subst σ) id 0 (inst_brs ι tbrs)).
     exact: redp_case_c Hc'.
   have Hwc := wt_redp _ _ Hwt Hred.
-  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
+  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | | |]; subst; last first.
     by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
   pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
   have Eit := ctor_info_int_tag Σ _ _ _ _ _ _ Hi.
@@ -971,7 +1118,7 @@ apply: eval_apply_mut.
                   (map_branches_k (subst σ) id 0 (inst_brs ι tbrs)).
     exact: redp_case_c Hc'.
   have Hwc := wt_redp _ _ Hwt Hred.
-  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
+  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | |]; subst;
     try by lia.
   pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
@@ -1073,7 +1220,7 @@ apply: eval_apply_mut.
   have Hred := redp_trans Σ Γ _ _ _ Hred0 Hfc.
   have Hfar := IHf _ Hdc0 (or_introl (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ Hwc0)))).
   have Hwc := wt_redp _ _ Hwt Hred.
-  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
+  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | | |]; subst; last first.
     by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
   pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
   have Eit := ctor_info_int_tag Σ _ _ _ _ _ _ Hi.
@@ -1114,7 +1261,7 @@ apply: eval_apply_mut.
   have Hred := redp_trans Σ Γ _ _ _ Hred0 Hfc.
   have Hfar := IHf _ Hdc0 (or_introl (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ Hwc0)))).
   have Hwc := wt_redp _ _ Hwt Hred.
-  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
+  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | | |]; subst;
     try by lia.
   pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
@@ -1231,6 +1378,12 @@ apply: eval_apply_mut.
   have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
     by case: Hc => [->|]; [left|rw closedn_mkApps => /andP [_ ?]; right].
   exact: ear_prim_accu (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs) Hi Hg.
+- (* Lparray *)
+  exact: eval_wt_ar_parray.
+- (* Lcamlprim *)
+  exact: eval_wt_ar_camlprim.
+- (* Lcamlprim, fallback *)
+  exact: eval_wt_ar_camlprim_accu.
 - (* no arguments *)
   move=> *; exact: ear_args_nil.
 - (* arguments *)
@@ -1452,6 +1605,7 @@ Fixpoint levels_lt (k : nat) (v : value) : bool :=
   | Vfix ρ _ _ args => forallb (levels_lt k) ρ && forallb (levels_lt k) args
   | Vcofix ρ _ _ args => forallb (levels_lt k) ρ && forallb (levels_lt k) args
   | Vuinst _ => true
+  | Varr es d => forallb (levels_lt k) es && levels_lt k d
   end
 with atom_levels_lt (k : nat) (a : atom) : bool :=
   match a with
@@ -1475,6 +1629,7 @@ move=> Hk; apply: value_atom_ind => //=.
   exact: forallb_impl_Forall.
 - move=> ρ defs i args H1 H2 /andP [/(forallb_impl_Forall _ _ _ H1) ->].
   exact: forallb_impl_Forall.
+- by move=> es d H Hd /andP [/(forallb_impl_Forall _ _ _ H) -> /Hd].
 - move=> n /Nat.ltb_spec0 H; apply/Nat.ltb_spec0; lia.
 - by move=> acc ci ρ pt brs Hacc H /andP [/Hacc -> /(forallb_impl_Forall _ _ _ H)].
 - move=> acc ρ defs i args Hacc H1 H2 /andP [/andP [/Hacc -> /(forallb_impl_Forall _ _ _ H1) ->]].
@@ -1499,6 +1654,11 @@ Lemma levels_cofix_env k ρ defs :
 Proof.
 by move=> Hρ; rw /cofix_env forallb_app Hρ andbT; apply: forallb_cofix_vals => j /=; rw Hρ.
 Qed.
+
+Lemma arr_eval_levels k op vs r :
+  forallb (levels_lt k) vs -> arr_eval val_int val_arr op vs = Some r ->
+  levels_lt k (value_of_arr_res r).
+Proof using. exact: arr_eval_pres. Qed.
 
 Section EvalLevels.
 Context {G : ctable}.
@@ -1535,6 +1695,9 @@ apply: eval_apply_mut => //=.
 - by move=> ρ kn m b v _ _ IH _; apply: IH.
 - by move=> ρ kn u m b vf u' v _ _ _ IHf _ _ IHa H; apply: (IHa (IHf erefl)).
 - by move=> ρ kn op args xs [i|[]|[]|[]|[]].
+- by move=> ρ args def vs vd _ IHa _ IHd H; rw (IHa H) (IHd H).
+- by move=> ρ kn u op p args vs r _ IHa _ Hr H; apply: arr_eval_levels (IHa H) Hr.
+- by move=> ρ kn u u' op p args vp vs _ IHp _ IHa _ _ _ _ H; rw (IHp H) (IHa H).
 - by move=> ρ l ls v vs _ IHl _ IHls H; rw (IHl H) (IHls H).
 - move=> ρ n b vs v _ _ _ IH H1 H2; apply: IH; by rw forallb_app forallb_rev H1 H2.
 - move=> ρ n b vs _ _ H1 H2; by rw forallb_app forallb_rev H1 H2.
@@ -1651,14 +1814,23 @@ all: try by intros; match goal with H : _ |- _ => inversion H; subst end;
   by move: H1; rw Hi /= Hs.
 - (* primitive operation on integers *)
   move=> ρ kn op args xs r _ IH Hr v' Hv; inversion Hv as [| | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-    ? ? ? ? ys r' Hys Hr' | ? ? ? ? vs Hvs Hi _]; subst.
+    ? ? ? ? ys r' Hys Hr' | ? ? ? ? vs Hvs Hi _ | | |]; subst.
   + by have /map_Vint_inj E := IH _ Hys; subst; congruence.
   + by have E := IH _ Hvs; subst; rw forallb_imm_int in Hi.
 - (* fallback *)
   move=> ρ kn op args vs _ IH Hi Hg v' Hv; inversion Hv as [| | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-    ? ? ? ? ys r' Hys Hr' | ? ? ? ? vs' Hvs _ _]; subst.
+    ? ? ? ? ys r' Hys Hr' | ? ? ? ? vs' Hvs _ _ | | |]; subst.
   + by have E := IH _ Hys; subst; rw forallb_imm_int in Hi.
   + by have E := IH _ Hvs; subst.
+- move=> ρ kn u op p args vs r _ IH Hc Hr v' Hv; inversion Hv; subst.
+  + match goal with H : eval_args _ _ _ |- _ => have E := IH _ H end; subst; congruence.
+  + match goal with H : eval_args _ _ _ |- _ => have E := IH _ H end; subst.
+    match goal with H : is_true (existsb _ _) |- _ => by rw H in Hc end.
+- move=> ρ kn u u' op p args vp vs _ IHp _ IH Hc Hne Hg Hu v' Hv; inversion Hv; subst.
+  + match goal with H : eval_args _ _ _ |- _ => have E := IH _ H end; subst.
+    match goal with H : is_true (~~ existsb _ _) |- _ => by rw Hc in H end.
+  + match goal with H : eval_args _ _ _ |- _ => have E := IH _ H end.
+    match goal with H : eval _ _ _ |- _ => have Ep := IHp _ H end; subst; congruence.
 - move=> ρ n b vs v Hne Hlen _ IH v' /apply_clos_inv [[_ [_ H]]|[[_ [H _]]|[vs1 [vs2 [v1 [E [_ [H1 [H2 _]]]]]]]]].
   + exact: IH.
   + lia.
@@ -1860,6 +2032,12 @@ elim/lambda_ind_otr: l.
 - move=> kn op args IHa k σ t Hσ /= Ha H.
   rw -(map_id args); apply: otr_Lprim_inst H _.
   by apply: (forallb_Forall_and _ _ _ _ IHa Ha) => a Ha' Hc T HT; exact: Ha' k σ T Hσ Hc HT.
+- move=> args def IHa IHd k σ t Hσ /= /andP [Ha Hd] H.
+  rw -(map_id args); apply: otr_Lparray_inst H _ _; last by move=> T HT; exact: IHd k σ T Hσ Hd HT.
+  by apply: (forallb_Forall_and _ _ _ _ IHa Ha) => a Ha' Hc T HT; exact: Ha' k σ T Hσ Hc HT.
+- move=> kn u op args IHa k σ t Hσ /= Ha H.
+  rw -(map_id args); apply: otr_Lcamlprim_inst H _.
+  by apply: (forallb_Forall_and _ _ _ _ IHa Ha) => a Ha' Hc T HT; exact: Ha' k σ T Hσ Hc HT.
 Qed.
 
 Lemma otr_lift j k t l : closedL k l -> otr Σ t l -> otr Σ (lift j k t) l.
@@ -1942,6 +2120,14 @@ Qed.
 Definition lift_ok (v : value) : Prop :=
   forall t, denote Σ v t -> codeok v -> denote Σ (r v) (lift0 n t).
 
+Lemma lift_ok_arr es d : Forall lift_ok es -> lift_ok d -> lift_ok (Varr es d).
+Proof.
+move=> Hes Hd t Ht /= /andP [Hce Hcd]; inversion Ht as [| | | | | | | | | | | | | | | ? ? ts td u ty Hlen Hts Htd]; subst.
+apply: den_arr; first by rw length_map.
+  exact: Forall2_denote_lift Hes Hts Hce.
+exact: Hd _ Htd Hcd.
+Qed.
+
 Lemma Forall_lift_ok (l : list value) :
   Forall (fun v => lift_ok v /\ match v with Vclos ρ _ _ => Forall lift_ok ρ | _ => True end) l ->
   Forall lift_ok l.
@@ -1959,7 +2145,7 @@ suff [H1 H2] : (forall v : value, lift_ok v /\
   by split => // v; case: (H1 v).
 apply: value_atom_ind.
 - move=> ρ m b /Forall_lift_ok HP; split => // t Hd.
-  inversion Hd as [? σ s ? ? Hρ Hm Hl Hb| | | | | | | |? u σ1 σ s ? ? Hρ Hs Hm Hl Hb Hcs| | | | | |];
+  inversion Hd as [? σ s ? ? Hρ Hm Hl Hb| | | | | | | |? u σ1 σ s ? ? Hρ Hs Hm Hl Hb Hcs| | | | | | |];
     subst => /= /andP [Hcρ Hcb].
   + have Hlen := Forall2_length Hρ.
     rw distr_lift_subst Nat.add_0_r; apply: den_clos => //.
@@ -1980,7 +2166,7 @@ apply: value_atom_ind.
 - move=> tag vs HP; split => // t Hd.
   inversion Hd as [| |ind c u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
                   |vd A ρ σ m b na B0 HdA Hρ Hm HB0 Hb| | | | |
-                  |vd A ρ u σ1 σ m b na B0 HdA Hρ Hs Hm HB0 Hb HcB| | | | |]; subst => /= Hc.
+                  |vd A ρ u σ1 σ m b na B0 HdA Hρ Hs Hm HB0 Hb HcB| | | | | |]; subst => /= Hc.
   + rw lift_mkApps map_app /=; apply: den_block; eauto; rw ?length_map //.
     exact: Forall2_denote_lift (Forall_lift_ok _ HP) Hvs Hc.
   + inversion HP as [|? ? [HPd _] HP']; subst; inversion HP' as [|? ? [_ HPρ] _]; subst.
@@ -2005,7 +2191,7 @@ apply: value_atom_ind.
     * exact: isubst_map.
     * by rw length_map.
 - move=> a vs Ha HP; split => // t Hd.
-  inversion Hd as [| | | |? ? h ts Hda Hvs| | | | | | | |? u ? ts Hvs|? u ? ts Hvs|? u ? ts Hvs];
+  inversion Hd as [| | | |? ? h ts Hda Hvs| | | | | | | |? u ? ts Hvs|? u ? ts Hvs|? u ? ts Hvs |];
     subst => /= Hcv.
   + move: Hcv => /andP [Hca Hcv].
     rw lift_mkApps; apply: den_accu; first exact: Ha.
@@ -2018,7 +2204,7 @@ apply: value_atom_ind.
     exact: Forall2_denote_lift (Forall_lift_ok _ HP) Hvs Hcv.
 - move=> ρ defs i args /Forall_lift_ok Hρ /Forall_lift_ok Hargs; split => // t Hd.
   inversion Hd as [| | | | | ? σ mfix ? ? ? ts Hdρ Hdefs Hdargs | | | | |? u σ1 σ mfix ? ? ? ts Hdρ Hs Hdefs Hdargs Hcf
-                  | | | |]; subst => Hc; have /= /andP [/andP [Hcρ Hcd] Hca] := Hc.
+                  | | | | |]; subst => Hc; have /= /andP [/andP [Hcρ Hcd] Hca] := Hc.
   + have Hlen := Forall2_length Hdρ; have Hld := Forall2_length Hdefs.
     have -> : tFix (map (map_def (subst0 σ) (subst σ (#|mfix| + 0))) mfix) i = subst σ 0 (tFix mfix i)
       by [].
@@ -2040,7 +2226,7 @@ apply: value_atom_ind.
     * by rw length_map.
 - move=> ρ defs i args /Forall_lift_ok Hρ /Forall_lift_ok Hargs; split => // t Hd.
   inversion Hd as [| | | | | | ? σ mfix ? ? ? ts Hdρ Hdefs Hdargs| | | | |? u σ1 σ mfix ? ? ? ts Hdρ Hs Hdefs Hdargs Hcf
-                  | | |]; subst => Hc; have /= /andP [/andP [Hcρ Hcd] Hca] := Hc.
+                  | | | |]; subst => Hc; have /= /andP [/andP [Hcρ Hcd] Hca] := Hc.
   + have Hlen := Forall2_length Hdρ; have Hld := Forall2_length Hdefs.
     have -> : tCoFix (map (map_def (subst0 σ) (subst σ (#|mfix| + 0))) mfix) i =
               subst σ 0 (tCoFix mfix i) by [].
@@ -2061,6 +2247,7 @@ apply: value_atom_ind.
     * exact: Forall2_denote_lift Hargs Hdargs Hca.
     * by rw length_map.
 - by move=> u; split => // t Hd; inversion Hd.
+- by move=> es d /Forall_lift_ok Hes [Hd _]; split => //; apply: lift_ok_arr.
 - move=> i h Hd; inversion Hd; subst => _ /=; exact: da_rel.
 - move=> acc ci ρ pt brs [Hacc _] /Forall_lift_ok HP h Hd.
   inversion Hd as [|acc' t ? ? σ p tbrs mib oib lt ns lbs cs bs Hdacc Hρ Hi Hnp Hass Hlt Hns Hlbs Eb| | | | |
@@ -2152,6 +2339,7 @@ apply: value_atom_ind => //=.
 - by move=> a vs -> /Hl ->.
 - by move=> ρ defs i args /Hl -> /Hl ->.
 - by move=> ρ defs i args /Hl -> /Hl ->.
+- by move=> es d /Hl -> ->.
 - by move=> acc ci ρ pt brs -> /Hl ->.
 - by move=> acc ρ defs i args -> /Hl -> /Hl ->.
 - by move=> m acc ->.
@@ -2171,6 +2359,7 @@ apply: value_atom_ind => //=.
 - by move=> a vs Ha /Hl H /andP [/Ha -> /H ->].
 - by move=> ρ defs i args /Hl H1 /Hl H2 /andP [/H1 -> /H2 ->].
 - by move=> ρ defs i args /Hl H1 /Hl H2 /andP [/H1 -> /H2 ->].
+- by move=> es d /Hl H Hd /andP [/H -> /Hd ->].
 - by move=> l /Nat.ltb_spec0 /Hfg ->.
 - by move=> acc ci ρ pt brs Hacc /Hl H /andP [/Hacc -> /H ->].
 - by move=> acc ρ defs i args Hacc /Hl H1 /Hl H2 /andP [/andP [/Hacc -> /H1 ->] /H2 ->].
@@ -2238,6 +2427,28 @@ Qed.
 
 Section OtrClosedn.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+
+(** The new cases of [otr_closedn]. *)
+Lemma otr_closedn_parray args def :
+  Forall (fun a => (forall k t, otr Σ t a -> closedn k t -> closedL k a)) args -> (forall k t, otr Σ t def -> closedn k t -> closedL k def) ->
+  (forall k t, otr Σ t (Lparray args def) -> closedn k t -> closedL k (Lparray args def)).
+Proof.
+move=> IH IHd k t /otr_Lparray_inv [u [ty [d [l [Hr [_ [Hargs Hd]]]]]]] Ht /=.
+move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_arr_lit => /andP [/andP [Hl Hcd] _].
+rw (IHd _ _ Hd Hcd) andbT.
+elim: Hargs IH Hl => //= a l0 targs' ls Hal _ IHl /Forall_cons_iff [IHh IHt] /andP [Ha Hl].
+by rw (IHh _ _ Hal Ha) (IHl IHt Hl).
+Qed.
+
+Lemma otr_closedn_camlprim kn u op args :
+  Forall (fun a => (forall k t, otr Σ t a -> closedn k t -> closedL k a)) args ->
+  (forall k t, otr Σ t (Lcamlprim kn u op args) -> closedn k t -> closedL k (Lcamlprim kn u op args)).
+Proof.
+move=> IH k t /otr_Lcamlprim_inv [targs [Hr [_ [_ Hargs]]]] Ht /=.
+move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_mkApps => /andP [_].
+elim: Hargs IH => //= a l targs' ls Hal _ IHl /Forall_cons_iff [IHh IHt] /andP [Ha Hl].
+by rw (IHh _ _ Hal Ha) (IHl IHt Hl).
+Qed.
 
 (** Code for a term closed under [k] is closed under [k]. *)
 Lemma otr_closedn l : forall k t, otr Σ t l -> closedn k t -> closedL k l.
@@ -2336,6 +2547,8 @@ elim/lambda_ind_otr: l.
   move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_mkApps => /andP [_].
   elim: Hargs IH => //= a l targs' ls Hal _ IHl /Forall_cons_iff [IHh IHt] /andP [Ha Hl].
   by rw (IHh _ _ Hal Ha) (IHl IHt Hl).
+- exact: otr_closedn_parray.
+- exact: otr_closedn_camlprim.
 Qed.
 
 (** The compiled bodies of [ccode Σ] are closed: they are code for the
@@ -2366,7 +2579,8 @@ Arguments ear_sort_inst {G}. Arguments ear_inductive_inst {G}. Arguments ear_con
 Arguments ear_const_accu_inst {G}.
 Arguments ear_val {G}. Arguments ear_fix {G}. Arguments ear_proj {G}. Arguments ear_proj_accu {G}.
 Arguments ear_const {G}. Arguments ear_const_accu {G}. Arguments ear_uint {G}. Arguments ear_prim {G}.
-Arguments ear_prim_accu {G}. Arguments ear_args_nil {G}. Arguments ear_args_cons {G}. Arguments aar_exact {G}.
+Arguments ear_prim_accu {G}. Arguments ear_parray {G}. Arguments ear_camlprim {G}.
+Arguments ear_camlprim_accu {G}. Arguments ear_args_nil {G}. Arguments ear_args_cons {G}. Arguments aar_exact {G}.
 Arguments aar_partial {G}. Arguments aar_over {G}. Arguments aar_accu {G}. Arguments aar_fix_partial {G}.
 Arguments aar_fix_accu {G}. Arguments aar_fix_exact {G}. Arguments aar_fix_grab {G}. Arguments aar_fix_over {G}.
 Arguments ear_cofix {G}. Arguments ear_case_cofix_int {G}. Arguments ear_case_cofix_block {G}. Arguments ear_case_cofix_accu {G}.

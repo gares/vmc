@@ -32,7 +32,9 @@
     type, eta-convertible parameters, binder contexts equal up to names;
     [VmEtaSpine.em_frame_case_inst]: universe instances equal in the
     constraints). [em_frame_proj] ([VmEtaSpine.em_frame_proj_of_inv]: same
-    record type, hence the same projection for the same index). The
+    record type, hence the same projection for the same index).
+    [em_int_head] and [em_arr_head] ([em_arr_head_of_inv]) from
+    [eip_heads] on primitive types. The
     universe instances of constructors, matches and projections need
     non-cumulative inductive types ([VmInv.noncumul_inds]).
     The result is [eta_meta_of_inv]. *)
@@ -182,7 +184,7 @@ Proof.
   elim: n Γ Γ2 T1 T2 s1 s2 => [|n IH] Γ Γ2 T1 T2 s1 s2 Hn Hc H1 H2 [Hcv] Hp1 Hp2.
   all: have Hh := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc H1 H2 Hcv (redp_refl _ _ _) (redp_refl _ _ _)
          (prod_ind_head _ Hp1) (prod_ind_head _ Hp2).
-  all: inversion Hh as [na1 A1 B1 na2 A2 B2 [HA] HB|i u1 u2 args1 args2 _|k u1 u2 args1 args2 _ _];
+  all: inversion Hh as [na1 A1 B1 na2 A2 B2 [HA] HB|i u1 u2 args1 args2 _|k u1 u2 args1 args2 _ _ _];
     subst; try by move: Hp1; rw prod_ind_const.
   - by move: Hn; rw /=; lia.
   - by rw !prod_ind_ind_app //; exact: is_ind_app_mkApps_tInd.
@@ -227,6 +229,28 @@ Proof.
     + by move=> /eta_heads_ind [? [? [E _]]]; move: E => /(f_equal decompose_app); rw !decompose_app_mkApps.
 Qed.
 
+(** [em_arr_head]: two applied primitive types related by [eip_heads]
+    have equal instances in the constraints and eta-convertible
+    arguments. *)
+Lemma em_arr_head_of_inv Γ Γ2 T1 T2 s1 s2 karr u1 u2 A1 A2 :
+  ctx_etap Σ Γ Γ2 -> Σ ;;; Γ |-x T1 : tSort s1 -> Σ ;;; Γ2 |-x T2 : tSort s2 ->
+  Σ ;;; Γ |- T1 =ηp T2 -> Σ ;;; Γ |- T1 ⇝p* tApp (tConst karr [u1]) A1 ->
+  Σ ;;; Γ2 |- T2 ⇝p* tApp (tConst karr [u2]) A2 ->
+  primitive_constant Σ primArray = Some karr ->
+  compare_universe Σ Conv u1 u2 /\ ∥ Σ ;;; Γ |- A1 =ηp A2 ∥.
+Proof.
+  move=> Hc H1 H2 HT Hr1 Hr2 Hk.
+  have Ht u A : type_head Σ (mkApps (tConst karr [u]) [A])
+    by exact: (th_prim Σ karr [u] [A] (ex_intro _ primArray Hk)).
+  have := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc H1 H2 HT Hr1 Hr2 (Ht u1 A1) (Ht u2 A2).
+  move E1: (tApp (tConst karr [u1]) A1) => h1; move E2: (tApp (tConst karr [u2]) A2) => h2 H.
+  case: H E1 E2 => [? ? ? ? ? ? _ _|? ? ? ? ? _ _|k v1 v2 l1 l2 _ Hu Hl] //.
+  - by move/(f_equal decompose_app); rw decompose_app_mkApps.
+  - move=> /(f_equal decompose_app) + /(f_equal decompose_app).
+    rw (decompose_app_mkApps _ l1) // (decompose_app_mkApps _ l2) //= => -[_ E1 E3] [_ E2 E4].
+    by subst v1 v2 l1 l2; inversion Hu; inversion Hl; subst.
+Qed.
+
 (** ** [eta_meta] *)
 
 Theorem eta_meta_of_inv : clos_prod -> case_bodies_meta -> eta_meta Σ.
@@ -239,6 +263,7 @@ Proof.
   - exact: (em_frame_proj_of_inv Σ wfΣ HPT Hinv Hnc).
   - exact: em_prod_arity_of_inv.
   - exact: em_int_head_of_inv.
+  - exact: em_arr_head_of_inv.
 Qed.
 
 End Derive.

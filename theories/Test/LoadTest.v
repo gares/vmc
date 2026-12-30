@@ -14,7 +14,7 @@ From stdpp Require Import base relations.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytegen Emit Tests.
-From VMC.Repr Require Model ModelInt63.
+From VMC.Repr Require Model ModelInt63 ModelParrayStep.
 From VMC.Refine Require Import Repr SimSwitch Load.
 From VMC.Main Require Import Reentry.
 From Stdlib Require Import ssreflect.
@@ -42,20 +42,22 @@ Definition returns (P : program) (fvs : list value) (v : value) : Prop :=
   exists gdp σ0 σ1 r m,
     repr_state acc fw_nat no_cells σ0 (init_state fvs) /\
     repr_gd (pg_globals P) acc fw_nat gdp no_cells (Model.st_heap σ0) /\
-    rtc (ModelInt63.vm_step_pi (pg_code P) acc gdp) σ0 σ1 /\
+    rtc (ModelParrayStep.vm_step_pa (pg_code P) (clit (pg_code P)) acc gdp) σ0 σ1 /\
     Model.final (pg_code P) σ1 r /\ repr_val acc fw_nat m (Model.st_heap σ1) v r.
 
 (** The two computations, for [load_run]. *)
 Definition returnsb (fuel : nat) (P : program) (fvs : list value) : option value :=
-  if load_check fw_nat (pg_code P) (pg_globals P) (accumulate_pos P) (env_of fvs)
+  if load_check fw_nat (pg_code P) (pg_globals P) (accumulate_pos P) (env_of fvs) &&
+     (if clit (pg_code P) is [] then true else false)
   then option_map st_accu (run_check fuel (pg_code P) (pg_globals P) (init_state fvs))
   else None.
 
 Lemma returnsb_ok fuel P fvs v : returnsb fuel P fvs = Some v -> returns P fvs v.
 Proof.
-rw /returnsb. case Hl: load_check => //. case Hr: run_check => [s|] //= [<-].
+rw /returnsb. case Hl: load_check => //. case Hc: (clit (pg_code P)) => [|? ?] //=.
+case Hr: run_check => [s|] //= [<-].
 have [gdp [σ0 [σ1 [r [m [[Hs0 [Hgd _]] [Hrun [Hfin [Hv _]]]]]]]]] :=
-  load_run _ _ _ fw_nat 0 _ _ _ Hl Hr.
+  load_run _ _ _ fw_nat 0 _ _ _ Hc Hl Hr.
 by exists gdp, σ0, σ1, r, m.
 Qed.
 

@@ -351,10 +351,11 @@ Qed.
 
 Lemma eq_mkApps_const_l {Σ : global_env} cu cs pb k u args t :
   eq_term_upto_univ Σ cu cs pb (mkApps (tConst k u) args) t ->
-  ∑ u' args', (t = mkApps (tConst k u') args') × All2 (eq_term_upto_univ Σ cu cs Conv) args args'.
+  ∑ u' args', [× t = mkApps (tConst k u') args', cmp_universe_instance (cu Conv) u u' &
+    All2 (eq_term_upto_univ Σ cu cs Conv) args args'].
 Proof.
   move/eq_term_upto_univ_mkApps_l_inv => [u0 [l [[h1 h2] ->]]].
-  have [u' [-> _]] := eq_napp_const_l _ _ _ _ _ _ _ _ h1.
+  have [u' [-> hu]] := eq_napp_const_l _ _ _ _ _ _ _ _ h1.
   by exists u', l.
 Qed.
 
@@ -428,12 +429,12 @@ Proof.
       (open_mkApps_inv _ _ _ o2) (noevar_mkApps_args _ _ n1) (noevar_mkApps_args _ _ n2) ha1 ha2 he).
   - have [u' [args' [E _ _]]] := eq_mkApps_ind_l _ _ _ _ _ _ _ _ e.
     by case: (mkApps_tInd_not_tConst _ _ _ _ _ _ (esym E)).
-  - have [u' [args' [E _]]] := eq_mkApps_const_l _ _ _ _ _ _ _ e.
+  - have [u' [args' [E _ _]]] := eq_mkApps_const_l _ _ _ _ _ _ _ e.
     by case: (mkApps_tConst_not_prod _ _ _ _ _ _ (esym E)).
-  - have [u' [args' [E _]]] := eq_mkApps_const_l _ _ _ _ _ _ _ e.
+  - have [u' [args' [E _ _]]] := eq_mkApps_const_l _ _ _ _ _ _ _ e.
     by case: (mkApps_tInd_not_tConst _ _ _ _ _ _ E).
-  - have [u' [args' [E he]]] := eq_mkApps_const_l _ _ _ _ _ _ _ e.
-    move: E => /mkApps_eq_inj /(_ isT isT) [[ek _] ea]; subst k2 args2'.
+  - have [u' [args' [E hu he]]] := eq_mkApps_const_l _ _ _ _ _ _ _ e.
+    move: E => /mkApps_eq_inj /(_ isT isT) [[ek eu] ea]; subst k2 u2 args2'.
     apply: ehx_prim => //.
     exact: (args_convηx HR Σ Γ _ _ _ _ hE hΓ hnΓ (open_mkApps_inv _ _ _ o1)
       (open_mkApps_inv _ _ _ o2) (noevar_mkApps_args _ _ n1) (noevar_mkApps_args _ _ n2) ha1 ha2 he).

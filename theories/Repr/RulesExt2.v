@@ -410,10 +410,10 @@ Ltac vg_handler :=
   vm_gap_total_lookups_rewrite;
   lazymatch goal with
   | |- handler_x _ APPTERM _ _ =>
-      apply: hx_appterm_lookup; [lia|eassumption|vm_lookup_lia|lia|lia|lia|eassumption|eassumption|lia]
-  | |- handler_x _ PUSHFIELDS _ _ => apply: hx_pushfields_lookup; [lia|eassumption|lia|eassumption|lia]
+      apply: hx_appterm_lookup; [lia|eassumption|vm_lookup_lia|lia|lia|lia|eassumption|eassumption|eassumption|lia]
+  | |- handler_x _ PUSHFIELDS _ _ => apply: hx_pushfields_lookup; [lia|eassumption|lia|eassumption|eassumption|lia]
   | |- handler_x _ RESTART _ _ =>
-      apply: hx_restart_env; [eassumption|vm_gap_lia|vm_lookup_lia|vm_env_fields_rewrite; lia]
+      apply: hx_restart_env; [eassumption|eassumption|vm_gap_lia|vm_lookup_lia|vm_env_fields_rewrite; lia]
   | |- handler_x _ PUSHACCMANY _ _ =>
       apply: hx_pushaccmany_lookup; [lia|eassumption|vm_lookup_lia|lia|lia|lia|];
       apply: VMC.Util.StdppLists.lookup_total_eq_Some; vm_gap_lia

@@ -30,18 +30,18 @@ Context `{PT : prim_table}.
 
 (** ** Opcodes read through [is_op] *)
 
-Lemma operand_fetch (c : list Z) q : Model.operand c q = Machine.fetch c q.
+Lemma operand_fetch (c : Machine.code) q : Model.operand (Machine.cwords c) q = Machine.fetch c q.
 Proof.
 rw /Model.operand /Machine.fetch; case: (Z.ltb_spec q 0) => Hq.
 - by rw stdpp.decidable.bool_decide_false //; lia.
 - rw stdpp.decidable.bool_decide_true //.
-  by elim: c (Z.to_nat q) => [|x l IH] [|n] //=.
+  by elim: (Machine.cwords c) (Z.to_nat q) => [|x l IH] [|n] //=.
 Qed.
 
-Lemma is_op_fetch c q o : is_op c q o = true <-> Machine.fetch c q = Some (op o).
+Lemma is_op_fetch (c : Machine.code) q o : is_op c q o = true <-> Machine.fetch c q = Some (op o).
 Proof. by rw /is_op operand_fetch stdpp.decidable.bool_decide_eq_true. Qed.
 
-Lemma is_op_fetch_false c q o o' :
+Lemma is_op_fetch_false (c : Machine.code) q o o' :
   Machine.fetch c q = Some (op o) -> o <> o' -> is_op c q o' = false.
 Proof.
 move=> Hf Hne; case E: (is_op c q o') => //; move: E => /is_op_fetch.
@@ -49,7 +49,7 @@ by rw Hf => -[] /op_inj.
 Qed.
 
 (** The code of a function slot ([Sim.vr_slot]): MAKEACCU and its operand. *)
-Lemma decode_makeaccu c p n q :
+Lemma decode_makeaccu (c : Machine.code) p n q :
   Machine.decode c (Values.Cpos p) = Some (Machine.Imakeaccu n, q) ->
   Machine.fetch c p = Some (op MAKEACCU) /\ Machine.fetch_count c (p + 1) = Some n.
 Proof.
@@ -71,7 +71,7 @@ Definition entry_free (c : list Z) (q : Z) : Prop :=
   is_op c q RESTART = false /\ is_op c q GRAB = false /\ is_op c q GRABREC = false /\
   is_op c q ACCUMULATE = false /\ is_op c q MAKEACCU = false.
 
-Lemma entry_free_closure c q sz :
+Lemma entry_free_closure (c : Machine.code) q sz :
   entry_free c q ->
   is_accumulate c q = false /\ kind_of_closure c q = VCfun /\ closure_arity c q sz = Some 1%Z.
 Proof.
@@ -80,13 +80,13 @@ rw /is_accumulate /kind_of_closure /closure_arity Ha Hg Hr; cbv beta iota zeta.
 by rw Hgr Hm.
 Qed.
 
-Lemma fetch_entry_free c q o :
+Lemma fetch_entry_free (c : Machine.code) q o :
   Machine.fetch c q = Some (op o) ->
   o <> RESTART -> o <> GRAB -> o <> GRABREC -> o <> ACCUMULATE -> o <> MAKEACCU ->
   entry_free c q.
 Proof. by move=> Hf *; do !split; apply: is_op_fetch_false Hf _. Qed.
 
-Lemma decode_entry_free c q d p :
+Lemma decode_entry_free (c : Machine.code) q d p :
   Machine.decode c (Values.Cpos q) = Some (d, p) ->
   d <> Machine.Irestart -> d <> Machine.Iaccumulate ->
   (forall n, d <> Machine.Igrab n) -> (forall n, d <> Machine.Igrabneg n) ->
@@ -123,10 +123,10 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       match cs with Const_b0 _ => False | _ => True end) \/
     (forall cs, i = Kconst cs -> exists t, cs = Const_b0 t).
   clear Eg; case: i {Hi} => //; try by (right => ? ?; discriminate).
-  case=> [t|s0|ind|v|ui|uu];
+  case=> [t|s0|ind|v|ui|uu|bs];
     [right => cs [<-]; by exists t|left; by eexists|left; by eexists|left; by eexists
-    |left; by eexists|left; by eexists].
-- subst i; case: cs Hcs {Hi} => // [s0|ind|v|ui|uu] _ /SimEmit.placed_app [Hpl _].
+    |left; by eexists|left; by eexists|left; by eexists].
+- subst i; case: cs Hcs {Hi} => // [s0|ind|v|ui|uu|bs] _ /SimEmit.placed_app [Hpl _].
   all: have [id [_ Hd]] := SimEmit.decode_getglobal ge c gd lpos _ _ Hpl.
   all: exact: decode_entry_free Hd _ _ _ _ _ _.
 - case Ecr: (if i is Kclosurerec _ _ _ _ then true else false).
@@ -146,8 +146,9 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       (forall n, d <> Machine.Imakeaccu n).
     destruct i; try (by []); try (by discriminate Eg); try (by discriminate Ecc);
       try (eexists; by repeat split).
-    case: c0 Hi Hnc => [k'|s0|ind|v|ui|uu] /= Hk Hnc;
+    case: c0 Hi Hnc => [k'|s0|ind|v|ui|uu|bs] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
+      |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec

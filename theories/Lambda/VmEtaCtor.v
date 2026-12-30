@@ -158,7 +158,7 @@ have Heh := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc Hs1 Hs2 HT
 have [Ei Hl] : i1 = i2 /\ Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηp a2 ∥) l1' l2'.
 { move: Heh; move E1: (mkApps (tInd i1 u1') l1') => h1.
   move E2: (mkApps (tInd i2 u2') l2') => h2 Heh.
-  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 _ Ha|? ? ? ? ? _ _].
+  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 _ Ha|? ? ? ? ? _ _ _].
   - by move/(f_equal decompose_app); rw decompose_app_mkApps.
   - by move=> /mkApps_eq_inj [//|//|[-> _] ->] /mkApps_eq_inj [//|//|[-> _] ->].
   - by move/(f_equal decompose_app); rw !decompose_app_mkApps. }
@@ -208,7 +208,7 @@ have Heh := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc Hs1 Hs2 HT
 have [Ei Hu] : i1 = i2 /\ ind_inst_rel Σ i1 u1' u2'.
 { move: Heh; move E1: (mkApps (tInd i1 u1') l1') => h1.
   move E2: (mkApps (tInd i2 u2') l2') => h2 Heh.
-  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 Hu _|? ? ? ? ? _ _].
+  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 Hu _|? ? ? ? ? _ _ _].
   - by move/(f_equal decompose_app); rw decompose_app_mkApps.
   - by move=> /mkApps_eq_inj [//|//|[-> ->] _] /mkApps_eq_inj [//|//|[-> ->] _].
   - by move/(f_equal decompose_app); rw !decompose_app_mkApps. }

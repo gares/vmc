@@ -32,7 +32,7 @@
     forcing a cofixpoint jumps to the code of the closure in its atom. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
-From VMC.Machine Require Import Opcodes Values Machine Capacity StackCheck.
+From VMC.Machine Require Import Opcodes Values PrimArray Machine Capacity StackCheck.
 From VMC.Util Require Import ListsStd.
 Import ListNotations.
 
@@ -53,6 +53,7 @@ Fixpoint vb (v : value) : bool :=
   | Vinfix cps fs _ => forallb cp_ok cps && forallb vb fs
   | Vcode cp => cp_ok cp
   | Vcodes cps => forallb cp_ok cps
+  | Varray es d => forallb vb es && vb d
   | _ => true
   end.
 
@@ -94,6 +95,7 @@ Definition lcheck (gd : list value) (c : code) (q : Z) : Prop :=
         0 <= nc /\ 0 <= nb /\ (forall w, fetch c (q + 1) = Some w -> 0 <= w) /\
         forall j ofs, 0 <= j < nc + nb -> fetch c (p' + j) = Some ofs -> B (p' + ofs)
     | Ibranch lbl => B lbl
+    | Icamlcall _ lbl _ => B p' /\ B lbl
     | Iclosurerec _ _ tl lbls | Iclosurecofix _ _ tl lbls => B p' /\ forallb B tl /\ forallb B lbls
     | Imakeswitchblock tl sl an _ => B p' /\ B tl /\ B sl /\ annot_ok gd an
     | Igrabrec n => 1 <= q /\ B p' /\ B (p' + 1) /\ (n <> 0%nat -> B (p' - 3))
@@ -166,7 +168,7 @@ Proof. move=> /pop_frame_inv -> /= /andP [Hra /andP [He Hs]]. done. Qed.
 Lemma sfield_vb σ v n w : forallb cb σ -> vb v -> sfield σ v n = Some w -> vb w.
 Proof.
 move=> /forallb_forall Hσ.
-case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_vb Hv.
+case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn|? ?|?] Hv; try exact: field_vb Hv.
 move=> /=. case E: nth_error => [cl|] //.
 move: (Hσ _ (nth_error_In _ _ E)) => /andP [Hat Hargs].
 case: n => [|[|n]] // => [[<-]//|E'].
@@ -216,10 +218,23 @@ destruct o; cbn iota beta zeta;
          | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         | |- context [if ?b then _ else _] => destruct b
          end;
   move=> H; try discriminate H; case: H => <- <- _.
 have Hm : 0 <= z mod 2 ^ 32 by apply: (proj1 (Z.mod_pos_bound _ _ _)); lia.
 split; [exact/Z.shiftr_nonneg | apply/Z.land_nonneg; by left].
+Qed.
+
+(** The result of an OCaml call on arrays has no code pointer that its
+    arguments do not have. *)
+Lemma arr_exec_vb op args r : forallb vb args -> arr_exec op args = Some r -> vb r.
+Proof.
+move=> /forallb_forall H. apply: (arr_exec_pres (fun v => vb v)).
+- by move=> es d /Forall_forall Hes Hd /=; rw Hd andbT; apply/forallb_forall.
+- by move=> es d /= /andP [/forallb_forall Hes Hd]; split => //; apply/Forall_forall.
+- by [].
+- by move=> fs /= /forallb_forall Hfs; apply/Forall_forall.
+- exact/Forall_forall.
 Qed.
 
 (** ** One step *)
@@ -522,6 +537,21 @@ case: i Hd Hex Hok => /=.
   apply/forallb_forall => x /(subst_inst_levels_in _ _ _ _ Er) [] Hx.
   + exact: (proj1 (forallb_forall _ _) Hli _ Hx).
   + exact: (proj1 (forallb_forall _ _) Hlu _ Hx).
+(* Icamlcall: the jump keeps the state; the result of the call is made of
+   the arguments and of integers *)
+- move=> k lbl n Hd. case Ep: pop_vals => [[ys sp1]|] //.
+  case: (pop_vals_inv _ _ _ _ Ep) => Esp _. subst sp. clear Ep.
+  case: ifP => _.
+  + by case=> <- [_ Hl]; constructor=> //=; rw Ha.
+  + case Eg: nth_error => [g|] //; case: g Eg => // op Eg. case: Nat.eqb => //.
+    case Er: arr_exec => [r0|] // [<-] [Hok _].
+    move: Hs. rw ibs_vals => /andP [Hys Hs].
+    constructor=> //=. apply: arr_exec_vb Er. by rw /= Ha Hys.
+(* Imkparray *)
+- move=> Hd Hx Hok.
+  case: accu Ha Hx => // - [] // [|v [|d [|]]] //=; case: v => // - [] // es.
+  rw !andbT => /andP [Hes Hd'] [<-]. constructor=> //=.
+  by move: Hes => /= ->; rw Hd'.
 (* Istop *)
 - done.
 Qed.
@@ -562,6 +592,7 @@ elim/value_ind: v => //=.
 - by case.
 - move=> cps fs IH i /andP [Hc H]. apply/andP. split; last exact: vbs_mono.
   exact: Hcps.
+- move=> es IH d IHd /andP [H1 H2]. by rw (vbs_mono _ _ IH H1) (IHd H2).
 Qed.
 
 (** A value with no pointer into the code passes the stack check. *)
@@ -574,6 +605,7 @@ elim/value_ind: v => //=.
 - by move=> [q|] info fs IH //=; exact: Hl _ IH.
 - move=> cps fs IH i /andP [Hc H]; apply/andP; split; last exact: Hl _ IH H.
   by elim: cps Hc => [|[q|] cps IHc] //=.
+- by move=> es IH d IHd /andP [H1 H2]; rw (Hl _ IH H1) (IHd H2).
 Qed.
 
 Lemma cb_mono (B : Z -> bool) cl : cb (fun _ => false) cl -> cb B cl.
@@ -615,6 +647,7 @@ have Hc cps : forallb (cp_ok B) cps -> forallb (code_ok T) cps.
 elim/value_ind: v => //=.
 - move=> cp info fs IH /andP [/code_ok_of_cp -> H]. exact: Hl _ IH H.
 - move=> cps fs IH i /andP [/Hc -> H]. exact: Hl _ IH H.
+- by move=> es IH d IHd /andP [H1 H2]; rw (Hl _ IH H1) (IHd H2).
 Qed.
 
 Lemma item_ok_of_ib it : ib B it -> item_ok T it.

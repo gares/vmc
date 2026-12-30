@@ -51,7 +51,7 @@ From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Machine Require CodeBound Dyn.
 From Stdlib Require Uint63.
-From VMC.Spec Require Import PrimRed.
+From VMC.Spec Require Import PrimRed ArrOps.
 From VMC.Lambda Require Import Syntax Ctable.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit FastEmit SimEmit SimCompile SimLabels Sim SimProgram.
@@ -93,6 +93,8 @@ Fixpoint eqb_val (v w : value) : bool :=
   | Vcodes cps, Vcodes cps' => eqb_list eqb_codeptr cps cps'
   | Vref l, Vref l' => l =? l'
   | Vextra n, Vextra n' => n =? n'
+  | Varray es d, Varray es' d' => eqb_list eqb_val es es' && eqb_val d d'
+  | Vcamlprim o, Vcamlprim o' => arr_op_eqb o o'
   | _, _ => false
   end.
 
@@ -107,8 +109,8 @@ Proof.
 have Hl : forall fs fs', Forall (fun x => forall y, eqb_val x y -> x = y) fs ->
     eqb_list eqb_val fs fs' -> fs = fs'.
 { move=> fs fs' H; elim: H fs' => [|x l Hx _ IH] [|y fs'] //= /andP [/Hx -> /IH ->] //. }
-destruct v as [a|t fs|p i fs|p|p|k|cps fs i|cps|l|n];
-  destruct w as [a'|t' fs'|p' i' fs'|p'|p'|k'|cps' fs' i'|cps'|l'|n'];
+destruct v as [a|t fs|p i fs|p|p|k|cps fs i|cps|l|n|es d|op];
+  destruct w as [a'|t' fs'|p' i' fs'|p'|p'|k'|cps' fs' i'|cps'|l'|n'|es' d'|op'];
   move=> //= H.
 - by rw (Uint63.eqb_correct _ _ H).
 - move/andP: H => [/Z.eqb_eq -> H]; congr Vblock; apply: Hl H.
@@ -123,6 +125,9 @@ destruct v as [a|t fs|p i fs|p|p|k|cps fs i|cps|l|n];
 - by rw (eqb_codeptrs_eq _ _ H).
 - by move/Nat.eqb_eq: H => ->.
 - by move/Nat.eqb_eq: H => ->.
+- move/andP: H => [H /eqb_val_eq ->]; congr Varray; apply: Hl H.
+  by clear -eqb_val_eq; induction es; constructor; auto.
+- by move/arr_op_eqb_spec: H => ->.
 Qed.
 
 (** ** Tables of compiled constants as lists
@@ -296,7 +301,8 @@ Definition load_vals (fuel : nat) (ge0 : glob_env) (tab : ctab) (lam : lambda)
   let ge := link_env ge0 tab [] in
   let segs := image_segments ge lam in
   let '(code, relocs) := to_memory_fast segs in
-  load_from fuel (code ++ static_code (max_saved segs) (ge_makeaccu ge)) relocs (globals ge relocs)
+  load_from fuel (mkCode (code ++ static_code (max_saved segs) (ge_makeaccu ge)) (lit_table segs)) relocs
+    (globals ge relocs)
     (combine (map (fun kb => kb.1.1) (links tab)) (image_starts ge lam)) [].
 
 (** ** The checks *)
@@ -629,8 +635,9 @@ Proof.
 move=> Hwf Hwfl Hlk Hlp Hax Hev Hr P.
 have Hpl : placed ge (pg_code P) (pg_globals P) (prog_lpos ge lam) 0 (prog_items ge lam).
 { rw /P /compile_program; case Em: to_memory => [code relocs] /=.
-  have := image_placed ge lam ak _ _ _ Hwf Hwfl Em.
-  exact: placed_prefix (ex_intro _ (static_code _ _) erefl) (prefix_refl _). }
+  have Hp := image_placed ge lam ak _ _ _ Hwf Hwfl Em.
+  apply: (placed_prefix _ (mkCode code (image_lit ge lam)) _ _ _ _ _ _ _ _ (prefix_refl _) Hp) => //.
+  by eexists. }
 move: Hpl; rw prog_items_app => /placed_app [_]; rw Z.add_0_l => /link_starts_placed Hpl.
 have Hpoly : forall kn nu m b, G kn = Some (BCdefined_poly nu m b) -> 0 < nu ->
     exists lbl, ge_const_val ge kn = Vclos (Cpos (prog_lpos ge lam lbl)) closure_info [] /\

@@ -158,11 +158,12 @@ Lemma ran1 : exists σ1 r m',
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
 refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge1 P1 ring_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
-  eq_refl _ tab_ok _ link1 load1 _ _ eq_refl).
+  eq_refl _ tab_ok _ link1 load1 _ _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
 - exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ (Some s1)).
+- vm_cast_no_check (@eq_refl _ true).
 Qed.
 
 Lemma ran2 : exists σ1 r m',
@@ -170,11 +171,12 @@ Lemma ran2 : exists σ1 r m',
   Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
 refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
-  eq_refl _ tab_ok _ link2 load2 _ _ eq_refl).
+  eq_refl _ tab_ok _ link2 load2 _ _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
 - exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ (Some s2)).
+- vm_cast_no_check (@eq_refl _ true).
 Qed.
 
 (** *** The hypotheses on the environment *)
@@ -324,9 +326,9 @@ Definition P2 : program := compile_program_fast ge2 lam2.
 Definition mem1 := Eval vm_compute in Load.load_mem (accumulate_pos P1) fw (pg_globals P1) M (Vint 0).
 Definition mem2 := Eval vm_compute in Load.load_mem (accumulate_pos P2) fw (pg_globals P2) M (Vint 0).
 Definition fin1 : Model.state := Eval vm_compute in
-  get mem1.2 (Exec.exec_run (pg_code P1) (accumulate_pos P1) mem1.1 fuel mem1.2).
+  get mem1.2 (Exec.exec_run (pg_code P1) (Machine.clit (pg_code P1)) (accumulate_pos P1) mem1.1 fuel mem1.2).
 Definition fin2 : Model.state := Eval vm_compute in
-  get mem2.2 (Exec.exec_run (pg_code P2) (accumulate_pos P2) mem2.1 fuel mem2.2).
+  get mem2.2 (Exec.exec_run (pg_code P2) (Machine.clit (pg_code P2)) (accumulate_pos P2) mem2.1 fuel mem2.2).
 
 Definition R1 : rside := mk_rside lam1 ak (accumulate_pos P1) fw mem1.1 (stop_pos P1) (popstop_pos P1).
 Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_pos P2) (popstop_pos P2).
@@ -614,11 +616,12 @@ Lemma ran1 : exists σ1 r m',
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
 refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge1 P1 cf_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
-  eq_refl _ tab_ok _ link1 load1 _ _ eq_refl).
+  eq_refl _ tab_ok _ link1 load1 _ _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
 - exact: surjective_pairing.
 - exact: run1.
+- vm_cast_no_check (@eq_refl _ true).
 Qed.
 
 Lemma ran2 : exists σ1 r m',
@@ -626,11 +629,12 @@ Lemma ran2 : exists σ1 r m',
   Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
 refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
-  eq_refl _ tab_ok _ link2 load2 _ _ eq_refl).
+  eq_refl _ tab_ok _ link2 load2 _ _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
 - exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ (Some s2)).
+- vm_cast_no_check (@eq_refl _ true).
 Qed.
 
 (** *** The hypotheses on the environment *)

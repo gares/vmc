@@ -1345,6 +1345,62 @@ Section code.
     )%E
   |}.
 
+  (* Definition of function [dispatch_parray]. *)
+  Definition impl_dispatch_parray (global_rocq_bad_opcode global_step_CHECKCAMLCALL1 global_step_CHECKCAMLCALL2 global_step_CHECKCAMLCALL2_1 global_step_CHECKCAMLCALL3_1 : loc): function := {|
+    f_args := [
+      ("s", void*);
+      ("op", it_layout i32)
+    ];
+    f_local_vars := [
+    ];
+    f_init := "#0";
+    f_code := (
+      <[ "#0" :=
+        Switch i32
+          (use{IntOp i32} ("op"))
+          (
+            <[ 135 := 0%nat ]> $
+            <[ 136 := 1%nat ]> $
+            <[ 137 := 2%nat ]> $
+            <[ 139 := 3%nat ]> ∅
+          )
+          (
+            (Goto "#2") ::
+            (Goto "#3") ::
+            (Goto "#4") ::
+            (Goto "#5") :: []
+          )
+          (Goto "#6")
+      ]> $
+      <[ "#1" :=
+        Return (VOID)
+      ]> $
+      <[ "#2" :=
+        expr: (Call (global_step_CHECKCAMLCALL2_1) [@{expr} use{PtrOp} ("s") ]) ;
+        Goto "#1"
+      ]> $
+      <[ "#3" :=
+        expr: (Call (global_step_CHECKCAMLCALL1) [@{expr} use{PtrOp} ("s") ]) ;
+        Goto "#1"
+      ]> $
+      <[ "#4" :=
+        expr: (Call (global_step_CHECKCAMLCALL2) [@{expr} use{PtrOp} ("s") ]) ;
+        Goto "#1"
+      ]> $
+      <[ "#5" :=
+        expr: (Call (global_step_CHECKCAMLCALL3_1) [@{expr} use{PtrOp} ("s") ]) ;
+        Goto "#1"
+      ]> $
+      <[ "#6" :=
+        expr: (Call (global_rocq_bad_opcode) [@{expr}  ]) ;
+        Goto "#1"
+      ]> $
+      <[ "#7" :=
+        Goto "#1"
+      ]> $∅
+    )%E
+  |}.
+
   (* Definition of function [dispatch_int63_a]. *)
   Definition impl_dispatch_int63_a (global_dispatch_int63_1 global_dispatch_int63_2 : loc): function := {|
     f_args := [
@@ -1406,7 +1462,7 @@ Section code.
   |}.
 
   (* Definition of function [dispatch_int63_c]. *)
-  Definition impl_dispatch_int63_c (global_dispatch_int63_5 global_dispatch_int63_6 : loc): function := {|
+  Definition impl_dispatch_int63_c (global_dispatch_int63_5 global_dispatch_int63_6 global_dispatch_parray : loc): function := {|
     f_args := [
       ("s", void*);
       ("op", it_layout i32)
@@ -1428,7 +1484,19 @@ Section code.
         Return (VOID)
       ]> $
       <[ "#2" :=
+        if{IntOp i32, None}: (use{IntOp i32} ("op")) ≤{IntOp i32, IntOp i32, i32} (i2v 113 i32)
+        then
+        Goto "#3"
+        else
+        Goto "#4"
+      ]> $
+      <[ "#3" :=
         expr: (Call (global_dispatch_int63_6) [@{expr} use{PtrOp} ("s") ;
+        use{IntOp i32} ("op") ]) ;
+        Return (VOID)
+      ]> $
+      <[ "#4" :=
+        expr: (Call (global_dispatch_parray) [@{expr} use{PtrOp} ("s") ;
         use{IntOp i32} ("op") ]) ;
         Return (VOID)
       ]> $∅

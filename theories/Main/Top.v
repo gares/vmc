@@ -11,7 +11,8 @@
     verified C interpreter until it returns a word. If the conversion test
     for [pb] on the two returned words answers yes, then [t1] and [t2] are
     related in MetaRocq extended with eta and with the reduction of the
-    primitive integer operations: [pbηp pb] (Spec/PrimRed.v), that is
+    primitive operations on integers and arrays: [pbηp pb]
+    (Spec/PrimRed.v), that is
     [=ηp] (convertible, Spec/ConvEta.v, with [⇝p*] steps) for [Conv],
     [≤ηp] (cumulativity, Spec/CumulEta.v) for [Cumul]. These relations do
     not compare relevance annotations (of binders, and [ci_relevance]),
@@ -30,25 +31,30 @@
     ([rocq_interprete_slice] in c/src/vm_loop.c): if it returns, its
     postcondition gives an L3 run ([vr_run]) to a final state with the
     result ([vr_final]). [vr_run] is a run of the machine with the
-    cofixpoint and primitive integer handlers ([ModelInt63.vm_step_pi]),
-    the machine the C loop is verified against (Repr/LoopInt63.v); a run
-    of the machine without them ([Model.vm_step_full]) is one too
-    ([ModelCofix.rtc_vm_step_full_co], [ModelInt63.rtc_vm_step_co_pi]). The conversion test enters through its model on
+    handlers of cofixpoints, primitive integers and primitive arrays
+    ([ModelParrayStep.vm_step_pa], with the ghost table [clit] of the
+    array literals of the code), the machine the C loop is verified
+    against. The conversion test enters through its model on
     words ([ConvL3.conv3], the model of kernel/vconv.ml). Each time the
     test re-enters the machine, that re-entry is an L3 run too.
 
     ** Not part of this theorem
 
-    - Calling the C loop needs its precondition [ModelInt63.vm_safe_pi].
+    - Calling the C loop needs its precondition [ModelParrayStep.vm_safe_pa].
       [Main.side_pre_pi] proves it for a loaded compiled program, from
       decidable static checks on the bytecode and L1 termination;
       VmSafeConv.v proves it at the re-entries of the conversion test.
     - The trusted base checked by scripts/assumptions.sh: MetaRocq's
       guard-condition axioms, functional extensionality, and the axioms of
       the primitive types (Rocq's [Uint63Axioms], used by the
-      specification of the primitive integer operations, Spec/PrimOps.v).
+      specification of the primitive integer operations, Spec/PrimOps.v;
+      the array operations are specified on lists, Spec/ArrOps.v).
+    - That the OCaml functions of [Parray] called by the array handlers
+      compute the operations of Spec/ArrOps.v, and the memory of the
+      array handles (Repr/ModelParray.v; README.theorems.md, "What is
+      trusted").
     - The metatheory of PCUIC extended with the reduction of the
-      primitive integer operations (Spec/RewMeta.v): MetaRocq's lemmas
+      primitive operations (Spec/RewMeta.v): MetaRocq's lemmas
       restated for the extended typing [typing_x]. They are proved from
       the conditions on the rules, [RewPrim.prim_rules_ok]
       (Spec/RewMetaProved.v: inversions, weakening, substitution,
@@ -91,7 +97,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Emit Bytegen SimCompile Sim SimProgram.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Lambda Require Import Translate Optimize Denote Ctable CtableSound VmInv Conv.
@@ -128,8 +134,9 @@ Context {cf : checker_flags}.
 Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t : term)
     (R : rside) (σ0 σ1 : Model.state) (r : Model.word) : Prop := {
   (** Translation: [t] is in the supported fragment (primitive
-      integers and the 30 integer operations of [PrimOps.prim_op], no
-      floats, arrays or strings), and
+      integers and arrays, the 30 integer operations of
+      [PrimOps.prim_op] and the six array operations of [ArrOps]; no
+      floats or strings), and
       [rs_lam R] is the lambda code that the VM compiles for it (genlambda
       and its optimisation, Lambda/Translate.v), cofixpoints included.
       Constants are translated against the table [ccode Σ] of their
@@ -172,9 +179,10 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
         VM, not OCaml data ([const_gd_ok]). *)
   vr_side : side_ok ge D (ccode Σ) R;
   (** The C call returned: the postcondition of [rocq_interprete_slice]
-      (c/src/vm_loop.c) is an L3 run of the verified handlers and
+      (c/src/vm_loop.c), with the ghost table of array literals
+      [lit := clit] of the code, is an L3 run of the verified handlers and
       garbage collections from [σ0] to [σ1], where STOP returns [r]. *)
-  vr_run : relations.rtc (ModelInt63.vm_step_pi (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
+  vr_run : relations.rtc (ModelParrayStep.vm_step_pa (pg_code (rs_P ge R)) (Machine.clit (pg_code (rs_P ge R))) (rs_acc R) (rs_gdp R)) σ0 σ1;
   vr_final : Model.final (pg_code (rs_P ge R)) σ1 r;
   (** The code is compiled in the mode of the main program
       ([~uinstance:Global], vmbytegen.ml): the universe variables of the
@@ -216,7 +224,8 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
         does not constrain the retroknowledge. A registered type may be
         undeclared, as in the environments MetaRocq quotes: it is then
         neither typable nor unfoldable. It gives the inversion
-        lemmas for conversion with eta and the integer rules
+        lemmas for conversion with eta and the rules of the primitive
+        operations
         ([RewMeta.eta_inv_x], proved in Spec/EtaInvFinal.v). *)
     (Hpc : prim_consts_wf Σ)
     (** The compiler environment of each side uses [Σ]'s constructor
@@ -232,7 +241,7 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
         Eq, Lt, Gt). A table without operation agrees with any [Σ]. *)
     (Hprims : prim_table_wf Σ)
     (** MetaRocq's guard axioms, restated for the typing extended with
-        the rules of the primitive integer operations (Spec/RewMeta.v):
+        the rules of the primitive operations (Spec/RewMeta.v):
         stability of the guard under instantiation, context cumulativity
         and a reduction step of the fixpoint. *)
     (HRG : rew_guard prim_rules)
@@ -302,7 +311,8 @@ Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : 
         does not constrain the retroknowledge. A registered type may be
         undeclared, as in the environments MetaRocq quotes: it is then
         neither typable nor unfoldable. It gives the inversion
-        lemmas for conversion with eta and the integer rules
+        lemmas for conversion with eta and the rules of the primitive
+        operations
         ([RewMeta.eta_inv_x], proved in Spec/EtaInvFinal.v). *)
     (Hpc : prim_consts_wf Σ)
     (** The compiler environment of each side uses [Σ]'s constructor
@@ -318,7 +328,7 @@ Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : 
         Eq, Lt, Gt). A table without operation agrees with any [Σ]. *)
     (Hprims : prim_table_wf Σ)
     (** MetaRocq's guard axioms, restated for the typing extended with
-        the rules of the primitive integer operations (Spec/RewMeta.v):
+        the rules of the primitive operations (Spec/RewMeta.v):
         stability of the guard under instantiation, context cumulativity
         and a reduction step of the fixpoint. *)
     (HRG : rew_guard prim_rules)

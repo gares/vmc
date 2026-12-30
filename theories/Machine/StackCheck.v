@@ -48,6 +48,9 @@
       checked for [n = 0], when this case cannot happen); with an
       accumulator as recursive argument it returns like ACCUMULATE, with a
       closure of the RESTART at [p'] (an entry).
+    - Array calls (CHECKCAMLCALL1 to 3_1): pop their stack arguments, with one
+      free word for [env]; the fallback label is a branch at the same height.
+    - Array literals ([Imkparray]): straight-line, they push nothing.
 
     [need_table] computes a table by backward sweeps over the code (a
     position's needs from those of its successors, mostly after it in the
@@ -107,7 +110,7 @@
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Spec Require Import PrimOps.
-From VMC.Machine Require Import Opcodes Values Machine Capacity.
+From VMC.Machine Require Import Opcodes Values Machine Capacity PrimArray.
 From VMC.Util Require Import ListsStd.
 Import ListNotations.
 
@@ -201,6 +204,12 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
          arguments, or call the constant as APPLY1 / APPLY2 / APPLY3 *)
       | Icheckint63g op _ =>
           (4 <=? r.1)%nat && (4 <=? r.2)%nat && succ_le T p' (- Z.of_nat (prim_arity op - 1)) r
+      | Imkparray => succ_le T p' 0 r
+      (* CHECKCAMLCALL: pops its [camlcall_nargs k - 1] stack arguments
+         and calls OCaml, after saving [env] on the stack; or jumps *)
+      | Icamlcall k lbl _ =>
+          (1 <=? r.1)%nat && (1 <=? r.2)%nat &&
+          succ_le T p' (- Z.of_nat (camlcall_nargs k - 1)) r && succ_le T lbl 0 r
       end
     end
   end.
@@ -288,6 +297,9 @@ Section sweep.
       | Isetfield _ => sl p' (- 1)
       | Icheckint63 _ _ => omax (Some (4, 4)%nat) (sl p' (- 1))
       | Icheckint63g op _ => omax (Some (4, 4)%nat) (sl p' (- Z.of_nat (prim_arity op - 1)))
+      | Imkparray => sl p' 0
+      | Icamlcall k lbl _ =>
+          omax (Some (1, 1)%nat) (omax (sl p' (- Z.of_nat (camlcall_nargs k - 1))) (sl lbl 0))
       end
     end.
 End sweep.
@@ -340,6 +352,7 @@ Section values.
     | Vblock _ fs => forallb v_ok fs
     | Vclos cp _ fs => code_ok cp && forallb v_ok fs
     | Vinfix cps fs _ => forallb code_ok cps && forallb v_ok fs
+    | Varray es d => forallb v_ok es && v_ok d
     | _ => true
     end.
 
@@ -635,7 +648,7 @@ Proof. by move=> Hσ E; have /andP [] := forallb_nth_error _ _ _ _ _ Hσ E. Qed.
 Lemma sfield_ok σ v n w :
   forallb (cell_ok T) σ -> v_ok T v -> sfield σ v n = Some w -> v_ok T w.
 Proof.
-move=> Hσ. case: v => [k|t fs|cp i fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_ok Hv.
+move=> Hσ. case: v => [k|t fs|cp i fs|cp|cp|k|cps fs j|cps|l|xn|? ?|?] Hv; try exact: field_ok Hv.
 rw /sfield. case E: nth_error => [cl|] //. have [Hat Hargs] := cell_words_ok _ _ _ Hσ E.
 case: n => [|[|n]] // => [[<-]//|E'].
 apply: (forallb_nth_error _ _ (cell_atom cl :: cell_args cl) _ _ _ E'). by rw /= Hat.
@@ -786,7 +799,7 @@ have Hfin : forall idx, 0 <= idx < nc + nb ->
     exists idx ofs, 0 <= idx < nc + nb /\ fetch c (p + idx) = Some ofs /\
       s' = mkState (Cpos (p + ofs)) sp accu env extra σ.
 { move=> idx Hi. case Eo: fetch => [ofs|] // [<-]. by exists idx, ofs. }
-case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn] Hfin //=.
+case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn|? ?|?] Hfin //=.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /Z.ltb_lt H. apply: Hfin. lia.
@@ -804,9 +817,20 @@ destruct op; cbn iota beta zeta;
          | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         | |- context [if ?b then _ else _] => destruct b
          end;
   move=> H; try discriminate H.
 injection H as _ <-. lia.
+Qed.
+
+Lemma arr_exec_vok op args r : forallb (v_ok T) args -> arr_exec op args = Some r -> v_ok T r.
+Proof.
+move=> /forallb_forall H. apply: (arr_exec_pres (fun v => v_ok T v)).
+- by move=> es d /Forall_forall Hes Hd /=; rw Hd andbT; apply/forallb_forall.
+- by move=> es d /= /andP [/forallb_forall Hes Hd]; split => //; apply/Forall_forall.
+- by [].
+- by move=> fs /= /forallb_forall Hfs; apply/Forall_forall.
+- exact/Forall_forall.
 Qed.
 
 Lemma inv_step s cap i p s' :
@@ -1154,8 +1178,8 @@ case: i Hd Hex Hok Hplain => /=.
                 then Nat.max cap (length (st_sp s') + stack_threshold) else cap).
   { case E: nth_error => [g|] //. case Ec: code_val => [cp|] // [<-]. exact: Hfb E Ec. }
   clear Hfb.
-  case: accu Ha Hx Hfb' => [a|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn] Ha Hx Hfb;
-    case: y Hy Hx Hfb => [b|t2 fs2|cp2 i2 fs2|cp2|cp2|k2|cps2 fs2 i2|cps2|l2|xn2] Hy Hx Hfb;
+  case: accu Ha Hx Hfb' => [a|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn|? ?|?] Ha Hx Hfb;
+    case: y Hy Hx Hfb => [b|t2 fs2|cp2 i2 fs2|cp2|cp2|k2|cps2 fs2 i2|cps2|l2|xn2|? ?|?] Hy Hx Hfb;
     try exact: Hfb Hx; try (cbn in Hx; discriminate Hx).
   (* the computation: pops the second argument *)
   case: Hx => <- /=.
@@ -1201,6 +1225,23 @@ case: i Hd Hex Hok Hplain => /=.
   apply/forallb_forall => x /(subst_inst_levels_in _ _ _ _ Er) [] Hx.
   + exact: (proj1 (forallb_forall _ _) Hli _ Hx).
   + exact: (proj1 (forallb_forall _ _) Hlu _ Hx).
+(* Icamlcall *)
+- move=> k lbl n Hd Hx /andP [/andP [_ Hok] Hok']. clear Hsw Hpam Hd.
+  case Ep: pop_vals Hx => [[ys sp1]|] // Hx.
+  case: ifP Hx => _.
+  + case=> <- Hp. apply: Hp => //. constructor=> //=. apply: succ_le_ret Hok' _ Hc. lia.
+  + case: nth_error => [g|] //; case: g => // op; case: ifP => // _.
+    case Er: arr_exec => [r0|] // [<-] Hp. apply: Hp => //.
+    case: (pop_vals_inv _ _ _ _ Ep) => Esp Hl. subst sp.
+    move: Hfr Hs Hc. rw frames_ok_vals items_ok_vals => Hfr /andP [Hys Hs] Hc.
+    constructor=> //=; first by apply: succ_le_ret Hok _ Hc; zify_len; lia.
+    apply: arr_exec_vok Er; by rw /= Ha.
+(* Imkparray *)
+- move=> Hd Hx Hok Hp. clear Hsw. move: Hp.
+  case: accu Ha Hx => // - [] // [|v [|d [|]]] //=; case: v => // - [] // es; rw !andbT.
+  move=> /andP [Hes Hd'] [<-] Hp. apply: Hp => //.
+  constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
+  by move: Hes => /= Hes; rw /= Hes Hd'.
 (* Istop *)
 - done.
 Qed.
@@ -1301,6 +1342,7 @@ destruct op; cbn iota beta zeta;
          | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         | |- context [if ?b then _ else _] => destruct b
          end;
   move=> H; try discriminate H; injection H as <- <-; split=> //=.
 Qed.
@@ -1317,6 +1359,7 @@ destruct op; cbn iota beta zeta;
          | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         | |- context [if ?b then _ else _] => destruct b
          end;
   move=> H; try discriminate H; injection H as <- <-; move=> //= _; auto.
 Qed.

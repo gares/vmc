@@ -57,7 +57,7 @@ Context `{PT : prim_table}.
 (** ** The code of the functions of a block *)
 
 (** The GRABREC of a function and its operand. *)
-Lemma decode_grabrec c p r q :
+Lemma decode_grabrec (c : Machine.code) p r q :
   Machine.decode c (Values.Cpos p) = Some (Machine.Igrabrec r, q) ->
   Machine.fetch c p = Some (op Opcodes.GRABREC) /\ Machine.fetch_count c (p + 1) = Some r.
 Proof.
@@ -72,14 +72,14 @@ all: match goal with E : Machine.grab_instr _ = _ |- _ => move: E end.
 all: rw /Machine.grab_instr; case: ifP => _ E1; inversion E1.
 Qed.
 
-Lemma fetch_count_operand c p n :
+Lemma fetch_count_operand (c : Machine.code) p n :
   Machine.fetch_count c p = Some n -> Model.operand c p = Some (Z.of_nat n).
 Proof.
 rw /Machine.fetch_count operand_fetch; case: Machine.fetch => [w|] //=.
 by case: Z.ltb_spec => // Hw [<-]; rw Z2Nat.id.
 Qed.
 
-Lemma operand_fetch_count c p n :
+Lemma operand_fetch_count (c : Machine.code) p n :
   Model.operand c p = Some (Z.of_nat n) -> Machine.fetch_count c p = Some n.
 Proof.
 rw /Machine.fetch_count -operand_fetch => -> /=.
@@ -103,10 +103,11 @@ exact: fetch_count_operand Hc.
 Qed.
 
 (** The code of a function slot of the copy ([relaccu_code]). *)
-Lemma makeaccu_decode Sd p n :
-  makeaccu_at Sd p n -> Machine.decode (sd_prog Sd) (Values.Cpos p) = Some (Machine.Imakeaccu n, p + 1)%Z.
+Lemma makeaccu_decode Sd (c : Machine.code) p n :
+  makeaccu_at Sd p n -> Machine.cwords c = sd_prog Sd ->
+  Machine.decode c (Values.Cpos p) = Some (Machine.Imakeaccu n, p + 1)%Z.
 Proof.
-move=> [_ [/is_op_fetch Hf /operand_fetch_count Hc]].
+move=> [_ [Hf Hc]] Ec; move: Hf Hc; rw -Ec => /is_op_fetch Hf /operand_fetch_count Hc.
 by rw /Machine.decode Hf /= Hc.
 Qed.
 
@@ -380,11 +381,11 @@ Lemma read_fix_reads (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
     Repr.not_cell (sn_m X) b.
 Proof.
 move=> Hfw [x [Hx Hv]] Hrf.
-move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |md ? ? ? lbls FVT ? tcs0 Hfc Hmo Hwf HFV Huf| | | | | |]; subst => //.
+move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |md ? ? ? lbls FVT ? tcs0 Hfc Hmo Hwf HFV Huf| | | | | | |]; subst => //.
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 move: Hx; rw /rrepr /fixv => Hx.
-inversion Hx as [| | | | | | |cps env i0 b0 cs0 ws Hb0 Hcps Hws Hi0 Hl0 Hnc0| | |]; subst.
+inversion Hx as [| | | | | | |cps env i0 b0 cs0 ws Hb0 Hcps Hws Hi0 Hl0 Hnc0| | | | | ]; subst.
 have Ecs0 := repr_cps_pos _ _ _ Hcps; subst cs0.
 destruct Hrf as [b1 i1 fs1 tv tcs1 cs1 inf1 Hfp Hb Hlast Htv Hinf Hlc Hcs].
 have [Eb Ei] : b1 = b0 /\ i1 = i.
@@ -396,7 +397,7 @@ rw Hb0 in Hb; case: Hb => Efs; subst fs1.
 (* the type vector *)
 have [ws1 [ws2 [Hws1 [Hws2 Ews]]]] := List.Forall2_app_inv_l _ _ Hws; subst ws.
 inversion Hws2 as [|? wt ? ? Hwt Hnil]; subst; inversion Hnil; subst.
-inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _| |]; subst.
+inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _| | | | ]; subst.
 move: Hlast; rw app_assoc last_snoc => -[Etv]; subst tv.
 rw Hbt in Htv; case: Htv => /Model.fmap_code_inj Ecst; subst cst.
 have Hlt0 : length tcs0 = length tcs1 by apply: Forall2_length Hcst.
@@ -527,7 +528,7 @@ Lemma read_cofix_types (R : rside) X h cf n l0 fvs tcs lb fs tcs3 cfs :
     Forall2 (rrepr R X h) (map Values.Vref (seq l0 n) ++ fvs ++ [Values.Vcodes tcs]) ws.
 Proof.
 move=> Hx Hrc; rw /rrepr /cofix_clos in Hx.
-inversion Hx as [| | |? ? ? b c ws Hb Hc Hws Hnc| | | | | | |]; subst.
+inversion Hx as [| | |? ? ? b c ws Hb Hc Hws Hnc| | | | | | | | | ]; subst.
 destruct Hrc as [b' fs tv tcs3 cfs Eb Hb' Hlast Htv Hlc Hcfs].
 case: Eb => ?; subst b'.
 rw Hb in Hb'; case: Hb' => Efs; subst fs.
@@ -536,7 +537,7 @@ split; last by exists b, ws.
 have [ws1 [ws2 [Hws1 [Hws2 Ews]]]] := List.Forall2_app_inv_l _ _ Hws; subst ws.
 have [ws3 [ws4 [Hws3 [Hws4 Ews]]]] := List.Forall2_app_inv_l _ _ Hws2; subst ws2.
 inversion Hws4 as [|? wt ? ? Hwt Hnil]; subst; inversion Hnil; subst.
-inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _| |]; subst.
+inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _| | | | ]; subst.
 move: Hlast; rw app_assoc !app_comm_cons last_snoc => -[Etv]; subst tv.
 by rw Hbt in Htv; case: Htv => /Model.fmap_code_inj <-.
 Qed.
@@ -631,7 +632,7 @@ have [_ [Hntc [Einf [md [lbls [FVT [fvs [ws [Hfc [Hmo [Hwf [HFV [Huf [Ecs [Efs [
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 have Hlc : length cs = #|defs| by rw Ecs length_map.
 have Hi := wf_fix_init _ _ _ Hwf.
-destruct Hmk as [h0 ps b' bs Hsub Hlps Hps Hb' Hlbs Hbs].
+destruct Hmk as [h0 ps b' bs Hsub Hhp Hlps Hps Hb' Hlbs Hbs].
 subst fs.
 rw set_codes_rec_funs in Hb'; last done.
 have Hs0 : rsnap ge G R sl X h0 by apply: rsnap_weaken Hsub Hs.
@@ -670,7 +671,7 @@ split.
     move=> j0 Hj0.
     have [p Ep] : is_Some (ps !! j0) by apply: lookup_lt_is_Some_2; lia.
     exists p, (p + 1)%Z; split; first by rw nth_error_map StdppLists.nth_error_lookup Ep.
-    split; first exact: makeaccu_decode (Hps _ _ Ep).
+    split; first exact: makeaccu_decode (Hps _ _ Ep) erefl.
     split; first by right; lia.
     (* the operand of MAKEACCU is a 32-bit word of the code *)
     have [_ [_ Hop]] := Hps _ _ Ep.
@@ -729,7 +730,7 @@ Fixpoint scrut_ok (sl : nat -> Prop) (a : atom) {struct a} : Prop :=
   end.
 
 (** The kinds of the codes of closures ([rocq_kind_of_closure]). *)
-Lemma fetch_kind_fix prog l : Machine.fetch prog l = Some (op GRABREC) ->
+Lemma fetch_kind_fix (prog : Machine.code) l : Machine.fetch prog l = Some (op GRABREC) ->
   kind_of_closure prog l = VCfix /\ is_accumulate prog l = false.
 Proof.
 move=> Hg; split; last by rw /is_accumulate (is_op_fetch_false _ _ _ ACCUMULATE Hg).
@@ -737,7 +738,7 @@ rw /kind_of_closure (is_op_fetch_false _ _ _ GRAB Hg) // (is_op_fetch_false _ _ 
 by rw (proj2 (is_op_fetch _ _ _) Hg).
 Qed.
 
-Lemma fetch_kind_partial prog l : Machine.fetch prog (l - 1) = Some (op RESTART) ->
+Lemma fetch_kind_partial (prog : Machine.code) l : Machine.fetch prog (l - 1) = Some (op RESTART) ->
   Machine.fetch prog l = Some (op GRABREC) ->
   kind_of_closure prog (l - 1) = VCfix_partial /\ is_accumulate prog (l - 1) = false.
 Proof.
@@ -747,7 +748,7 @@ rw /kind_of_closure (is_op_fetch_false _ _ _ GRAB Hr) // (proj2 (is_op_fetch _ _
 by rw (proj2 (is_op_fetch _ _ _) Hg).
 Qed.
 
-Lemma fetch_kind_makeaccu prog p : Machine.fetch prog p = Some (op MAKEACCU) ->
+Lemma fetch_kind_makeaccu (prog : Machine.code) p : Machine.fetch prog p = Some (op MAKEACCU) ->
   kind_of_closure prog p = VCaccu /\ is_accumulate prog p = false.
 Proof.
 move=> Hm; split; last by rw /is_accumulate (is_op_fetch_false _ _ _ ACCUMULATE Hm).
@@ -755,7 +756,7 @@ rw /kind_of_closure (is_op_fetch_false _ _ _ GRAB Hm) // (is_op_fetch_false _ _ 
 by rw (is_op_fetch_false _ _ _ GRABREC Hm) // (proj2 (is_op_fetch _ _ _) Hm).
 Qed.
 
-Lemma fetch_kind_acc prog a : Model.operand prog a = Some (op ACCUMULATE) ->
+Lemma fetch_kind_acc (prog : Machine.code) a : Model.operand prog a = Some (op ACCUMULATE) ->
   kind_of_closure prog a = VCfun /\ is_accumulate prog a = true.
 Proof.
 move=> Ha; have Hf : Machine.fetch prog a = Some (op ACCUMULATE) by rw -operand_fetch.
@@ -831,7 +832,7 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
 - move: Hsh => [wacc [xz [a1 [z1 [Ez [Hacc [Hwacc [Hxz Hsw]]]]]]]].
   case: Ez => ? ?; subst a1 z1.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + constructor => //=. by exists (Vaccu a'' args''), wacc, xz.
@@ -839,7 +840,7 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   case: Efs => ? ?; subst a1 bf'.
   move: Hbf; rw Hbf' => H; injection H => *; subst.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + by constructor.
@@ -847,10 +848,86 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   move: Hsh => [wacc [a1 [Efs [Hacc Hwacc]]]].
   case: Efs => En ?; subst a1 np.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + by constructor.
+Qed.
+
+(** A word pointing to an array handle reads as an array, of the
+    elements and the default of the handle. *)
+Lemma rrepr_handle (R : rside) sl X h x v b d l :
+  rsnap ge G R sl X h -> rrepr R X h x (Model.WPtr b) -> rs_vrel ge R sl (sn_W X) v x ->
+  base.lookup b h = Some (Model.Block Model.parray_tag (d :: l)) ->
+  exists vs vd xs xd, v = Varr vs vd /\ x = Values.Varray xs xd /\
+    Forall2 (rrepr R X h) xs l /\ rrepr R X h xd d /\
+    Forall2 (rs_vrel ge R sl (sn_W X)) vs xs /\ rs_vrel ge R sl (sn_W X) vd xd.
+Proof using ge G.
+move=> Hs; rw /rrepr /rs_vrel => Hx Hv Hb.
+inversion Hx; subst.
+all: try (match goal with H0 : base.lookup ?b ?h = Some ?x, H1 : base.lookup ?b ?h = Some ?y |- _ =>
+  tryif (unify x y) then fail
+  else (by move: H0; rw H1 /Model.parray_tag /Model.Closure_tag /Model.Abstract_tag => -[]) end).
+- (* a block: its tag is below 245 *)
+  match goal with Hl : base.lookup b h = Some {| Model.blk_tag := ?t |} |- _ =>
+    move: Hl; rw Hb => -[Et _]; subst t end.
+  inversion Hv; subst.
+  match goal with H : block_val _ _ = _ |- _ => move: H end.
+  rw /block_val /Model.parray_tag /last_non_constant_constructor_tag.
+  by case: Nat.ltb_spec => ? [] ?; lia.
+- (* a foreign word is no value *)
+  inversion Hv; subst.
+  by match goal with H : block_val _ _ = _ |- _ => move: H end; rw /block_val; case: Nat.ltb.
+- (* an infix pointer *)
+  match goal with H : Model.ptr_word _ _ = _ |- _ => move: H end.
+  rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => // _ [Eb]; subst b0.
+  by match goal with H : base.lookup b h = Some {| Model.blk_tag := Model.Closure_tag |} |- _ =>
+    move: H; rw Hb /Model.parray_tag /Model.Closure_tag => -[] end.
+- (* a cell: its block is an accumulator *)
+  case: (si_cells _ _ _ _ _ _ _ _ _ _ Hs) => _ Hcell.
+  match goal with H : base.lookup _ (sn_m X) = Some b |- _ =>
+    have [cl [wa [ws [_ [Hb' _]]]]] := Hcell _ _ H end.
+  by move: Hb'; rw Hb /Model.parray_tag /Model.Closure_tag => -[].
+- move: Hb; match goal with H : base.lookup b h = Some _ |- _ => rw H => -[<- <-] end.
+  inversion Hv as [| | | | | | | | | | | |vs vd ws' w' Hvs Hvd]; subst.
+  + by match goal with H : block_val _ _ = _ |- _ => move: H end; rw /block_val; case: Nat.ltb.
+  + by exists vs, vd, es, d0.
+Qed.
+
+Lemma rreads_handle (R : rside) sl X h w v b d l :
+  rsnap ge G R sl X h -> rreads ge R sl X h w v -> w = Model.WPtr b ->
+  base.lookup b h = Some (Model.Block Model.parray_tag (d :: l)) ->
+  exists vs vd, v = Varr vs vd /\ Forall2 (rreads ge R sl X h) l vs /\ rreads ge R sl X h d vd.
+Proof using ge G.
+move=> Hs [x [Hx Hv]] Ew Hb; subst w.
+have [vs [vd [xs [xd [-> [_ [Hxs [Hxd [Hvs Hvd]]]]]]]]] := rrepr_handle R sl X h x v b d l Hs Hx Hv Hb.
+exists vs, vd; split => //; split; first exact: reads_of ge R sl X h _ _ _ Hvs Hxs.
+by exists xd.
+Qed.
+
+Lemma whd_val3_reads_arr (R : rside) sl X h w es e d :
+  side_ok ge D G R -> rsnap ge G R sl X h -> rreads ge R sl X h w (Varr es e) ->
+  whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d (Varr es e).
+Proof using ge D G.
+move=> Hok Hs Hrd Hw; have [x [Hx Hv]] := Hrd.
+move: Hx Hv; rw /rrepr /rs_vrel => Hx Hv.
+inversion Hv as [| | | | | | | | | | | |vs vd ws w' Hvs Hvd]; subst.
+inversion Hx; subst.
+match goal with Hl : base.lookup b h = Some _ |- _ => rename Hl into Hb end.
+inversion Hw; subst.
+all: try (match goal with H0 : base.lookup ?b ?h = Some ?x, H1 : base.lookup ?b ?h = Some ?y |- _ =>
+  tryif (unify x y) then fail
+  else (move: H0; rw H1 /Model.parray_tag /Model.Closure_tag => -[] //) end).
+- (* not an OCaml tag *)
+  move=> Et; match goal with H : plain_tag _ |- _ => case: H => _ [_ [_ [_ [_ [_]]]]] end.
+  by rw Et /Model.parray_tag; lia.
+- match goal with H : code_of _ _ = Some _ |- _ => move: H end.
+  rw /code_of Hb. by case: (wd) => //= ?; rw stdpp.decidable.bool_decide_false.
+- match goal with H : code_of _ _ = Some _ |- _ => move: H end.
+  rw /code_of Hb. by case: (wd) => //= ?; rw stdpp.decidable.bool_decide_false.
+- move=> ? ?; subst; exists es, e; split => //.
+  match goal with H : base.lookup b h = Some _ |- _ =>
+    by have [vs [vd [[-> ->] ?]]] := rreads_handle R sl X h _ _ _ _ _ Hs Hrd erefl H end.
 Qed.
 
 Lemma whd_val3_reads_gen (R : rside) sl X h w v d :
@@ -858,19 +935,26 @@ Lemma whd_val3_reads_gen (R : rside) sl X h w v d :
   (forall la args, v = Vaccu la args -> scrut_ok sl la) -> (forall u, v <> Vuinst u) ->
   whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d v.
 Proof.
-move=> Hok Hs Hrd Hsc Hni Hw; have [x [Hx Hv]] := Hrd.
+move=> Hok Hs Hrd Hsc Hni Hw.
+have [[l0 [d0 Ed]]|Nd] : (exists l0 d0, d = W3array l0 d0) \/ (forall l0 d0, d <> W3array l0 d0)
+  by case: (d) => *; [right..|left; do 2 eexists].
+{ (* an array handle *)
+  subst d; inversion Hw as [| | | | | | | | | |b1 d1 l1 Hb1]; subst.
+  have [vs [vd [-> H]]] := rreads_handle R sl X h _ _ _ _ _ Hs Hrd erefl Hb1.
+  by exists vs, vd. }
+have [x [Hx Hv]] := Hrd.
 have [Kacc Aacc] := fetch_kind_acc _ _ (so_acc _ _ _ _ Hok).
-case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv Hsc Hrd Hni.
+case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?|? ?] Hv Hsc Hrd Hni.
 - (* a closure *)
   have [p [info [env Ex]]] := vrel_clos_shape ge R sl X ρ n b x Hv. subst x.
   have [ρ' [n' [b' [Ev [Hn [Hacc [Hk _]]]]]]] := vrel_clos_pos ge R sl X h _ p info env w Hv Hx
     ltac:(by move=> ????).
   move: (Hx); rw /rrepr => Hx'.
-  inversion Hx' as [| | |cp info' env' b0 c ws Hb Hc Hws Hncb| | | | | | |]; subst.
+  inversion Hx' as [| | |cp info' env' b0 c ws Hb Hc Hws Hncb| | | | | | | | | ]; subst.
   move: Hc => /= ?; subst c.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
   + by move: Hb1; rw Hb => H; inversion H.
   + by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
   + move: Hb1; rw Hb => H; injection H => *; subst; split; first by eexists; split; eassumption.
@@ -890,13 +974,13 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have Hbnd := Sim.vrel_block_bound _ _ _ _ _ _ _ _ _ _ Hv.
   have [ws [Ex [Hne Hvs]]] := Sim.vrel_block_inv _ _ _ _ _ _ _ _ _ _ Hv; subst x.
   move: Hx; rw /block_val; case: Nat.ltb_spec; rw /last_non_constant_constructor_tag => Ht Hx.
-  { inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | |]; subst.
+  { inversion Hx as [|t0|t0 fs b0 ws' Hb Htg Hws Hncb| | | | | | | | | | ]; subst.
   + by inversion Hvs; subst.
   + have Hrd' := reads_of ge R sl X h _ _ _ Hvs Hws.
     have Htc : Z.of_nat t <> Model.Closure_tag by rw /Model.Closure_tag; lia.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1];
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl));
       subst; try (move: Hb1; rw Hb => -[*]; subst).
     * have -> : t = 0 by lia.
       inversion Hrd' as [|? vd ? vs1 Hd Hrd1]; subst.
@@ -914,13 +998,13 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw (stdpp.decidable.bool_decide_false _ Htc).
     * by case: Htc. }
   (* a nested block: tag 245, the tag in field 0 *)
-  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws Hncb| | | | | | | |]; subst.
+  inversion Hx as [|t0|t0 fs b0 ws' Hb Htg Hws Hncb| | | | | | | | | | ]; subst.
   inversion Hws as [|? w0 ? ws'' Hw0 Hws']; subst.
   inversion Hw0; subst.
   have Hrd' := reads_of ge R sl X h _ _ _ Hvs Hws'.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1];
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl));
     subst; try (by move: Hb1; rw Hb).
   + move: Hb1; rw Hb => -[*]; subst.
     exists t, vs; split => //; split; first lia.
@@ -933,13 +1017,13 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   + by move: Hc1; rw /code_of Hb.
 - (* an accumulator *)
   have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | |n0 cps env j p q Hsn Hb31 Hj Hdec| | |]; subst.
+  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | |n0 cps env j p q Hsn Hb31 Hj Hdec| | | |]; subst.
   + move: Hx; rw /Values.accu_of => Hx.
-    inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws Hncb| | | | | | |]; subst.
+    inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws Hncb| | | | | | | | | ]; subst.
     move: Hc => /= ?; subst c.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by move: Hb1; rw Hb => H; inversion H.
     * by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
     * by move: Hb1; rw Hb => H; injection H => *; subst; move: Hia; rw /rs_side /= Aacc.
@@ -972,7 +1056,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have Htag : forall b1 t fs, w = Model.WPtr b1 -> base.lookup b1 h = Some (Model.Block t fs) ->
         t = Model.Closure_tag.
       move=> b1 t fs Ew Hb1; move: Hx0; rw Ew /rrepr => Hx1.
-      inversion Hx1 as [| | | | | | |cps' env' j' b cs ws' Hb Hcs Henv Hi Hl31 Hnc E1 E2| | |]; subst.
+      inversion Hx1 as [| | | | | | |cps' env' j' b cs ws' Hb Hcs Henv Hi Hl31 Hnc E1 E2| | | | | ]; subst.
       move: E2; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => // _ [Eb].
       by move: Hb1; rw -Eb Hb => -[].
     have Hfield0 : forall b0 c fs, w = Model.WPtr b0 ->
@@ -981,7 +1065,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw stdpp.decidable.bool_decide_eq_true_2.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by move: (Htag _ _ _ erefl Hb1); rw /Model.Closure_tag.
@@ -998,7 +1082,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs.
   inversion Hv as [| | | | |? ? ? ? lbls FVT fvs tcs Hfc Hmo Hwf HFV Huf
-                   |? ? ? ? ? lbls FVT fvs tcs ws dd l Hfc Hmo Hwf HFV Huf Hd Hl Hne Hle Hws| | | | |]; subst.
+                   |? ? ? ? ? lbls FVT fvs tcs ws dd l Hfc Hmo Hwf HFV Huf Hd Hl Hne Hle Hws| | | | | |]; subst.
   + (* the function [i] of a block: its code is GRABREC *)
     have [d0 [l0 [Hd0 Hl0]]] : exists d l, nth_error defs i = Some d /\ nth_error lbls i = Some l.
       by apply: fix_code_lbl Hfc (wf_fix_init _ _ _ Hwf).
@@ -1016,7 +1100,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have Htag : forall b1 t fs, w = Model.WPtr b1 -> base.lookup b1 h = Some (Model.Block t fs) ->
         t = Model.Closure_tag.
       move=> b1 t fs Ew Hb1; move: Hx0; rw Ew /rrepr => Hx1.
-      inversion Hx1 as [| | | | | | |cps' env' j' b cs ws' Hb Hcs Henv Hi Hl31 Hnc E1 E2| | |]; subst.
+      inversion Hx1 as [| | | | | | |cps' env' j' b cs ws' Hb Hcs Henv Hi Hl31 Hnc E1 E2| | | | | ]; subst.
       move: E2; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => // _ [Eb].
       by move: Hb1; rw -Eb Hb => -[].
     have Hfield0 : forall b0 c fs, w = Model.WPtr b0 ->
@@ -1026,7 +1110,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
       by rw stdpp.decidable.bool_decide_eq_true_2.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by case: Hptr => b2 [k2]; rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect.
     * by move: (Htag _ _ _ erefl Hb1); rw /Model.Closure_tag.
@@ -1039,7 +1123,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     * by move: Hia; rw /rs_side /= (Hfield0 _ _ _ erefl Hb1) Af.
   + (* a partial application: the closure of the RESTART before the code *)
     move: Hx; rw /rrepr => Hx.
-    inversion Hx as [| | |cp info env b c0 ws0 Hb Hc Hws0 Hncb| | | | | | |]; subst.
+    inversion Hx as [| | |cp info env b c0 ws0 Hb Hc Hws0 Hncb| | | | | | | | | ]; subst.
     rw /= in Hc; subst c0.
     have [_ [_ [Hall _]]] := Hfc.
     have [ids [b0 [l' [st [body [st' [mx [Hdec [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] := Hall _ _ Hd.
@@ -1052,7 +1136,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have [Kp Ap] := fetch_kind_partial _ _ Hr' Hg.
     inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
     * by move: Hb1; rw Hb => H; inversion H.
     * by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
     * by move: Hb1; rw Hb => H; injection H => *; subst; move: Hk1; rw /rs_side /= Kp.
@@ -1070,8 +1154,8 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
 - (* a cofixpoint: the block of its cell ([Repr.store_inv]), read by [wv_cofix] whether it is
      forced or not *)
   move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl|]; subst.
-  inversion Hx as [| | | | | | | | |l' b Hlb|]; subst.
+  inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
+  inversion Hx as [| | | | | | | | |l' b Hlb| | | ]; subst.
   have [cl0 [wa [ws [Hcl0 [Hb [Hwat Hws]]]]]] :=
     Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
   have [md [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [Hargs [_ [_ [_ [_ [_ [_ [_ Hat]]]]]]]]]]]]]]]]] :=
@@ -1081,13 +1165,13 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   have [bat [tat [wsat [Ewa [Hbat Etat]]]]] : exists bat tat wsat, wa = Model.WPtr bat /\
       base.lookup bat h = Some (Model.Block tat wsat) /\ (tat = 6 \/ tat = 7)%Z.
   { case: Hat => [E|[r [w0 [E _]]]]; rw E in Hwat;
-      inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 _ _| | | | | | | |]; subst.
+      inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Htg _ _| | | | | | | | | | ]; subst.
     - by exists b0, Values.atom_cofix_tag, ws0; split => //; split => //; left.
     - by exists b0, Values.atom_cofixevaluated_tag, ws0; split => //; split => //; right. }
   subst wa.
   inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
                   |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
-                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+                  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1|b1 da1 la1 Hb1]; try (by subst; case: (Nd _ _ erefl)); subst.
   + by move: Hb1; rw Hb => H; inversion H.
   + by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
   + by move: Hb1; rw Hb => H; injection H => *; subst; move: Hia; rw /rs_side /= Aacc.
@@ -1108,6 +1192,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     have Hra := reads_of ge R sl X h _ _ _ Hargs Hws.
     by case: (args1) Hra => [|w0 ws0] Hra /=; [inversion Hra|].
 - by case: (Hni _ erefl).
+- exact: whd_val3_reads_arr Hok Hs Hrd Hw.
 Qed.
 
 End Reads.

@@ -251,6 +251,15 @@ have Hd' : lookup_global (declarations Σ) kn = Some (ConstantDecl cb)
 by rw /prim_const_ok /ccode (ccode_decls_nobody _ _ _ _ Hd' Hb).
 Qed.
 
+Lemma arr_const_ok_ccode {cf : checker_flags} (Σ : global_env) {wfΣ : wf Σ} :
+  prim_table_wf Σ -> forall kn op, pt_arr_op kn = Some op -> prim_const_ok (ccode Σ) kn.
+Proof.
+move=> HT kn op Hop; have [kint [cb [_ [Hd [Hb _]]]]] := @ptw_arr_op _ Σ HT _ _ Hop.
+have Hd' : lookup_global (declarations Σ) kn = Some (ConstantDecl cb)
+  by exact: (declared_constant_to_gen (wfΣ := wfΣ) Hd).
+by rw /prim_const_ok /ccode (ccode_decls_nobody _ _ _ _ Hd' Hb).
+Qed.
+
 (** The translation uses the table [CT]; the constants it names evaluate
     in any larger table [CTo] (for a compiled body: [CT] is the table of
     the older constants, [CTo] the whole [ccode Σ]). *)
@@ -260,6 +269,7 @@ Local Abbreviation ok := (consts_ok CTo).
 (** The constants of the table of primitive operations are [BCconstant]
     in [CTo] ([prim_const_ok_ccode] for [ccode Σ]). *)
 Context (Hprim : forall kn op, pt_op kn = Some op -> prim_const_ok CTo kn).
+Context (Harr : forall kn op, pt_arr_op kn = Some op -> prim_const_ok CTo kn).
 
 (** A substitution whose range names only constants that evaluate. *)
 Definition sok (s : sub) : Prop := forall i, ok (s i).
@@ -314,6 +324,10 @@ elim/lambda_ind_all: l => /=.
 - by [].
 - move=> kn op args IHa k n /andP [-> Ha] /=; apply: forallb_map_Forall.
   by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
+- move=> args def IHa IHd k n /andP [Ha Hd]; rw IHd // andbT; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
+- move=> kn u op args IHa k n /andP [-> Ha] /=; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma sok_sid : sok sid.
@@ -367,6 +381,10 @@ elim/lambda_ind_all: l => /=.
 - by [].
 - move=> kn op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_Forall.
   by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
+- move=> args def IHa IHd s Hs /andP [Ha Hd]; rw IHd // andbT; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
+- move=> kn u op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma ok_remove_let l : forall s, sok s -> ok l -> ok (remove_let s l).
@@ -406,6 +424,10 @@ elim/lambda_ind_all: l => /=.
 - by [].
 - move=> kn op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_Forall.
   by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
+- move=> args def IHa IHd s Hs /andP [Ha Hd]; rw IHd // andbT; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
+- move=> kn u op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma ok_lval_pass l : ok l -> ok (lval_pass l).
@@ -444,6 +466,10 @@ elim/lambda_ind_all: l => /=.
 - move=> kn op args IHa /andP [-> Ha] /=.
   apply: forallb_map_Forall; apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _.
   by move=> x Hx Hx'; apply: Hx.
+- move=> args def IHa IHd /andP [Ha Hd]; rw IHd // andbT; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
+- move=> kn u op args IHa /andP [-> Ha] /=; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 (** [simplify], with its mutual functions, by induction on the fuel. *)
@@ -496,7 +522,7 @@ Qed.
 Lemma simp_cok_S F : simp_cok F -> simp_cok (S F).
 Proof.
 move=> [IH1 [IH2 IH3]]; split; [|split].
-- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind uI|d c|na d b|v|init defs|p c|init defs|kn uC|i|kn op args] Hs
+- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind uI|d c|na d b|v|init defs|p c|init defs|kn uC|i|kn op args|args def|kn uC op args] Hs
     /= Hl //.
   + by rw ok_mkLlam; apply: IH1 => //; apply: sok_sliftn.
   + by move: Hl => /andP [Hf Ha]; apply: IH2 => //; apply: aok_pair.
@@ -520,10 +546,14 @@ move=> [IH1 [IH2 IH3]]; split; [|split].
     by rw IH1 // IH1 //; apply: sok_sliftn.
   + move: Hl => /andP [-> Ha] /=.
     by apply: forallb_map_Forall; apply: (forallb_Forall' _ _ _ Ha) => x; apply: IH1.
+  + move: Hl => /andP [Ha Hd]; rw IH1 // andbT.
+    by apply: forallb_map_Forall; apply: (forallb_Forall' _ _ _ Ha) => x; apply: IH1.
+  + move: Hl => /andP [-> Ha] /=.
+    by apply: forallb_map_Forall; apply: (forallb_Forall' _ _ _ Ha) => x; apply: IH1.
 - move=> sf f args Hs Hf Ha.
   have Hdef : ok (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
     by rw ok_mkLapp IH1 //=; apply: ok_map_args Ha => s a; apply: IH1.
-  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind uI|d c|na d b|v|init defs|p c|init defs|kn uC|i|kn op a']
+  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind uI|d c|na d b|v|init defs|p c|init defs|kn uC|i|kn op a'|a' d'|kn uC op a']
     Hf Hdef; try exact: Hdef.
   + rw /=; have := Hs i; case: (sf i) => //= *;
       try (rw ok_mkLapp; apply/andP; split => //; by apply: ok_map_args Ha => s a; apply: IH1).
@@ -597,6 +627,16 @@ move=> Hk Hl; rw /lambda_of_prim; case: Nat.compare.
 - rw ok_mkLapp /= Hk Hl; by case: op.
 - rw ok_mkLapp /= Hk /=.
   by move: Hl; rw -{1}(firstn_skipn (prim_arity op) las) forallb_app.
+Qed.
+
+Lemma ok_lambda_of_camlprim kn lu op las :
+  prim_const_ok CTo kn -> forallb ok las -> ok (lambda_of_camlprim kn lu op las).
+Proof.
+move=> Hk Hl; rw /lambda_of_camlprim; case: Nat.compare.
+- by rw /= Hk.
+- rw ok_mkLapp /= Hk Hl; by case: op.
+- rw ok_mkLapp /= Hk /=.
+  by move: Hl; rw -{1}(firstn_skipn (S (ArrOps.arr_nargs op)) las) forallb_app.
 Qed.
 
 (** The translation, by induction on the size of the term. *)
@@ -695,7 +735,14 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
 - move=> kn op args las Hop Eargs _ IHargs.
   apply: ok_lambda_of_prim; first exact: Hprim Hop.
   by apply: IHargs Eargs; rw size_mkApps /=; lia.
-- move=> kn lu args kn' mask las _ Ea Eargs IHs _.
+- move=> a ls ld Hl Ea Ed IHs _ /=.
+  have -> : ok ld by apply: IHs Ed; rw /= /prim_size /=; lia.
+  rw andbT; apply: opt_list_ok Ea; apply/Forall_forall => o /in_map_iff [x [<- Hin]] l0 Ex.
+  apply: IHs Ex; rw /= /prim_size /=; have := In_list_size size _ _ Hin; lia.
+- move=> kn op lu args las _ Hop Eargs _ IHargs.
+  apply: ok_lambda_of_camlprim; first exact: Harr Hop.
+  by apply: IHargs Eargs; rw size_mkApps /=; lia.
+- move=> kn lu args kn' mask las _ _ Ea Eargs IHs _.
   rw ok_mkLapp /= (get_alias_const_ok _ _ _ _ Ea) /=.
   apply: opt_list_ok Eargs.
   apply: Forall_mask_args => [l0 [<-] //|].
@@ -720,8 +767,9 @@ End Consts.
 
 Theorem vm_lambda_consts CT :
   (forall kn op, pt_op kn = Some op -> prim_const_ok CT kn) ->
+  (forall kn op, pt_arr_op kn = Some op -> prim_const_ok CT kn) ->
   forall Σ t l, vm_lambda_of_term Σ CT t = Some l -> consts_ok CT l.
-Proof. by move=> Hprim; apply: (vm_lambda_consts_in CT CT (fun _ _ H => H) Hprim). Qed.
+Proof. by move=> Hprim Harr; apply: (vm_lambda_consts_in CT CT (fun _ _ H => H) Hprim Harr). Qed.
 
 (** A larger table keeps the constants that evaluate. *)
 Lemma consts_ok_mono CT CT' l :
@@ -764,6 +812,15 @@ move=> Hsub; elim/lambda_ind_all: l => /=.
   apply/forallb_forall => x Hx.
   apply: (proj1 (Forall_forall _ _) IHa x Hx).
   exact: (proj1 (forallb_forall _ _) Ha x Hx).
+- move=> args def IHa IHd /andP [Ha Hd]; rw (IHd Hd) andbT.
+  apply/forallb_forall => x Hx.
+  apply: (proj1 (Forall_forall _ _) IHa x Hx).
+  exact: (proj1 (forallb_forall _ _) Ha x Hx).
+- move=> kn u op args IHa /andP [Hk Ha]; apply/andP; split.
+    by move: Hk; rw /prim_const_ok; case E: (CT kn) => [bc|] //; case: bc E => // E _; rw (Hsub _ _ E).
+  apply/forallb_forall => x Hx.
+  apply: (proj1 (Forall_forall _ _) IHa x Hx).
+  exact: (proj1 (forallb_forall _ _) Ha x Hx).
 Qed.
 
 (** The compiled bodies of [ccode Σ] name only constants that evaluate:
@@ -782,7 +839,7 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
   have := ccode_decls_app Σ (pre ++ [(kn, ConstantDecl cb)]) rest k bc Hf Ek.
   by rw -app_assoc.
 move: Ebc => /esym /compile_constant_body_defined [body [_ [_ [_ [Ev _]]]]].
-exact: (vm_lambda_consts_in _ _ Hsub (@prim_const_ok_ccode _ Σ wfΣ HPT) _ _ _ Ev).
+exact: (vm_lambda_consts_in _ _ Hsub (@prim_const_ok_ccode _ Σ wfΣ HPT) (@arr_const_ok_ccode _ Σ wfΣ HPT) _ _ _ Ev).
 Qed.
 
 Lemma ccode_consts_poly {cf : checker_flags} (Σ : global_env) :
@@ -798,7 +855,7 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
   have := ccode_decls_app Σ (pre ++ [(kn, ConstantDecl cb)]) rest k bc Hf Ek.
   by rw -app_assoc.
 move: Ebc => /esym /compile_constant_body_poly [body [_ [_ [_ [Ev _]]]]].
-exact: (vm_lambda_consts_in _ _ Hsub (@prim_const_ok_ccode _ Σ wfΣ HPT) _ _ _ Ev).
+exact: (vm_lambda_consts_in _ _ Hsub (@prim_const_ok_ccode _ Σ wfΣ HPT) (@arr_const_ok_ccode _ Σ wfΣ HPT) _ _ _ Ev).
 Qed.
 
 Theorem ccode_consts {cf : checker_flags} (Σ : global_env) :

@@ -16,7 +16,7 @@
       two eta-convertible types that reduce to products have eta-convertible
       domains and codomains; that reduce to applied inductive types, the
       same inductive type and eta-convertible arguments; the same for
-      applied primitive types ([int], later [float] and [array]: rigid
+      applied primitive types ([int], [float], [string], [array]: rigid
       constants without body, treated as inductive types); heads of
       different kinds (product, applied inductive type, applied primitive
       type) are not eta-convertible.
@@ -108,7 +108,7 @@ Proof. by move=> [H]; rw (All2_fold_length H). Qed.
 (** ** Type heads *)
 
 (** A primitive type of [Σ]: the constant registered for a primitive
-    tag ([primitive_constant]: [int] now, [float] and [array] later). *)
+    tag ([primitive_constant]: [int], [float], [string], [array]). *)
 Definition prim_type_const (k : kername) : Prop :=
   exists tag, primitive_constant Σ tag = Some k.
 
@@ -130,9 +130,9 @@ Inductive type_head : term -> Prop :=
     left-hand domain); two applied primitive types are related as two
     applied inductive types (the same constant, eta-convertible
     arguments). The instances of two applied inductive types are related
-    by [ind_inst_rel]; those of primitive types are not ([int] and
-    [float] are monomorphic; the instance of [array] is that of its
-    element type). Heads of different kinds are never related. *)
+    by [ind_inst_rel]; those of primitive types are equal in the
+    constraints (a primitive type is a non-cumulative constant). Heads
+    of different kinds are never related. *)
 (** The universe instances of an inductive type at the heads of two
     convertible types: equal in the constraints of [Σ] when the inductive
     type is not cumulative (its variance is then [AllEqual] at any number
@@ -151,6 +151,7 @@ Inductive eta_heads (Γ : context) : term -> term -> Prop :=
     eta_heads Γ (mkApps (tInd i u1) args1) (mkApps (tInd i u2) args2)
 | eh_prim k u1 u2 args1 args2 :
     prim_type_const k ->
+    cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
     Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =η a2 ∥) args1 args2 ->
     eta_heads Γ (mkApps (tConst k u1) args1) (mkApps (tConst k u2) args2).
 

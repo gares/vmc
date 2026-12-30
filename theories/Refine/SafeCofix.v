@@ -18,7 +18,7 @@
       one by the L1–L2 simulation, which gives [Dyn.co_args_code] (the
       arguments of a forced cofixpoint fill the arity of its body, the
       operand of the GRAB of its code) on the runs of compiled code
-      (Main/SliceSafe.v, [l2_pi_ok_of_bound]). The other premises of the
+      (Main/SliceSafe.v, [l2_pa_ok_of_bound]). The other premises of the
       cofixpoint handlers come from the L2 step and the store invariant
       ([Repr.store_inv]: the block of a cell has the fields SETFIELD
       writes and MAKESWITCHBLOCK / PROJ read).
@@ -49,7 +49,7 @@ Local Open Scope Z_scope.
     of the type and body tables are in the code; forcing a cofixpoint
     passes [nargs + 1] to [rocq_ensure_stack] as an [int]. [p] is the
     position of the opcode, [s] the state. *)
-Definition l2_instr_co (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
+Definition l2_instr_co (prog : M.code) (op : opcode) (p : Z) (s : M.state) : Prop :=
   let pc := p + 1 in
   let len := Z.of_nat (length prog) in
   match op with
@@ -68,12 +68,14 @@ Definition l2_instr_co (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Pro
   | CHECKADDINT63 | CHECKSUBINT63 | CHECKMULINT63 | CHECKDIVINT63 | CHECKMODINT63 | CHECKDIVSINT63 | CHECKMODSINT63 | CHECKLXORINT63 | CHECKLORINT63 | CHECKLANDINT63 | CHECKLSLINT63 | CHECKLSRINT63 | CHECKASRINT63 | CHECKEQINT63 | CHECKLTINT63 | CHECKLEINT63 | CHECKLTSINT63 | CHECKLESINT63 | CHECKCOMPAREINT63 | CHECKCOMPARESINT63
   | CHECKADDCINT63 | CHECKSUBCINT63 | CHECKADDCARRYCINT63 | CHECKSUBCARRYCINT63 | CHECKMULCINT63
   | CHECKDIVEUCLINT63 | CHECKDIV21INT63 | CHECKHEAD0INT63 | CHECKTAIL0INT63 | CHECKADDMULDIVINT63 => False
-  (* nor for SUBSTINSTANCE (Repr/ModelInst.v) *)
+  (* nor for SUBSTINSTANCE (Repr/ModelInst.v), nor for the calls of
+     primitive arrays (Repr/ModelParrayStep.v) *)
   | SUBSTINSTANCE => False
+  | CHECKCAMLCALL1 | CHECKCAMLCALL2 | CHECKCAMLCALL2_1 | CHECKCAMLCALL3_1 => False
   | _ => True
   end.
 
-Definition l2_co_ok (prog : list Z) (s : M.state) : Prop :=
+Definition l2_co_ok (prog : M.code) (s : M.state) : Prop :=
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_instr_co prog op p s.
 
@@ -86,7 +88,7 @@ Lemma op_cofix_cases prog op :
 Proof. case: op; first [by do 5 right | by do 4 right; left=> ? ? /= [] | tauto]. Qed.
 
 Section safe_cofix.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
@@ -274,23 +276,27 @@ Section safe_cofix.
         have [bm [tm [fm [ba [fa [fs [? [Hbm [Hfm [Hba [? [Hfs _]]]]]]]]]]]] :=
           cofix_atom_inv _ _ _ _ _ _ Hs Ha Ef Hni Etg Hna Hni2 (or_introl E6).
         subst a atom t.
+        have Htm : ordinary_block (Block tm fm).
+        { eapply repr_val_ordinary; [exact Hs|exact Ha|done|exact Hbm|..]; move=> * ?; subst; simpl in *; congruence. }
         have Ef0' : fs !! 0%nat = Some f2 by rw -nth_error_lookup; exact: Ef0.
         have [f [Hfa Hf2]] := Forall2_lookup_l _ _ _ _ _ Hfs Ef0'.
         have [c Hc] : ∃ c, ∀ pc stk a e x, closure_code (St pc stk a e x h) f = Some c
           by eapply code_val_inv'; eassumption.
         eexists MAKESWITCHBLOCK, _. split; first done. right.
         exact: (hz_makeswitchblock_cofix prog acc_pc gdp (p + 1) stk (WPtr bm) e (Z.of_nat extra) h
-                  sofs bm tm fm ba fa f c Hsofs eq_refl Hbm Hfm Hba Hfa (Hc _ _ _ _ _)).
+                  sofs bm tm fm ba fa f c Hsofs eq_refl Hbm Htm Hfm Hba Hfa (Hc _ _ _ _ _)).
       + case: (Z.eqb_spec t atom_cofixevaluated_tag) => [E7|N7]; simpl_exec.
         * case Ef1: (field atom 1) => [r|] // [<-].
           have [bm [tm [fm [ba [fa [fs [? [Hbm [Hfm [Hba [? [Hfs _]]]]]]]]]]]] :=
             cofix_atom_inv _ _ _ _ _ _ Hs Ha Ef Hni Etg Hna Hni2 (or_intror E7).
           subst a atom t.
+          have Htm : ordinary_block (Block tm fm).
+          { eapply repr_val_ordinary; [exact Hs|exact Ha|done|exact Hbm|..]; move=> * ?; subst; simpl in *; congruence. }
           have Ef1' : fs !! 1%nat = Some r by rw -nth_error_lookup; exact: Ef1.
           have [r3 [Hr3 _]] := Forall2_lookup_l _ _ _ _ _ Hfs Ef1'.
           eexists MAKESWITCHBLOCK, _. split; first done. right.
           exact: (hz_makeswitchblock_cofixeval prog acc_pc gdp (p + 1) stk (WPtr bm) e
-                    (Z.of_nat extra) h sofs bm tm fm ba fa r3 Hsofs eq_refl Hbm Hfm Hba Hr3).
+                    (Z.of_nat extra) h sofs bm tm fm ba fa r3 Hsofs eq_refl Hbm Htm Hfm Hba Hr3).
         * move=> _.
           have Hno : l2_nocofix MAKESWITCHBLOCK (M.mkState (Cpos p) sp accu env extra sto).
           { move=> atom' Ef' t' Et'.
@@ -378,7 +384,7 @@ Section safe_cofix.
     (* SETFIELD *)
     - clear Hfull Hnco Hl Hl0 Hlco Hr. move: Hstep; dec Hf; simpl_exec.
       case En: M.fetch_count => [n|] //; simpl_exec.
-      case: accu Ha => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?] Ha; cbn beta iota => //.
+      case: accu Ha => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?|? ?|?] Ha; cbn beta iota => //.
       case: n En => [|[|[|?]]] En; cbn beta iota => //.
       case: sp Hst => [|[v|?|?] sp] Hst; cbn beta iota => //.
       case Esa: (set_atom sto l v) => [sto'|] //= [<-].
@@ -391,7 +397,7 @@ Section safe_cofix.
       have Hop2 : operand prog (p + 1) = Some 2 := fetch_count_inv _ _ _ En.
       eexists SETFIELD, _. split; first done. right.
       apply: (hz_setfield prog acc_pc gdp (p + 1) (w :: rest) (WPtr b) e (Z.of_nat extra) h 2 b _
-                w rest Hop2 _ eq_refl Hb _ eq_refl); [lia|rw /=; lia].
+                w rest Hop2 _ eq_refl Hb _ _ eq_refl); [lia|done|rw /=; lia].
   Qed.
 
   Theorem progress_c_ok_co {m} σ s s' op :
@@ -501,18 +507,19 @@ Section safe_cofix.
   (** ** The ghost capacity *)
 
   Lemma cap_run_co_refine {m} x y s :
-    rtc (cap_step_co prog acc_pc gdp) x y →
+    rtc (cap_step_co prog acc_pc gdp) x y → adopt_free prog (vm_step_co prog acc_pc gdp) x.1 →
     repr_state m x.1 s → repr_gd m (st_heap x.1) → safe prog gd s → accu_ok prog gd s →
     ∃ s' m', cstar prog gd s x.2 s' y.2 ∧ repr_state m' y.1 s' ∧ repr_gd m' (st_heap y.1).
   Proof.
-    move=> Hrtc. elim: Hrtc m s => {x y} [[σ c]|x y z Hxy _ IH] m s Hr Hgd Hsafe Hacc.
+    move=> Hrtc. elim: Hrtc m s => {x y} [[σ c]|x y z Hxy _ IH] m s Hna Hr Hgd Hsafe Hacc.
     - exists s, m. split; [exact: cstar_refl|done].
-    - case: Hxy IH Hr Hgd => [σ σ' op c Hop Hh|σ σ' c Hgc] IH /= Hr Hgd.
+    - have Hna' := adopt_free_step _ _ _ _ (cap_step_co_vm_step _ _ _ _ _ Hxy) Hna.
+      case: Hxy IH Hr Hgd Hna Hna' => [σ σ' op c Hop Hh|σ σ' c Hgc] IH /= Hr Hgd Hna Hna'.
       + have Hsf : step_co prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
         case: (step_co_refine_rel prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _
-                 Hr Hgd Hsf (Hsafe s (M.star_refl _ _ _)) (Hacc s (M.star_refl _ _ _)))
+                 Hr Hgd Hsf (adopt_free_here _ _ _ Hna) (Hsafe s (M.star_refl _ _ _)) (Hacc s (M.star_refl _ _ _)))
           => s2 [m2 [Hs2 [Hr2 Hgd2]]].
-        case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
+        case: (IH m2 s2 Hna' Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
           => s3 [m3 [Hcs [Hr3 Hgd3]]].
         exists s3, m3. split=> //. apply: (cstar_step _ _ _ _ s2) => //; first exact: M.step_sound.
         have E : l2_bump prog s s2 c =
@@ -524,22 +531,24 @@ Section safe_cofix.
           exact: (proj1 (decode_repr prog acc_pc prog_acc _ _ _ _ _ _ _ _ (rs_pc _ _ _ _ Hr) Hop Hd)). }
         by rw E.
       + case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd Hgc) => m2 [_ [Hr2 Hgd2]].
-        exact: IH Hr2 Hgd2 Hsafe Hacc.
+        exact: IH Hna' Hr2 Hgd2 Hsafe Hacc.
   Qed.
 
   (** ** The hypothesis of a loop with the cofixpoint handlers *)
 
   Theorem vm_safe_co_of_l2 {m} cap σ0 s0 :
-    repr_state m σ0 s0 → repr_gd m (st_heap σ0) → safe prog gd s0 →
-    stack_ok prog gd = true → inv (need_table prog) s0 cap →
+    repr_state m σ0 s0 → repr_gd m (st_heap σ0) → adopt_free prog (vm_step_co prog acc_pc gdp) σ0 →
+    safe prog gd s0 → stack_ok prog gd = true → inv (need_table prog) s0 cap →
     (∀ s, M.star prog gd s0 s → l2_ok_n prog gd na s) →
     (∀ s, M.star prog gd s0 s → l2_pending s) →
     (∀ s, M.star prog gd s0 s → l2_co_ok prog s) →
     accu_ok prog gd s0 →
     LoopCofix.vm_safe_co prog acc_pc gdp cap σ0.
   Proof.
-    rw LoopCofix.vm_safe_co_unseal /LoopCofix.vm_safe_co_def. move=> Hr Hgd Hsafe Hstk Hinit Hok Hpend Hcok Hacc σ c Hrun Hb.
-    case: (cap_run_co_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe Hacc) => /= s [ms [Hcs [Hrs Hgds]]].
+    rw LoopCofix.vm_safe_co_unseal /LoopCofix.vm_safe_co_def. move=> Hr Hgd Hna Hsafe Hstk Hinit Hok Hpend Hcok Hacc σ c Hrun Hb.
+    have Hnaσ : no_adopt prog σ.
+    { apply: Hna. exact: (rtc_congruence fst _ _ _ (cap_step_co_vm_step prog acc_pc gdp) Hrun). }
+    case: (cap_run_co_refine (σ0, cap) (σ, c) s0 Hrun Hna Hr Hgd Hsafe Hacc) => /= s [ms [Hcs [Hrs Hgds]]].
     have Hs := cstar_star _ _ _ _ _ _ Hcs.
     have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (Hok t Ht)) Hcs.
     case: (Hok _ Hs) => _ Hl. have Hpd := Hpend _ Hs. have Hco := Hcok _ Hs.
@@ -553,7 +562,7 @@ Section safe_cofix.
     { move=> op Hop σ'' Hh.
       have Hsf : step_co prog acc_pc gdp σ σ'' := ex_intro _ op (conj Hop Hh).
       case: (step_co_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hrs Hgds
-               Hsf Ho (Hacc _ Hs)) => s'' [m'' [Eo [Hr'' _]]]. by exists s'', m''. }
+               Hsf Hnaσ Ho (Hacc _ Hs)) => s'' [m'' [Eo [Hr'' _]]]. by exists s'', m''. }
     (* the capacity after the handler *)
     have Hnext : ∀ op, operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) → op ≠ RESTART →
         ∀ σ'', handler_co prog acc_pc gdp op (Loop.fetched σ) σ'' →
@@ -586,7 +595,7 @@ Section safe_cofix.
         case E: nth_error => [w|] //= _. split; first lia. apply/nth_error_Some. by rw E.
       - case: (operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
     have Hprog := progress_co _ _ _ Hrs Hgds (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Ho.
-    clear Href.
+    clear Href Hnaσ.
     case: o Ho Hprog => s' Ho /=; last by left.
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split.

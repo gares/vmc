@@ -10,6 +10,8 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelInst.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import ModelParray.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import RulesFix.
 From VMC.Repr Require Import Rules.
@@ -45,7 +47,7 @@ Section proof_step_PUSHOFFSETCLOSURE1.
     all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).
     all: try by vm_stack_lia.
     all: try by vm_normalize_lia.
-    all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].
+    all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|eassumption|lia|lia].
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
     all: try by vm_stack_push_lia.
     all: print_sidecondition_goal "step_PUSHOFFSETCLOSURE1".

@@ -74,7 +74,7 @@ Qed.
 Inductive prim_apply1 (prog : list Z) (gdp : iroots) : state → state → Prop :=
 | pa1 pc stk accu env x h n bg gbl g c :
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
     closure_code (St pc stk accu env x h) g = Some c →
     prim_apply1 prog gdp (St pc stk accu env x h)
       (St c (accu :: WRet (pc + 1) :: env :: WInt x :: stk) g g 0 h).
@@ -82,7 +82,7 @@ Inductive prim_apply1 (prog : list Z) (gdp : iroots) : state → state → Prop 
 Inductive prim_apply3 (prog : list Z) (gdp : iroots) : state → state → Prop :=
 | pa3 pc y1 y2 rest accu env x h n bg gbl g c :
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
     closure_code (St pc (y1 :: y2 :: rest) accu env x h) g = Some c →
     prim_apply3 prog gdp (St pc (y1 :: y2 :: rest) accu env x h)
       (St c (accu :: y1 :: y2 :: WRet (pc + 1) :: env :: WInt x :: rest) g g 2 h).
@@ -124,7 +124,7 @@ Lemma i_run_g_apply1 prog acc gdp op pop σ σ' σ2 :
   prim_apply1 prog gdp σ σ' → ¬ is_long σ.(st_accu) → rtc (gc_step_full gdp) σ' σ2 →
   i_run_g prog acc gdp op σ σ2.
 Proof.
-  move=> Hop Ha [pc stk accu env x h n bg gbl g c Hn Hn0 Hg Hgbl Hf Hc] /= Hl Hr.
+  move=> Hop Ha [pc stk accu env x h n bg gbl g c Hn Hn0 Hg Hgbl Hgo Hf Hc] /= Hl Hr.
   exists (St pc stk accu env x h), (St c (accu :: WRet (pc + 1) :: env :: WInt x :: stk) g g 0 h).
   split_and!; [exact: rtc_refl| |exact: Hr].
   have := hi_apply_g prog acc gdp op pop pc stk accu env x h n bg gbl g c [] stk Hop.
@@ -137,7 +137,7 @@ Lemma i_run_g_apply2 prog acc gdp op pop pc y rest a e x h σ' σ2 :
   rtc (gc_step_full gdp) σ' σ2 →
   i_run_g prog acc gdp op (St pc (y :: rest) a e x h) σ2.
 Proof.
-  move=> Hop Ha Hp Hl Hr. inversion Hp as [pc' y' rest' accu env x' h' n bg gbl g c Hn Hn0 Hg Hgbl Hf Hc]; subst.
+  move=> Hop Ha Hp Hl Hr. inversion Hp as [pc' y' rest' accu env x' h' n bg gbl g c Hn Hn0 Hg Hgbl Hgo Hf Hc]; subst.
   eexists _, _. split_and!; [exact: rtc_refl| |exact: Hr].
   have := hi_apply_g prog acc gdp op pop pc (y :: rest) a e x h n bg gbl g c [y] rest Hop.
   rw Ha /=. apply=> //. move: Hl => H1 H2; apply: H1; move: H2. by case: (is_long a); case: (is_long y).

@@ -17,7 +17,7 @@ From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimBack.
 From VMC.Refine Require SimFull SimSwitch.
-From VMC.Repr Require Model ModelCofix ModelInt63.
+From VMC.Repr Require Model ModelCofix ModelInt63 ModelParrayStep.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read ConvL3Reentry Halting
@@ -53,7 +53,7 @@ Context {GG : ge_global ge}.
 Lemma run_final (R : rside) X σ0 σ1 r s0 :
   side_ok ge D G R -> Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) σ0 s0 ->
   rgd ge R X (Model.st_heap σ0) ->
-  relations.rtc (ModelInt63.vm_step_pi (rs_prog ge R) (rs_acc R) (rs_gdp R)) σ0 σ1 ->
+  relations.rtc (ModelParrayStep.vm_step_pa (rs_prog ge R) (Machine.clit (rs_prog ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1 ->
   Model.final (rs_prog ge R) σ1 r ->
   VMC.Refine.Sim.accu_ok (rs_prog ge R) (pg_globals (rs_P ge R)) s0 ->
   exists s', Machine.star (rs_prog ge R) (pg_globals (rs_P ge R)) s0 s' /\
@@ -85,7 +85,7 @@ Lemma back_apply3 (R : rside) sl X h f vf k m h1 r :
   exists w, apply_sl sl vf (fresh k m) w.
 Proof.
 move=> Hok [x [Hx Hvx]] Hs Haf Hm Hnw.
-destruct Haf as [h0 ws c h1 r Hsub Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
+destruct Haf as [h0 ws c h1 r Hsub Hhp Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hs0 := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
 have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs0.

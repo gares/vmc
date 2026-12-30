@@ -24,7 +24,7 @@ From VMC.Refine Require Import Repr Sim SimExt SimSwitch.
 Local Open Scope Z_scope.
 
 Section sim_full.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
 
   Context {na : nat}.
   Local Abbreviation repr_gd := (repr_gd_n gd acc_pc fw gdp na).
@@ -76,13 +76,14 @@ Section sim_full.
   (** [vm_run_full_refine] for [vm_step_gd]. *)
   Theorem vm_run_gd_refine {m} σ σ' s r :
     repr_state acc_pc fw m σ s → repr_gd m (st_heap σ) →
-    rtc vm_step_gd σ σ' → final prog σ' r → safe prog gd s → accu_ok prog gd s →
+    rtc vm_step_gd σ σ' → adopt_free prog vm_step_gd σ → final prog σ' r → safe prog gd s → accu_ok prog gd s →
     ∃ s' m', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
           repr_state acc_pc fw m' σ' s' ∧ repr_val acc_pc fw m' (st_heap σ') (M.st_accu s') r.
   Proof.
-    move=> Hr Hgd Hrun Hfin Hsafe Hacc.
+    move=> Hr Hgd Hrun Hna Hfin Hsafe Hacc.
     apply: (vm_run_full_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall
-              _ _ _ _ Hr Hgd _ Hfin Hsafe Hacc).
-    apply: (rtc_subrel vm_step_gd); last exact Hrun. by move=> ? ? [].
+              _ _ _ _ Hr Hgd _ _ Hfin Hsafe Hacc).
+    - apply: (rtc_subrel vm_step_gd); last exact Hrun. by move=> ? ? [].
+    - move=> σ1 H1. apply: Hna. exact: rtc_vm_step_gd Hgd H1.
   Qed.
 End sim_full.

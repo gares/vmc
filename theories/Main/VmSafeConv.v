@@ -13,7 +13,12 @@
     [ProgCheck.reentry_check] on the instruction boundaries of the image
     ([Static.image_bounds]) and the positions of its MAKEACCU fragments
     ([Emit.makeaccu_bounds]) for an atom table of [na] entries, where [na]
-    is at most the length [N] of the atom table that the loader lays out.
+    is at most the length [N] of the atom table that the loader lays out,
+    and two on its array literals: [ProgCheck.lit_check], and
+    [ProgCheck.reentry_lit_check] on the positions where the test enters
+    the code without reading them in a value ([reentry_lit_pos]): they
+    are good entries for the literals. The heap that the loader builds has no dangling pointer
+    ([AdoptInv.load_mem_wf_ptrs]).
 
     [vm_conv_safe_open] is the same for any OCaml side, from [Top.vm_ran],
     the checks of the code [ConvL3Pre.pre_ok] and inert payloads of the
@@ -32,8 +37,8 @@ From VMC.Machine Require StackCheck CodeBound Dyn.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Emit Bytegen SimCompile Sim SimProgram Link Progress.
 From VMC.Compile Require StaticSyn Static.
-From VMC.Repr Require Model ModelInt63.
-From VMC.Refine Require Repr Load ProgCheck SimSwitch.
+From VMC.Repr Require Model.
+From VMC.Refine Require Repr Load ProgCheck SimSwitch AdoptInv.
 From VMC.Refine Require Import ConvL3 ReprGood ForeignKeep.
 From VMC.Lambda Require Import Syntax Translate Optimize OptimizeCorrect Denote Ctable CtableSound VmInv Conv.
 From VMC.Main Require Import Slice Main Halting ConvL3Read World Top VmRan VmCheck VmCheckGood
@@ -100,7 +105,9 @@ have Hl fs : Values.list_all Values.value
   elim=> {fs} [|v Hv fs _ IH] //= /andP [Hp Hps] k /in_app_iff [/(Hv Hp)|/(IH Hps)] //.
 elim/Values.value_ind: x Hx => //=.
 all: try (by move=> t fs IH; apply: Hl).
+all: try (by move=> t fs IH /andP [_ H]; apply: Hl).
 all: try (by move=> k; case E: (fw k) => // [n] _ k' [<-|//]; exists n).
+all: try (by move=> es IHes d IHd /andP [He Hd] k /in_app_iff [/(Hl _ IHes He k)|/(IHd Hd k)]).
 all: by move=> cps fs IH i /andP [_ H]; apply: Hl.
 Qed.
 
@@ -135,7 +142,7 @@ have Hsto : store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge (rs_lam R)) (
 have [v He] : exists v, Eval.eval (ccode Σ) (rel_env #|Γ|) (rs_lam R) v.
   have Hnw := vm_not_wrong_x Σ wfΣ HPT (ccode_soundness Σ wfΣ) (ccode_consts Σ wfΣ HPT)
     (ccode_alias_ok Σ wfΣ) Hmk Γ t T _ Htr (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Hty)
-    (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htr).
+    (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) (@arr_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htr).
   have {}Hnw := Hnw MB SR CB.
   apply: (side_eval ge (rs_ak R) _ (rs_fw R) (ccode Σ) Hgdc _ _ _ [] (Vint 0) envv 0 [] [] _ σ0 σ1 r
     _ Hnw (cur_inst_rel_env _) Hfv Hcs Hsto (so_acc _ _ _ _ Hside) (so_int32 _ _ _ _ Hside) Hload Hgd Hrun Hfin).
@@ -151,7 +158,8 @@ have Hwf' : wf_lam #|rel_env #|Γ| | (rs_lam R) by rw length_rel_env.
 have [W' [w [sf [HW [Hgs [Hvw [Hsto' [Ew [Hh _]]]]]]]]] :=
   compile_program_run (UB := ccode_univs_bounded Σ UB) (GG := GG) ge (rs_lam R) (rs_ak R) (ccode Σ) 0 _ v
     [] (Vint 0) envv 0 [] [] (le_n _) Hwf' Hok (cur_inst_rel_env _) Hcs Hsto Hfv.
-have HB0 : rs_B ge R 0 by rw /rs_B /CodeBound.with_frags Static.bset_0.
+have HB0 : rs_B ge R 0.
+  by rw /rs_B /rs_Bc /CodeBound.with_frags Static.bset_0 (LitBound.lit_goodB_0 _ _ (po_lit _ _ _ Hpre)).
 have Hb : CodeBound.binv (rs_B ge R) (mkState (Cpos 0) [] (Vint 0) envv 0 []).
   by apply: (CodeBound.binv_nocode _ _ 0) HB0.
 have Hfgd : Forall (fgn_inert (rs_fw R) (Model.st_heap σ0)) (pg_globals P).
@@ -162,8 +170,9 @@ have Hfl : fgn_live (rs_fw R) (pg_globals P) (Model.st_heap σ0) (mkState (Cpos 
   split; last by move=> l c _; case: l.
   move=> x /= [<-|[<-|//]]; first by move=> k.
   exact: plain_fgn_inert.
+have [_ Hhp] := AdoptInv.load_mem_wf_ptrs _ _ _ _ _ _ _ Hplain Hplaine Hmem.
 have [X [_ [Hs [Hr [Hg Hw]]]]] := reentry_post_fgn_m ge D (ccode Σ) R na Hside Hpre noslot [] Repr.no_cells
-  σ0 _ sf W' v (Model.st_heap σ1) r Hcs Hfgd Hgdn Hload Hfl Hb Hgs Hh HW ltac:(by rw Ew) Hsto'
+  σ0 _ sf W' v (Model.st_heap σ1) r Hcs Hfgd Hgdn Hhp Hload Hfl Hb Hgs Hh HW ltac:(by rw Ew) Hsto'
   ltac:(by exists σ1).
 exists X, v; split => //; split => //; split => //.
 exact: (vready_top Σ wfΣ Hmk HPT Γ t T _ v Hty Htr He).
@@ -207,6 +216,14 @@ exact: (conv3_pre_typed Σ wfΣ Hmk HPT ge1 ge2 D R1 R2 (vr_side _ _ _ _ _ _ _ _
   Hconv Hs1 Hs2 Hr1 Hr2 Hy1 Hy2 Hg1 Hg2 Hw1 Hw2).
 Qed.
 
+(** The positions where the conversion test re-enters the code of [P],
+    the image of [lam], that it does not read in a value: the labels
+    (the bodies of cofixpoints), the MAKEACCU fragments, [accumulate],
+    and the fragments [stop] and [popstop_code n]. *)
+Definition reentry_lit_pos ge lam (P : program) : list Z :=
+  label_starts ge lam ++ makeaccu_bounds P ++
+  accumulate_pos P :: map (fun n => stop_pos P + popstop_ofs n)%Z (seq 0 (S (pg_popstop P))).
+
 (** The checks [pre_ok] for a side of VmCheck.v, from those of the linker
     and of the code, and [ProgCheck.reentry_check]. *)
 Lemma pre_ok_check cs ids ss us M ge P lam tab vals efuel fuel k gdp na
@@ -215,20 +232,33 @@ Lemma pre_ok_check cs ids ss us M ge P lam tab vals efuel fuel k gdp na
     (Hlink : link_check_on P efuel fuel (genv cs ids ss us M Σ) tab vals k lam = true)
     (Hwfb : StaticSyn.wf_branches lam = true)
     (Hcode : ProgCheck.code_check (pg_code P) (pg_globals P) = true)
-    (Hre : ProgCheck.reentry_check (pg_code P) (Static.image_bounds ge lam) (makeaccu_bounds P) na = true) :
+    (Hre : ProgCheck.reentry_check (pg_code P) (Static.image_bounds ge lam) (makeaccu_bounds P) na = true)
+    (Hlit : ProgCheck.lit_check (pg_code P) (pg_globals P) = true)
+    (Hrl : ProgCheck.reentry_lit_check (pg_code P) (reentry_lit_pos ge lam P) = true) :
   pre_ok ge R na.
 Proof.
 have Hwf := link_check_on_wf _ _ _ _ _ _ _ _ Hlink.
-have HB q : Static.bset ge lam q -> rs_B ge R q by move=> Hq; rw /rs_B /CodeBound.with_frags Hq.
+have HB q : Static.bset ge lam q -> In q (reentry_lit_pos ge lam P) -> rs_B ge R q.
+{ move=> Hq Hin; rw /rs_B /rs_Bc /CodeBound.with_frags Hq /=; subst P.
+  exact: ProgCheck.reentry_lit_check_ok Hrl _ Hin. }
+have Hst0 q : In q (map (fun n => stop_pos P + popstop_ofs n)%Z (seq 0 (S (pg_popstop P)))) ->
+    In q (reentry_lit_pos ge lam P).
+  by move=> Hq; rw /reentry_lit_pos !in_app_iff /=; tauto.
+have Hrl' : ProgCheck.reentry_lit_check (pg_code P) (label_starts ge lam ++ makeaccu_bounds P) = true.
+  by move: Hrl; rw /ProgCheck.reentry_lit_check /reentry_lit_pos !forallb_app => /andP [-> /andP [-> _]].
 subst ge; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
 have [Hsm Hst] := ProgCheck.code_check_ok _ _ Hcode.
 split => //.
 - by exists k.
 - exact: link_check_link_wf _ _ _ _ _ _ _ Hlink.
 - exact: link_check_vb _ _ _ _ _ _ _ Hlink.
-- by apply: HB; exact: bset_acc.
-- by apply: HB; exact: bset_stop.
-- by move=> n p Hp; apply: HB; exact: bset_popstop Hp.
+- apply: HB; first exact: bset_acc.
+  by rw /reentry_lit_pos !in_app_iff /=; tauto.
+- apply: HB; first exact: bset_stop.
+  apply: Hst0; apply/in_map_iff; exists 0%nat; split; [by rw /= Z.add_0_r|apply/in_seq; lia].
+- move=> n p Hp; apply: HB; first exact: bset_popstop Hp.
+  move: Hp; rw /= /popstop_pos; case: ifP => // /Nat.leb_le Hn [<-].
+  apply: Hst0; apply/in_map_iff; exists n; split => //; apply/in_seq; lia.
 Qed.
 
 (** The theorem for the OCaml side of VmCheck.v. As in
@@ -257,8 +287,12 @@ Theorem vm_conv_safe_check_open cs ids ss us pb Γ
     (Hcode2 : ProgCheck.code_check (pg_code P2) (pg_globals P2) = true)
     (Hre1 : ProgCheck.reentry_check (pg_code P1) (Static.image_bounds ge1 lam1) (makeaccu_bounds P1)
       na1 = true)
+    (Hlit1 : ProgCheck.lit_check (pg_code P1) (pg_globals P1) = true)
+    (Hrl1 : ProgCheck.reentry_lit_check (pg_code P1) (reentry_lit_pos ge1 lam1 P1) = true)
     (Hre2 : ProgCheck.reentry_check (pg_code P2) (Static.image_bounds ge2 lam2) (makeaccu_bounds P2)
       na2 = true)
+    (Hlit2 : ProgCheck.lit_check (pg_code P2) (pg_globals P2) = true)
+    (Hrl2 : ProgCheck.reentry_lit_check (pg_code P2) (reentry_lit_pos ge2 lam2 P2) = true)
     (Hna1 : na1 <= N1) (Hna2 : na2 <= N2)
     (Hran1 : vm_ran Σ ge1 (dec cs ids ss us) Γ t1 R1 σ01 σ11 r1)
     (Hran2 : vm_ran Σ ge2 (dec cs ids ss us) Γ t2 R2 σ02 σ12 r2)
@@ -268,9 +302,9 @@ Theorem vm_conv_safe_check_open cs ids ss us pb Γ
     (Model.st_heap σ11) r1 (Model.st_heap σ12) r2.
 Proof.
 have Hpre1 := pre_ok_check cs ids ss us M1 ge1 P1 lam1 tab1 vals1 efuel1 fuel1 #|Γ| gdp1 na1 Hge1 HP1
-  Hlink1 Hwfb1 Hcode1 Hre1.
+  Hlink1 Hwfb1 Hcode1 Hre1 Hlit1 Hrl1.
 have Hpre2 := pre_ok_check cs ids ss us M2 ge2 P2 lam2 tab2 vals2 efuel2 fuel2 #|Γ| gdp2 na2 Hge2 HP2
-  Hlink2 Hwfb2 Hcode2 Hre2.
+  Hlink2 Hwfb2 Hcode2 Hre2 Hlit2 Hrl2.
 have [_ [_ [_ [Hplain1 Hplaine1]]]] := Load.load_check_ok _ _ _ _ _ Hload1.
 have [_ [_ [_ [Hplain2 Hplaine2]]]] := Load.load_check_ok _ _ _ _ _ Hload2.
 subst P1 P2.
@@ -301,8 +335,12 @@ Corollary vm_conv_safe_check cs ids ss us pb
     (Hcode2 : ProgCheck.code_check (pg_code P2) (pg_globals P2) = true)
     (Hre1 : ProgCheck.reentry_check (pg_code P1) (Static.image_bounds ge1 lam1) (makeaccu_bounds P1)
       na1 = true)
+    (Hlit1 : ProgCheck.lit_check (pg_code P1) (pg_globals P1) = true)
+    (Hrl1 : ProgCheck.reentry_lit_check (pg_code P1) (reentry_lit_pos ge1 lam1 P1) = true)
     (Hre2 : ProgCheck.reentry_check (pg_code P2) (Static.image_bounds ge2 lam2) (makeaccu_bounds P2)
       na2 = true)
+    (Hlit2 : ProgCheck.lit_check (pg_code P2) (pg_globals P2) = true)
+    (Hrl2 : ProgCheck.reentry_lit_check (pg_code P2) (reentry_lit_pos ge2 lam2 P2) = true)
     (Hna1 : na1 <= N1) (Hna2 : na2 <= N2)
     (Hran1 : vm_ran Σ ge1 (dec cs ids ss us) [] t1 R1 σ01 σ11 r1)
     (Hran2 : vm_ran Σ ge2 (dec cs ids ss us) [] t2 R2 σ02 σ12 r2)
@@ -319,7 +357,7 @@ exact: (vm_conv_safe_check_open cs ids ss us pb []
   Hty1 Hty2 Hge1 HP1 Hge2 HP2 Hlink1 Hlink2
   (fv_loaded_closed _ _ _ _ _ (link_check_on_wf _ _ _ _ _ _ _ _ Hlink1))
   (fv_loaded_closed _ _ _ _ _ (link_check_on_wf _ _ _ _ _ _ _ _ Hlink2))
-  erefl erefl Hload1 Hload2 Hmem1 Hmem2 Hwfb1 Hwfb2 Hcode1 Hcode2 Hre1 Hre2 Hna1 Hna2 Hran1 Hran2 Hconv).
+  erefl erefl Hload1 Hload2 Hmem1 Hmem2 Hwfb1 Hwfb2 Hcode1 Hcode2 Hre1 Hlit1 Hrl1 Hre2 Hlit2 Hrl2 Hna1 Hna2 Hran1 Hran2 Hconv).
 Qed.
 
 End SafeConv.

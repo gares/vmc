@@ -42,7 +42,7 @@ From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Values.
 From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model.
-From VMC.Repr Require Types.
+From VMC.Repr Require TypesBlock.
 From VMC.Refine Require Import Repr.
 Local Open Scope Z_scope.
 
@@ -56,6 +56,24 @@ Definition roots (σ : state) (lw : list word) : list word :=
     heap. *)
 Definition ptrs_in (h : gmap blk block) (ws : list word) : Prop :=
   ∀ w b, w ∈ ws → word_blk w = Some b → is_Some (h !! b).
+
+(** The fields of the blocks of [h] point into [h]; [heap_ptrsb] decides it. *)
+Definition heap_ptrs (h : gmap blk block) : Prop :=
+  ∀ b bl, h !! b = Some bl → ptrs_in h (blk_fields bl).
+
+Definition heap_ptrsb (h : gmap blk block) : bool :=
+  forallb (λ bbl, forallb (λ w, if word_blk w is Some b then bool_decide (is_Some (h !! b)) else true)
+    (blk_fields bbl.2)) (map_to_list h).
+
+Lemma heap_ptrsb_ok h : heap_ptrsb h = true → heap_ptrs h.
+Proof.
+  move=> H b bl Hb w b' Hw Hw'.
+  have Hin : In (b, bl) (map_to_list h).
+  { apply/list_elem_of_In. exact/elem_of_map_to_list. }
+  have /= H1 := proj1 (forallb_forall _ _) H _ Hin.
+  have := proj1 (forallb_forall _ _) H1 w (proj1 (list_elem_of_In _ _) Hw).
+  rw Hw'. by move=> /bool_decide_eq_true.
+Qed.
 
 Definition wf_ptrs (σ : state) (lw : list word) : Prop :=
   ptrs_in (st_heap σ) (roots σ lw) ∧
@@ -99,12 +117,13 @@ Section restrict.
     repr_val m h v w → repr_val (restrict_locs R m) (filter (λ kv, kv.1 ∈ R) h) v w.
   Proof.
     move=> HR Hw H. move: H Hw.
-    elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH Hn|cp info env b c ws Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
-                          |cps env i b cs ws Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n] Hw.
+    elim/repr_val_ind' => [n|t|t fs b ws Hb Htg _ IH Hn|cp info env b c ws Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
+                          |cps env i b cs ws Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n
+                          |es d b ws wd Hb _ IH Hd IHd Hn|op b Hb Hn] Hw.
     - by constructor.
     - by constructor.
     - have HbR : b ∈ R by exact: Hw.
-      apply: RBlock; [by apply/map_lookup_filter_Some| |exact: not_cell_restrict].
+      apply: RBlock; [by apply/map_lookup_filter_Some|done| |exact: not_cell_restrict].
       apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
       move=> w' Hw' b' ?. exact: HR HbR Hb Hw' _.
     - have HbR : b ∈ R by exact: Hw.
@@ -123,6 +142,12 @@ Section restrict.
     - apply: RCodes => //; last exact: not_cell_restrict. apply/map_lookup_filter_Some. split=> //. exact: Hw.
     - apply: RRef. apply/restrict_locs_lookup. split=> //. exact: Hw.
     - by constructor.
+    - have HbR : b ∈ R by exact: Hw.
+      apply: RArray; [by apply/map_lookup_filter_Some| | |exact: not_cell_restrict].
+      + apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
+        move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. by right.
+      + apply: IHd => b' ?. apply: (HR _ _ _ _ HbR Hb) => //. by left.
+    - apply: RCamlprim => //; last exact: not_cell_restrict. apply/map_lookup_filter_Some. split=> //. exact: Hw.
   Qed.
 
   (** The cells whose block is kept still hold what the store says: their
@@ -380,13 +405,13 @@ Qed.
     allocation point, starting from the memory that layout [L] describes,
     produces the memory that [vmlay_set_addr L A] describes, for an address
     map [A] whose domain is the (collected) heap. *)
-Theorem gc_glue_vmlay acc_pc fw m (L : Types.vmlay) σ C lw C' rs' s :
-  conc (Types.addr_of L) σ C → wf_ptrs σ lw →
-  gc C (conc_word (Types.addr_of L) <$> lw) C' rs' →
+Theorem gc_glue_vmlay acc_pc fw m (L : TypesBlock.vmlay) σ C lw C' rs' s :
+  conc (TypesBlock.addr_of L) σ C → wf_ptrs σ lw →
+  gc C (conc_word (TypesBlock.addr_of L) <$> lw) C' rs' →
   repr_state acc_pc fw m σ s →
   ∃ A σ' m',
-    let L' := Types.vmlay_set_addr L A in
-    conc (Types.addr_of L') σ' C' ∧ rs' = conc_word (Types.addr_of L') <$> lw ∧
+    let L' := TypesBlock.vmlay_set_addr L A in
+    conc (TypesBlock.addr_of L') σ' C' ∧ rs' = conc_word (TypesBlock.addr_of L') <$> lw ∧
     dom A = dom (st_heap σ') ∧ wf_ptrs σ' lw ∧
     st_pc σ' = st_pc σ ∧ st_stack σ' = st_stack σ ∧ st_accu σ' = st_accu σ ∧
     st_env σ' = st_env σ ∧ st_extra σ' = st_extra σ ∧ st_heap σ' ⊆ st_heap σ ∧
@@ -398,7 +423,7 @@ Proof.
   case: (gc_glue_repr _ _ _ _ _ _ _ _ _ _ HC Hwf Hgc Hr)
     => μ' [σ' [m' [HC' [Hrs [Hwf' Hrest]]]]].
   exists (addr_map μ' (st_heap σ')), σ', m' => /=.
-  have [HC'' Hlw] := conc_ext μ' (Types.addr_of (Types.vmlay_set_addr L (addr_map μ' (st_heap σ'))))
+  have [HC'' Hlw] := conc_ext μ' (TypesBlock.addr_of (TypesBlock.vmlay_set_addr L (addr_map μ' (st_heap σ'))))
                        σ' C' lw Hwf' (λ b Hb, eq_sym (addr_map_lookup μ' _ b Hb)) HC'.
   split; first done. split; first by rw Hrs.
   split; first exact: addr_map_dom. by split.

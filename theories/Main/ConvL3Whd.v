@@ -49,32 +49,32 @@ have Hpush : forall args stk, (forall v, In v args -> conv_ready Σ k v) ->
     Forall (zip_ready Σ k) (match args with [] => stk | _ :: _ => Zapp args :: stk end).
   by move=> [|v args] stk H1 H2 //; constructor.
 fix IH 1 => a args stk Hr Hs.
-inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hr.
+inversion Hr as [| | |k' a' args' Ha Hargs Happ|]; subst; clear Happ Hr.
 case: a Ha Hargs => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hargs /=.
 - exact: Hpush Hargs Hs.
 - move: Hargs => /= Hargs.
-  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?|? ?] Ha //=.
   all: inversion Ha; subst.
   by apply: IH => //; constructor => //; exact: Hpush.
 - case: args Hargs => [|v args] Hargs /=.
   + case: stk Hs => [|[[|[] vs]|? ? ? ?|? ? ? ?|?] stk] Hs //=.
     move=> H0; inversion H0 as [|? ? Hz Hs0]; subst; apply: Hpush => // w Hw; apply: Hz; by right.
-  + case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+  + case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?] Hargs /=;
       try exact: (Hpush (_ :: _) stk Hargs Hs).
     exact: Hpush.
 - case: args Hargs => [|v args] Hargs /=; first exact: (Hst (Aind ind) stk Hs).
-  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?] Hargs /=;
     try exact: (Hpush (_ :: _) stk Hargs Hs).
   by constructor => //=; exact: Hargs.
 - move: Hargs => /= Hargs.
-  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?|? ?] Ha //=.
   all: by inversion Ha.
 - move: Hargs => /= Hargs.
-  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?|? ?] Ha //=.
   all: inversion Ha; subst.
   by apply: IH => //; constructor => //; exact: Hpush.
 - case: args Hargs => [|v args] Hargs /=; first exact: (Hst (Aconst kn) stk Hs).
-  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?] Hargs /=;
     try exact: (Hpush (_ :: _) stk Hargs Hs).
   by constructor => //=; exact: Hargs.
 Qed.
@@ -98,7 +98,7 @@ Lemma rrepr_clos (R : rside) X h p info env w :
   rrepr R X h (Values.Vclos (Values.Cpos p) info env) w ->
   closure_of h w = Some (p, 2 + length env).
 Proof.
-move=> H; inversion H as [| | |cp info' env' b c ws Hb Hc Hws| | | | | | |]; subst.
+move=> H; inversion H as [| | |cp info' env' b c ws Hb Hc Hws| | | | | | | | | ]; subst.
 rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 //=.
 move: Hc => /= ->. by have -> := Forall2_length Hws.
 Qed.
@@ -161,10 +161,10 @@ Lemma accu_fields (R : rside) sl X h x b la args f0 f1 ba args3 :
   exists wa, rs_arel ge R sl (sn_W X) la wa /\ rrepr R X h wa (Model.WPtr ba) /\
     Forall2 (rreadsU ge R sl X h) args3 args.
 Proof.
-rw /rs_vrel => Hx Hv Hni Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | |]; subst;
+rw /rs_vrel => Hx Hv Hni Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | | |]; subst;
   last by case: (Hni _ _ _ erefl).
 move: Hx; rw /rrepr /Values.accu_of => Hx.
-inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | |]; subst.
+inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | | | | ]; subst.
 move: Hb'; rw Hb => -[*]; subst.
 inversion Hws as [|? ? ? ? Hwa Hrest]; subst.
 exists wa; split => //; split => //. exact: reads_ofU Hargs Hrest.
@@ -210,7 +210,7 @@ move=> Ha Hr Hb; inversion Ha; subst;
 - (* [Aid (RelKey n)] of the atom table: the payload is a block of tag 2 *)
   inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
   split => //; right.
-  inversion Hf as [| |? ? bk ws1 Hbk Hfs| | | | | | | |]; subst.
+  inversion Hf as [| |? ? bk ws1 Hbk Htg Hfs| | | | | | | | | | ]; subst.
   inversion Hfs as [|? ? ? ? Hi Hnil1]; subst. inversion Hnil1; subst. inversion Hi; subst.
   (* the level, an operand of MAKEACCU, is below [2 ^ 31]: its immediate
      reads back as itself *)
@@ -220,7 +220,7 @@ move=> Ha Hr Hb; inversion Ha; subst;
 - (* a fixpoint stuck on its recursive argument: GRABREC's [ATOM_FIX_TAG] block *)
   inversion Hws as [|? a' ? ? Hacc Hnil]; subst. inversion Hnil as [|? z ? ? Hz Hnil']; subst.
   inversion Hnil'; subst. split => //.
-  inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | | | |]; subst.
+  inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | | | | | | ]; subst.
   inversion Hws1 as [|? wf ? fargs Hwf Hfargs]; subst.
   exists wacc, a', bf, c0, Values.closure_info, wf, fargs; split => //.
   split; first by match goal with H : vrelW _ _ _ _ _ _ _ acc wacc |- _ => exact: H end.

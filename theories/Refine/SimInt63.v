@@ -58,7 +58,7 @@ Local Open Scope Z_scope.
     operand, and [accu] and the stack arguments are not return addresses
     ([l2_noret_g], for [c_ok_ig]).
     The other instructions keep the conditions of [l2_instr_co]. *)
-Definition l2_instr_pi (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
+Definition l2_instr_pi (prog : M.code) (op : opcode) (p : Z) (s : M.state) : Prop :=
   if PrimInt.prim_op_of_opcode op is Some _ then
     (∀ n, operand prog (p + 1) = Some n → 0 ≤ n) ∧ l2_noret s
   else if PrimInt.prim_op_of_opcode_g op is Some pop then
@@ -66,7 +66,7 @@ Definition l2_instr_pi (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Pro
   else if op is SUBSTINSTANCE then True
   else l2_instr_co prog op p s.
 
-Definition l2_pi_ok (prog : list Z) (s : M.state) : Prop :=
+Definition l2_pi_ok (prog : M.code) (s : M.state) : Prop :=
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_instr_pi prog op p s.
 
@@ -120,7 +120,7 @@ Qed.
 
 (** ** Decoding and executing CHECK<OP>INT63 *)
 
-Lemma decode_checkint63 prog op pop p :
+Lemma decode_checkint63 (prog : M.code) op pop p :
   operand prog p = Some (Z.of_nat (opcode_number op)) → PrimInt.prim_op_of_opcode op = Some pop →
   M.decode prog (Cpos p) =
     match M.fetch_count prog (p + 1) with
@@ -133,7 +133,7 @@ Proof.
   case: M.fetch_count => [n|]; case: op Hf Hpop => // _ [<-] //.
 Qed.
 
-Lemma decode_checkint63g prog op pop p :
+Lemma decode_checkint63g (prog : M.code) op pop p :
   operand prog p = Some (Z.of_nat (opcode_number op)) → PrimInt.prim_op_of_opcode_g op = Some pop →
   M.decode prog (Cpos p) =
     match M.fetch_count prog (p + 1) with
@@ -148,7 +148,7 @@ Qed.
 
 (** The fallback of the check: not two immediates, no foreign value and
     no saved count ([M.is_opaque]). *)
-Lemma exec_checkint63_apply prog gd pop n p pc y sp accu env extra sto :
+Lemma exec_checkint63_apply (prog : M.code) gd pop n p pc y sp accu env extra sto :
   (M.is_imm accu && M.is_imm y) = false → (M.is_opaque accu || M.is_opaque y) = false →
   M.exec prog gd (M.Icheckint63 pop n) p (M.mkState pc (SVal y :: sp) accu env extra sto) =
     match nth_error gd n with
@@ -161,21 +161,21 @@ Lemma exec_checkint63_apply prog gd pop n p pc y sp accu env extra sto :
     | None => None
     end.
 Proof.
-  move=> H Hf. case: accu H Hf => [a|||||||||] H Hf; try discriminate Hf;
-    case: y H Hf => [b|||||||||] H Hf; try reflexivity; discriminate.
+  move=> H Hf. case: accu H Hf => [a|||||||||||] H Hf; try discriminate Hf;
+    case: y H Hf => [b|||||||||||] H Hf; try reflexivity; discriminate.
 Qed.
 
 (** A foreign argument or a saved count: the check is stuck. *)
-Lemma exec_checkint63_foreign prog gd pop n p pc y sp accu env extra sto :
+Lemma exec_checkint63_foreign (prog : M.code) gd pop n p pc y sp accu env extra sto :
   (M.is_opaque accu || M.is_opaque y) = true →
   M.exec prog gd (M.Icheckint63 pop n) p (M.mkState pc (SVal y :: sp) accu env extra sto) = None.
 Proof.
-  case: accu => [a|||||||||] H; try reflexivity; case: y H => [b|||||||||] H; try reflexivity;
+  case: accu => [a|||||||||||] H; try reflexivity; case: y H => [b|||||||||||] H; try reflexivity;
     discriminate.
 Qed.
 
 Section sim_int63.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
@@ -253,7 +253,7 @@ Section sim_int63.
   Lemma res_wres_block {m} h r t ns b : res_wres r = WRblock t ns →
     h !! b = Some (Block t (map WInt ns)) → not_cell m b → repr_val m h (M.prim_value r) (WPtr b).
   Proof using Type.
-    case: r => [?|[]|[]|[] ?|[? ?]] //= [<- <-] Hb Hc; apply: RBlock Hc; try exact: Hb;
+    case: r => [?|[]|[]|[] ?|[? ?]] //= [<- <-] Hb Hc; apply: RBlock Hc; try exact: Hb; try done;
       repeat constructor.
   Qed.
 
@@ -299,10 +299,10 @@ Section sim_int63.
   Proof using Type.
     case=> {op σ0 σ'}
       [op pop pc stk env3 x h a b rest Hpop ->
-      |op pop pc stk accu3 env3 x h n bg gbl g c y3 rest Hpop -> Hnl Hn Hn0 Egd Hbg Hg Hc
+      |op pop pc stk accu3 env3 x h n bg gbl g c y3 rest Hpop -> Hnl Hn Hn0 Egd Hbg Hgo Hg Hc
       |op pop pc stk env3 x h a bs rest n Hpop _ _ _
       |op pop pc stk env3 x h a bs rest t ns b Hpop _ _ _ _
-      |op pop pc stk accu3 env3 x h n bg gbl g c ys rest Hpop _ _ _ _ _ _ _ _ _]
+      |op pop pc stk accu3 env3 x h n bg gbl g c ys rest Hpop _ _ _ _ _ _ _ _ _ _]
       Hsome pc2 sp accu env extra sto o Hna Hny /= Hpc Hst Ha He Hx Hgd Hs Hstep;
       (* the ten other operations: not [prim_op_of_opcode] *)
       try (exfalso; case: Hsome => ? /PrimInt.prim_op_of_opcode_disj; rw Hpop; done);
@@ -357,10 +357,10 @@ Section sim_int63.
   Proof using prog_acc prog_int32 gd_tailcall.
     case=> {op σ0 σ'}
       [op pop pc stk env3 x h a b rest Hpop ->
-      |op pop pc stk accu3 env3 x h n bg gbl g c y3 rest Hpop -> Hnl Hn Hn0 Egd Hbg Hg Hc
+      |op pop pc stk accu3 env3 x h n bg gbl g c y3 rest Hpop -> Hnl Hn Hn0 Egd Hbg Hgo Hg Hc
       |op pop pc stk env3 x h a bs rest n Hpop Hlen -> Hex
       |op pop pc stk env3 x h a bs rest t ns b Hpop Hlen -> Hex Hb
-      |op pop pc stk accu3 env3 x h n bg gbl g c ys rest Hpop Hlen -> Hnl Hn Hn0 Egd Hbg Hg Hc]
+      |op pop pc stk accu3 env3 x h n bg gbl g c ys rest Hpop Hlen -> Hnl Hn Hn0 Egd Hbg Hgo Hg Hc]
       Hnone pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep;
       (* the twenty operations of [prim_op_of_opcode] *)
       try by rw Hpop in Hnone.
@@ -435,13 +435,13 @@ Section sim_int63.
   Qed.
 
   Theorem step_pi_refine {m} σ σ' s o :
-    repr_state m σ s → repr_gd m (st_heap σ) → step_pi prog acc_pc gdp σ σ' →
+    repr_state m σ s → repr_gd m (st_heap σ) → step_pi prog acc_pc gdp σ σ' → no_adopt prog σ →
     M.step prog gd s = Some o → accu_at prog s →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
-    move=> Hr Hgd [op [Hop [Hh|[Hh|Hh]]]] Hstep Hat.
+    move=> Hr Hgd [op [Hop [Hh|[Hh|Hh]]]] Hna Hstep Hat.
     - exact: (step_co_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd
-                (ex_intro _ op (conj Hop Hh)) Hstep Hat).
+                (ex_intro _ op (conj Hop Hh)) Hna Hstep Hat).
     - case: s Hr Hstep {Hat} => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] Hstep.
       exact: (handler_i_refine _ _ _ Hh _ _ _ _ _ _ _ (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop)
                 Hst Ha He Hx Hgd Hs Hstep).
@@ -451,41 +451,43 @@ Section sim_int63.
   Qed.
 
   Corollary step_pi_refine_rel {m} σ σ' s :
-    repr_state m σ s → repr_gd m (st_heap σ) → step_pi prog acc_pc gdp σ σ' →
+    repr_state m σ s → repr_gd m (st_heap σ) → step_pi prog acc_pc gdp σ σ' → no_adopt prog σ →
     (∃ o, M.step_rel prog gd s o) → accu_at prog s →
     ∃ s' m', M.step_rel prog gd s (M.Continue s') ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
-    move=> Hr Hgd Hs [o /M.step_sound Ho] Hat.
-    case: (step_pi_refine _ _ _ _ Hr Hgd Hs Ho Hat) => s' [m' [? Hr']]; subst.
+    move=> Hr Hgd Hs Hna [o /M.step_sound Ho] Hat.
+    case: (step_pi_refine _ _ _ _ Hr Hgd Hs Hna Ho Hat) => s' [m' [? Hr']]; subst.
     exists s', m'. split=> //. exact: M.step_complete.
   Qed.
 
   Theorem vm_star_pi_refine {m} σ σ' s :
     repr_state m σ s → repr_gd m (st_heap σ) → rtc (vm_step_pi prog acc_pc gdp) σ σ' →
-    safe prog gd s → accu_ok prog gd s →
+    adopt_free prog (vm_step_pi prog acc_pc gdp) σ → safe prog gd s → accu_ok prog gd s →
     ∃ s' m', M.star prog gd s s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
     move=> Hr Hgd Hrtc.
-    elim: Hrtc m s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] m s Hr Hgd Hsafe Hacc.
+    elim: Hrtc m s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] m s Hr Hgd Hna Hsafe Hacc.
     - exists s, m. split=> //. exact: M.star_refl.
-    - case: (step_pi_refine_rel _ _ _ Hr Hgd H12 (Hsafe s (M.star_refl _ _ _))
+    - have Hna' := adopt_free_step _ _ _ _ (or_introl H12) Hna.
+      case: (step_pi_refine_rel _ _ _ Hr Hgd H12 (adopt_free_here _ _ _ Hna) (Hsafe s (M.star_refl _ _ _))
                (Hacc s (M.star_refl _ _ _)))
         => s2 [m2 [Hs2 [Hr2 Hgd2]]].
-      case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
+      case: (IH m2 s2 Hr2 Hgd2 Hna' (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
         => s3 [m3 [Hs3 Hr3]].
       exists s3, m3. split=> //. exact: M.star_step Hs2 Hs3.
-    - case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd H12) => m2 [_ [Hr2 Hgd2]].
-      exact: IH Hr2 Hgd2 Hsafe Hacc.
+    - have Hna' := adopt_free_step _ _ _ _ (or_intror H12) Hna.
+      case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd H12) => m2 [_ [Hr2 Hgd2]].
+      exact: IH Hr2 Hgd2 Hna' Hsafe Hacc.
   Qed.
 
   Theorem vm_run_pi_refine {m} σ σ' s r :
     repr_state m σ s → repr_gd m (st_heap σ) → rtc (vm_step_pi prog acc_pc gdp) σ σ' →
-    final prog σ' r → safe prog gd s → accu_ok prog gd s →
+    adopt_free prog (vm_step_pi prog acc_pc gdp) σ → final prog σ' r → safe prog gd s → accu_ok prog gd s →
     ∃ s' m', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
           repr_state m' σ' s' ∧ repr_val m' (st_heap σ') (M.st_accu s') r.
   Proof.
-    move=> Hr Hgd Hrtc Hfin Hsafe Hacc.
-    case: (vm_star_pi_refine _ _ _ Hr Hgd Hrtc Hsafe Hacc) => s' [m' [Hs' [Hr' _]]].
+    move=> Hr Hgd Hrtc Hna Hfin Hsafe Hacc.
+    case: (vm_star_pi_refine _ _ _ Hr Hgd Hrtc Hna Hsafe Hacc) => s' [m' [Hs' [Hr' _]]].
     case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr' Hfin) => Hh Hv. by exists s', m'.
   Qed.
 
@@ -629,6 +631,7 @@ Section sim_int63.
       + lia.
       + exact: Egdp.
       + exact: Hbg.
+      + exact: (repr_block_ordinary _ _ _ _ _ _ _ _ _ Hgd0 ltac:(by rw Egdp) Hbg).
       + by rw Nat2Z.id.
       + exact: Hc.
   Qed.
@@ -689,6 +692,7 @@ Section sim_int63.
       + lia.
       + exact: Egdp.
       + exact: Hbg.
+      + exact: (repr_block_ordinary _ _ _ _ _ _ _ _ _ Hgd0 ltac:(by rw Egdp) Hbg).
       + by rw Nat2Z.id.
       + exact: Hc.
   Qed.
@@ -766,18 +770,19 @@ Section sim_int63.
   (** ** The ghost capacity *)
 
   Lemma cap_run_pi_refine {m} x y s :
-    rtc (cap_step_pi prog acc_pc gdp) x y →
+    rtc (cap_step_pi prog acc_pc gdp) x y → adopt_free prog (vm_step_pi prog acc_pc gdp) x.1 →
     repr_state m x.1 s → repr_gd m (st_heap x.1) → safe prog gd s → accu_ok prog gd s →
     ∃ s' m', cstar prog gd s x.2 s' y.2 ∧ repr_state m' y.1 s' ∧ repr_gd m' (st_heap y.1).
   Proof using prog_acc prog_int32 gd_tailcall.
-    move=> Hrtc. elim: Hrtc m s => {x y} [[σ c]|x y z Hxy _ IH] m s Hr Hgd Hsafe Hacc.
+    move=> Hrtc. elim: Hrtc m s => {x y} [[σ c]|x y z Hxy _ IH] m s Hna Hr Hgd Hsafe Hacc.
     - exists s, m. split; [exact: cstar_refl|done].
-    - case: Hxy IH Hr Hgd => [σ σ' op c Hop Hh|σ σ' c Hgc] IH /= Hr Hgd.
+    - have Hna' := adopt_free_step _ _ _ _ (cap_step_pi_vm_step _ _ _ _ _ Hxy) Hna.
+      case: Hxy IH Hr Hgd Hna Hna' => [σ σ' op c Hop Hh|σ σ' c Hgc] IH /= Hr Hgd Hna Hna'.
       + have Hsf : step_pi prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
-        case: (step_pi_refine_rel _ _ _ Hr Hgd Hsf (Hsafe s (M.star_refl _ _ _))
+        case: (step_pi_refine_rel _ _ _ Hr Hgd Hsf (adopt_free_here _ _ _ Hna) (Hsafe s (M.star_refl _ _ _))
                  (Hacc s (M.star_refl _ _ _)))
           => s2 [m2 [Hs2 [Hr2 Hgd2]]].
-        case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
+        case: (IH m2 s2 Hna' Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
           => s3 [m3 [Hcs [Hr3 Hgd3]]].
         exists s3, m3. split=> //. apply: (cstar_step _ _ _ _ s2) => //; first exact: M.step_sound.
         have E : l2_bump prog s s2 c =
@@ -789,7 +794,7 @@ Section sim_int63.
           exact: (proj1 (decode_repr prog acc_pc prog_acc _ _ _ _ _ _ _ _ (rs_pc _ _ _ _ Hr) Hop Hd)). }
         by rw E.
       + case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd Hgc) => m2 [_ [Hr2 Hgd2]].
-        exact: IH Hr2 Hgd2 Hsafe Hacc.
+        exact: IH Hna' Hr2 Hgd2 Hsafe Hacc.
   Qed.
 
   (** The opcode of a handler step is one of the loop. *)
@@ -813,8 +818,8 @@ Section sim_int63.
   (** ** The hypothesis of a loop with the handlers of primitive integers *)
 
   Theorem vm_safe_pi_of_l2 {m} cap σ0 s0 :
-    repr_state m σ0 s0 → repr_gd m (st_heap σ0) → safe prog gd s0 →
-    stack_ok prog gd = true → inv (need_table prog) s0 cap →
+    repr_state m σ0 s0 → repr_gd m (st_heap σ0) → adopt_free prog (vm_step_pi prog acc_pc gdp) σ0 →
+    safe prog gd s0 → stack_ok prog gd = true → inv (need_table prog) s0 cap →
     (∀ s, M.star prog gd s0 s → l2_ok_n prog gd na s) →
     (∀ s s', M.star prog gd s0 s → M.step_rel prog gd s (M.Continue s') → l2_pending s) →
     (∀ s, M.star prog gd s0 s → l2_pi_ok prog s) →
@@ -822,8 +827,10 @@ Section sim_int63.
     vm_safe_pi prog acc_pc gdp cap σ0.
   Proof using prog_acc prog_int32 gd_tailcall.
     rw vm_safe_pi_unseal /vm_safe_pi_def.
-    move=> Hr Hgd Hsafe Hstk Hinit Hok Hpend Hcok Hacc σ c Hrun Hb.
-    case: (cap_run_pi_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe Hacc) => /= s [ms [Hcs [Hrs Hgds]]].
+    move=> Hr Hgd Hna Hsafe Hstk Hinit Hok Hpend Hcok Hacc σ c Hrun Hb.
+    have Hnaσ : no_adopt prog σ.
+    { apply: Hna. exact: (rtc_congruence fst _ _ _ (cap_step_pi_vm_step prog acc_pc gdp) Hrun). }
+    case: (cap_run_pi_refine (σ0, cap) (σ, c) s0 Hrun Hna Hr Hgd Hsafe Hacc) => /= s [ms [Hcs [Hrs Hgds]]].
     have Hs := cstar_star _ _ _ _ _ _ Hcs.
     have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (Hok t Ht)) Hcs.
     case: (Hok _ Hs) => _ Hl. have Hco := Hcok _ Hs.
@@ -836,7 +843,7 @@ Section sim_int63.
         ∃ s'' m'', o = M.Continue s'' ∧ repr_state m'' σ'' s''.
     { move=> op Hop σ'' Hh.
       have Hsf : step_pi prog acc_pc gdp σ σ'' := ex_intro _ op (conj Hop Hh).
-      case: (step_pi_refine _ _ _ _ Hrs Hgds Hsf Ho (Hacc _ Hs)) => s'' [m'' [Eo [Hr'' _]]].
+      case: (step_pi_refine _ _ _ _ Hrs Hgds Hsf Hnaσ Ho (Hacc _ Hs)) => s'' [m'' [Eo [Hr'' _]]].
       by exists s'', m''. }
     (* the capacity after the handler *)
     have Hnext : ∀ op, operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) → op ≠ RESTART →
@@ -870,7 +877,7 @@ Section sim_int63.
         case E: nth_error => [w|] //= _. split; first lia. apply/nth_error_Some. by rw E.
       - case: (operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
     have Hprog := progress_pi _ _ _ Hrs Hgds (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Ho.
-    clear Href.
+    clear Href Hnaσ.
     case: o Ho Hprog => s' Ho /=; last by left.
     have Hpd := Hpend _ _ Hs (M.step_complete _ _ _ _ Ho).
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.

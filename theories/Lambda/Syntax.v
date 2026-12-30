@@ -83,14 +83,22 @@
       translated); the translation produces it from an application of a
       constant of the table [PrimRed.prim_table] ([lambda_of_prim],
       Translate.v). Only the integer operations of [PrimOps.prim_op] are
-      covered; [Lfloat], [Lstring], [Lparray] and the operations compiled
-      to OCaml calls ([Kcamlprim]) are not modelled. *)
+      covered.
+    - [Lparray args def] is an array literal, genlambda's [Lparray]
+      (genlambda.ml:766-768: the universe and the type of the literal are
+      dropped).
+    - [Lcamlprim kn u op args] is the operation [op] on arrays of the
+      constant [kn] at the instance [u], applied to its type parameter
+      and its [arr_nargs op] real arguments ([args] is the parameter
+      first): genlambda's [Lprim] of an operation that [Vmbytegen]
+      compiles to an OCaml call ([get_caml_prim], [Kcamlprim]).
+      [Lfloat] and [Lstring] are not modelled. *)
 
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From Corelib Require Import PrimInt63.
-From VMC.Spec Require Import PrimOps.
+From VMC.Spec Require Import PrimOps ArrOps.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -165,6 +173,11 @@ Inductive lambda : Type :=
 | Lprim (kn : kername) (op : prim_op) (args : list lambda)
     (** the primitive operation [op] of the constant [kn], applied to
         exactly [prim_arity op] arguments *)
+| Lparray (args : list lambda) (def : lambda)
+    (** an array literal: its elements and its default *)
+| Lcamlprim (kn : kername) (u : list Level.t) (op : arr_op) (args : list lambda)
+    (** the operation [op] on arrays of the constant [kn] at the instance
+        [u], applied to its type parameter and [arr_nargs op] arguments *)
 .
 
 Abbreviation lam_branches := (lam_branches_gen lambda).
@@ -257,11 +270,14 @@ Lemma lambda_ind_all (P : lambda -> Prop) :
   (forall kn u, P (Lconst kn u)) ->
   (forall i, P (Luint i)) ->
   (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
+  (forall args def, Forall P args -> P def -> P (Lparray args def)) ->
+  (forall kn u op args, Forall P args -> P (Lcamlprim kn u op args)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim
+  Hparr Hcaml.
 fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind u|d c|na d b|c|init defs|p c|init defs|kn u
-             |i|kn op args].
+             |i|kn op args|args def|kn u op args].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -302,6 +318,12 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind u|d c|na d b|c|
 - apply: Hprim.
   exact: ((fix F l : Forall P l :=
              match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- apply: Hparr (IH def).
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- apply: Hcaml.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
 Qed.
 
 (** [lambda_ind_all], with also a hypothesis on the body under the
@@ -329,11 +351,14 @@ Lemma lambda_ind_decompose (P : lambda -> Prop) :
   (forall kn u, P (Lconst kn u)) ->
   (forall i, P (Luint i)) ->
   (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
+  (forall args def, Forall P args -> P def -> P (Lparray args def)) ->
+  (forall kn u op args, Forall P args -> P (Lcamlprim kn u op args)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim
+  Hparr Hcaml.
 fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind u|d c|na d b|c|init defs|p c|init defs|kn u
-             |i|kn op args].
+             |i|kn op args|args def|kn u op args].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -394,6 +419,12 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind u|d c|na d b|c|
 - apply: Hprim.
   exact: ((fix F l : Forall P l :=
              match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- apply: Hparr (IH def).
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- apply: Hcaml.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
 Qed.
 
 (** [lam_exlift (el_liftn n (el_shft k el_id))] ([Genlambda.lam_lift k]
@@ -420,6 +451,8 @@ Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
       Lcofix init (map (fun '(ty, bd) =>
                           (lift_lam k n ty, lift_lam k (#|defs| + n) bd)) defs)
   | Lprim kn op args => Lprim kn op (map (lift_lam k n) args)
+  | Lparray args def => Lparray (map (lift_lam k n) args) (lift_lam k n def)
+  | Lcamlprim kn u op args => Lcamlprim kn u op (map (lift_lam k n) args)
   | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end.
 
@@ -452,6 +485,8 @@ Fixpoint liftL (n k : nat) (l : lambda) : lambda :=
   | Lconst kn u => Lconst kn u
   | Luint i => Luint i
   | Lprim kn op args => Lprim kn op (map (liftL n k) args)
+  | Lparray args def => Lparray (map (liftL n k) args) (liftL n k def)
+  | Lcamlprim kn u op args => Lcamlprim kn u op (map (liftL n k) args)
   end.
 
 (** ** Compiled bodies of global constants
@@ -509,6 +544,8 @@ Fixpoint occurs (k : nat) (l : lambda) : bool :=
   | Lcofix _ defs =>
       existsb (fun '(ty, bd) => occurs k ty || occurs (#|defs| + k) bd) defs
   | Lprim _ _ args => existsb (occurs k) args
+  | Lparray args def => existsb (occurs k) args || occurs k def
+  | Lcamlprim _ _ _ args => existsb (occurs k) args
   | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => false
   end.
 

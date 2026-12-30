@@ -7,7 +7,7 @@
 #   hybrid  upstream's rocq_interp.c with switch dispatch, every opcode of the
 #           verified dispatch loop running the verified step_<OP> of
 #           c/src/vm_slice.c / vm_ext.c / vm_fix.c / vm_cofix.c / vm_force.c /
-#           vm_int63.c
+#           vm_int63.c / vm_parray.c
 #           (tools/vmbuild/gen_hybrid.py)
 #   stock   upstream's sources unchanged (threaded code), built the same way:
 #           the reference at the rocq/ pin, whatever the switch's Rocq is
@@ -67,7 +67,7 @@ prefix="$VMBUILD/prefix-$variant"
 log="$VMBUILD/build-$variant.log"
 run() { opam exec --switch="$main" -- "$@"; }
 # The verified .c files (c/src), as tools/vmbuild/gen_hybrid.py's VERIFIED_C.
-verified="vm_slice.c vm_ext.c vm_fix.c vm_cofix.c vm_force.c vm_int63.c vm_loop.c"
+verified="vm_slice.c vm_ext.c vm_fix.c vm_cofix.c vm_force.c vm_int63.c vm_parray.c vm_loop.c"
 
 [ -f "$main/rocq/kernel/byterun/rocq_interp.c" ] || { echo "no $main/rocq: run scripts/setup.sh sources" >&2; exit 1; }
 mkdir -p "$VMBUILD"
@@ -131,7 +131,7 @@ cmp "$gen/rocq_arity.h" "$repo/c/src/rocq_arity.h"
 # The verified files the build compiled are c/src's (not stale _build copies);
 # in the audit build, apart from the lines it adds, marked /* VMC audit */.
 case "$cmode" in stock|switch) ;; *)
-  for f in $verified vm_slice.h vm_ext.h vm_fix.h vm_cofix.h vm_force.h vm_int63.h vm_state.h vm_runtime.h; do
+  for f in $verified vm_slice.h vm_ext.h vm_fix.h vm_cofix.h vm_force.h vm_int63.h vm_parray.h vm_state.h vm_runtime.h; do
     grep -vF '/* VMC audit */' "$gen/$f" | cmp - "$repo/c/src/$f"
   done ;;
 esac

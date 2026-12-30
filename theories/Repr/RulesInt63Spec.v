@@ -34,15 +34,15 @@ Definition c_long (w : word) : bool := match w with WInt _ | WRet _ => true | _ 
     in the global data). *)
 Definition apply2_pre (prog : list Z) (gdp : iroots) (pc : Z) (h : gmap blk block) (x : Z) : Prop :=
   ∃ n bg gbl b k bl c, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
-    ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧
+    ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ ordinary_block gbl ∧
     gbl.(blk_fields) !! Z.to_nat n = Some (ptr_word b k) ∧ 0 ≤ k ∧
-    h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max.
+    h !! b = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max.
 
 (** The step of the fallback ([hi_apply] without its opcode). *)
 Inductive prim_apply2 (prog : list Z) (gdp : iroots) : state → state → Prop :=
 | pa2 pc y rest accu env x h n bg gbl g c :
     operand prog pc = Some n → 0 ≤ n →
-    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → ordinary_block gbl → gbl.(blk_fields) !! Z.to_nat n = Some g →
     closure_code (St pc (y :: rest) accu env x h) g = Some c →
     prim_apply2 prog gdp (St pc (y :: rest) accu env x h)
       (St c (accu :: y :: WRet (pc + 1) :: env :: WInt x :: rest) g g 1 h).
@@ -52,7 +52,7 @@ Lemma prim_apply2_handler prog acc gdp op pop σ σ' :
   (∀ y rest, σ.(st_stack) = y :: rest → ¬ (is_long σ.(st_accu) ∧ is_long y)) →
   handler_i prog acc gdp op σ σ'.
 Proof.
-  move=> Hop [pc y rest accu env x h n bg gbl g c Hn Hn0 Hg Hgbl Hf Hc] /= Hl.
+  move=> Hop [pc y rest accu env x h n bg gbl g c Hn Hn0 Hg Hgbl Hgo Hf Hc] /= Hl.
   have Hl' := Hl y rest eq_refl.
   by apply: (hi_apply prog acc gdp op pop pc (y :: rest) accu env x h n bg gbl g c y rest).
 Qed.

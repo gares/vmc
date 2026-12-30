@@ -264,6 +264,33 @@ Section switch.
   Definition type_place_hdr_byte_inst := [instance type_place_hdr_byte].
   Global Existing Instance type_place_hdr_byte_inst | 0.
 
+  (** The same for a pseudo-tag block, from its anchor. *)
+  Lemma type_place_hdr_byte_anchor K l v tyv T :
+    (v ◁ᵥ tyv -∗ ∃ i, v ◁ᵥ i @ int i64 ∗ ⌜i = -8⌝ ∗
+      find_in_context (FindHdr l) (λ '(n, t),
+        typed_place K (l offset{value_ly}ₗ -1) Own (hdr_ty l n t)
+          (λ l2 β2 ty2 typ R, T l2 β2 ty2 (λ _, hdr_anchor)
+             (λ ty', (l offset{value_ly}ₗ -1) ◁ₗ typ ty' ∗ R ty'))))
+    ⊢ typed_place (BinOpPCtx (PtrOffsetOp (it_layout u8)) (IntOp i64) v tyv :: K) l Own hdr_anchor T.
+  Proof.
+    iIntros "HT" (Φ) "Hl HΦ" => /=. iIntros "Hv".
+    iDestruct ("HT" with "Hv") as (i) "(Hi & -> & HT)".
+    iDestruct "HT" as ([n t]) "[Hhdr HT]".
+    unfold int; simpl_type. iDestruct "Hi" as %Hi.
+    have Heq : (l offset{it_layout u8}ₗ -8) = (l offset{value_ly}ₗ -1) by rw /offset_loc.
+    rw /block_hdr. iDestruct "Hhdr" as (col) "Hhdr".
+    iDestruct (int_lib_keep with "Hhdr") as "[Hhdr #Hb]".
+    iApply wp_ptr_offset => //; [by apply val_to_of_loc| |].
+    { rw Heq. iApply (loc_in_bounds_shorten with "Hb"). lia. }
+    iIntros "!#". iExists _. iSplit => //. rw Heq.
+    iApply ("HT" with "[Hhdr]").
+    { rw /ty_own/=. iSplit; [done|]. by iExists col. }
+    iIntros (l2 β2 ty2 typ R) "Hl2 Hc HT". iApply ("HΦ" with "Hl2 [Hc Hl] HT").
+    iIntros (ty') "Hl3". iMod ("Hc" with "Hl3") as "[$ $]". by iFrame "Hl".
+  Qed.
+  Definition type_place_hdr_byte_anchor_inst := [instance type_place_hdr_byte_anchor].
+  Global Existing Instance type_place_hdr_byte_anchor_inst | 0.
+
   (** Reading the first byte of a header: the tag. *)
   Lemma type_read_hdr_byte a E l l0 n t mc T :
     (⌜0 ≤ t < 256⌝ ∗ ∀ v, T v (hdr_ty l0 n t) (t @ int u8))
@@ -293,13 +320,29 @@ Section switch.
   Global Existing Instance type_read_hdr_byte_inst | 0.
 
   (** Blocks of the heap are aligned. *)
+  Lemma block_hdr_aligned l n t : block_hdr l n t -∗ ⌜l `aligned_to` 8%nat⌝.
+  Proof.
+    rw /block_hdr. iIntros "[%col Hh]". rw /ty_own /=. iDestruct "Hh" as (v Hv Hly) "_".
+    iPureIntro. move: Hly. rw /has_layout_loc /aligned_to /offset_loc /=.
+    case: caesium_config.enforce_alignment => // H.
+    have Hs : ly_size value_ly = 8%nat by done. have Ha : ly_align u64 = 8%nat by done. rw Hs Ha in H.
+    have -> : l.2 = (l.2 + Z.of_nat 8%nat * -1) + 8 by lia.
+    apply: Z.divide_add_r; first exact H. done.
+  Qed.
+
   Lemma heap_own_aligned L h b blk :
     h !! b = Some blk → heap_own L h -∗ ⌜(addr_of L b) `aligned_to` 8%nat⌝ ∗ heap_own L h.
   Proof.
-    move=> Hlk. iIntros "Hh". unfold heap_own, block_own.
-    iDestruct (big_sepM_lookup_acc _ _ _ _ Hlk with "Hh") as "[[% [Hhdr Harr]] Hclose]".
-    rw !/(ty_own (array _ _))/=. iDestruct "Harr" as "(%Hly & Hb & Harr)".
-    iSplit; [done|]. iApply "Hclose". iFrame. iSplit; [done|]. iFrame. done.
+    move=> Hlk. iIntros "Hh". unfold heap_own.
+    iDestruct (big_sepM_lookup_acc _ _ _ _ Hlk with "Hh") as "[[% Hb] Hclose]".
+    case: (decide (ordinary_block blk)) => Ho.
+    - rw blk_own_ordinary //. iDestruct "Hb" as "[Hhdr Harr]".
+      rw !/(ty_own (array _ _))/=. iDestruct "Harr" as "(%Hly & Hb & Harr)".
+      iSplit; [done|]. iApply "Hclose". iSplit; [done|].
+      rw /block_own. iFrame. rw !/(ty_own (array _ _))/=. iFrame. done.
+    - rw blk_own_pseudo //. iDestruct (pseudo_own_open with "Hb") as (n t ?) "[Hhdr Hr]".
+      iDestruct (block_hdr_aligned with "Hhdr") as %Hal. iSplit; [done|].
+      iApply "Hclose". iSplit; [done|]. rw /pseudo_rest. by iApply "Hr".
   Qed.
 
   (** [v & 1] for a pointer to a block of the heap: blocks are aligned. *)
@@ -393,6 +436,6 @@ Ltac vm_switch_fix :=
   repeat match goal with |- context [Z.shiftr ?a ?k] => rw (Z.shiftr_div_pow2 a k ltac:(lia)) end.
 Ltac switch_step :=
   vm_switch_norm;
-  first [ eapply handler_switch_block'; [lia | eassumption | lia | eassumption | reflexivity | |]
+  first [ eapply handler_switch_block'; [lia | eassumption | lia | eassumption | first [lia | vm_bounds_lia] | reflexivity | |]
         | eapply handler_switch_int'; [lia | eassumption | reflexivity | |] ];
   vm_switch_fix; first [lia | vm_lookup_arith].

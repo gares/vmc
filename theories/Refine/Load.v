@@ -13,20 +13,27 @@
       relation does not see. The atom table comes first, so that its blocks
       do not depend on the program;
     - [l3_run_of_l2]: if L2 halts from a represented state, the L3 machine
-      with cofixpoints, primitive integers and SUBSTINSTANCE
-      ([vm_step_pi]) has a run to a [final] state that represents the
-      halting one. L2 is deterministic, each of its steps is matched by an
-      L3 handler step ([SimInt63.progress_pi]), and that step leads to a
-      state that represents the next L2 state ([SimInt63.step_pi_refine]).
-      This needs neither the ghost stack capacity of [vm_safe_co] nor its
+      with primitive arrays ([ModelParrayStep.vm_step_pa]) has a run to a
+      [final] state that represents the halting one, given the adoption
+      invariant along its runs ([ModelParrayStep.adopt_inv]). L2 is
+      deterministic, each of its steps is matched by an L3 handler step
+      ([SafeParray.progress_pa]), and that step leads to a state that
+      represents the next L2 state ([SimParray.step_pa_refine]).
+      This needs neither the ghost stack capacity of [vm_safe_pa] nor its
       bound [stack_max]: the L3 machine has an unbounded stack. The run
       built here has no collection;
     - [run_check]: runs L2 and decides, at every state of the run, the
       conditions that the two lemmas above ask for and that L2 does not
-      check ([l2_instr], [l2_instr_pi], [accu_at]); it refuses the
-      instructions of primitive integers;
+      check ([l2_instr], [SafeParray.l2_instr_pa], [accu_at]); it refuses
+      the instructions of primitive integers. At a call of an operation on
+      arrays it checks the tested arguments ([ccall_okb]); the L3 step of
+      the call may return any word that the specification of the callback
+      allows (a fresh handle), and [SimParray.step_pa_refine] relates it
+      to the L2 result;
     - [load_mem_run]: the whole, from two computations, [load_check] and
-      [run_check]; [load_run] is the same for some loaded state. Test/LoadTest.v applies it to compiled programs whose
+      [run_check], given the adoption invariant on the runs of the loaded
+      state; [load_run] is the same for some loaded state of code without
+      literals. Test/LoadTest.v applies it to compiled programs whose
       global data hold a fixpoint; Main/VmRan.v puts it in the shape of
       the hypotheses of the top theorem.
 
@@ -38,10 +45,13 @@ From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine CodeBound Dyn.
-From VMC.Repr Require Import Model ModelCofix ModelInt63.
+From VMC.Machine Require Import PrimArray.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import Model ModelCofix ModelInt63 ParrayWords.
 From VMC.Repr Require Loop.
 From VMC.Util Require Import StdppLists.
-From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix SimInt63 Exec.
+From VMC.Repr Require Import ModelParrayStep.
+From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix SimInt63 SimParray SafeParray Exec.
 Local Open Scope Z_scope.
 
 (** ** Values that can be laid out in a heap without cells *)
@@ -51,15 +61,17 @@ Section load.
 
   (** Every value but the cofixpoint cells [Vref] (their blocks are given by
       a store), the pointers [Vinfix cps env i] past the last function of
-      the block or into a block of [2 ^ 31] functions or more, and the OCaml data whose word is not an integer. *)
+      the block or into a block of [2 ^ 31] functions or more, the OCaml data whose word is not an integer, and the blocks of a tag [parray_tag] or more (a loaded block must be an ordinary block of the memory model, [ordinary_block]). *)
   Fixpoint plain (v : value) : bool :=
     match v with
-    | Vblock _ fs => forallb plain fs
+    | Vblock t fs => (t <? parray_tag) && forallb plain fs
     | Vclos _ _ env => forallb plain env
     | Vinfix cps env i => (i <? length cps)%nat && (Z.of_nat (length cps) <? 2 ^ 31) && forallb plain env
     | Vforeign k => match fw k with WInt _ => true | _ => false end
     | Vref _ => false
     | Vint _ | Vcode _ | Vretaddr _ | Vcodes _ | Vextra _ => true
+    | Varray es d => forallb plain es && plain d
+    | Vcamlprim _ => true
     end.
 
   Lemma plain_rel_atoms N : forallb plain (map rel_atom (seq 0 N)) = true.
@@ -99,6 +111,16 @@ Section load.
     | Vcodes cps => (<[next h := Block abstract_tag (WCode <$> (cp_word <$> cps))]> h, WPtr (next h))
     | Vref _ => (h, WInt 0)
     | Vextra n => (h, WInt (Z.of_nat n))
+    (* an array of the global data, a constant of the program: the block
+       of [parray_tag] that the memory model reads as a handle (the C side
+       reads it as [parray_at]: an assumption on the global data that the
+       OCaml side hands to the VM) *)
+    | Varray es d =>
+        let r := alloc_list alloc_val es h in
+        let '(h2, wd) := alloc_val d r.1 in
+        (<[next h2 := Block parray_tag (wd :: r.2)]> h2, WPtr (next h2))
+    (* the closure of [Vmvalues.parray_*], a block of [camlprim_tag] *)
+    | Vcamlprim op => (<[next h := Block camlprim_tag [WInt (Z.of_nat (arr_index op))]]> h, WPtr (next h))
     end.
 
   Local Abbreviation repr_val := (repr_val acc_pc fw no_cells).
@@ -143,10 +165,11 @@ Section load.
     { move=> H Hp h bl. have [Hs Hws] := alloc_list_ok _ (allocs_fields _ H Hp) h.
       have Hn := next_subseteq (alloc_list alloc_val vs h).1 bl.
       split; first by transitivity (alloc_list alloc_val vs h).1. exact: repr_vals_weaken Hn Hws. }
-    elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l|n] /= Hp h.
+    elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l|n|es IHes d IHd|op] /= Hp h.
     - split=> //. exact: RInt.
-    - have [Hs Hws] := Hl _ IH Hp h (Block t (alloc_list alloc_val fs h).2). split=> //.
-      apply: RBlock; [exact: lookup_insert_eq|exact: Hws|exact: not_cell_empty].
+    - move: Hp => /andb_prop [/Z.ltb_lt Ht Hp].
+      have [Hs Hws] := Hl _ IH Hp h (Block t (alloc_list alloc_val fs h).2). split=> //.
+      apply: RBlock; [exact: lookup_insert_eq|exact: Ht|exact: Hws|exact: not_cell_empty].
     - have [Hs Hws] := Hl _ IH Hp h
         (Block Closure_tag (WCode (cp_word cp) :: WInt (imm_of_int (int_of_imm info)) ::
            (alloc_list alloc_val env h).2)). split=> //.
@@ -163,6 +186,17 @@ Section load.
       apply: RCodes; [exact: lookup_insert_eq|exact: repr_cp_words|exact: not_cell_empty].
     - done.
     - split=> //. exact: RExtra.
+    - move: Hp => /andb_prop [Hpe Hpd].
+      have [Hs1 Hws] := alloc_list_ok _ (allocs_fields _ IHes Hpe) h.
+      case E: (alloc_val d (alloc_list alloc_val es h).1) (IHd Hpd (alloc_list alloc_val es h).1)
+        => [h2 wd] /= [Hs2 Hwd].
+      rw E /=.
+      have Hn := next_subseteq h2 (Block parray_tag (wd :: (alloc_list alloc_val es h).2)).
+      split; first by etransitivity; [exact: Hs1|etransitivity; [exact: Hs2|exact: Hn]].
+      apply: RArray; [exact: lookup_insert_eq| |exact: repr_val_weaken Hn Hwd|exact: not_cell_empty].
+      apply: repr_vals_weaken Hn _. exact: repr_vals_weaken Hs2 Hws.
+    - split; first exact: next_subseteq.
+      apply: RCamlprim; [exact: lookup_insert_eq|exact: not_cell_empty].
   Qed.
 
   (** [rocq_atom_tbl] with [N] entries ([repr_atbl] says that there is
@@ -202,61 +236,67 @@ End load.
 
 (** ** The run *)
 
-(** The conditions of [progress_pi] and [step_pi_refine] on an L2 state
+(** The conditions of [progress_pa] and [step_pa_refine] on an L2 state
     that L2 does not check. *)
-Definition run_side (prog : list Z) (gd : list value) (s : M.state) : Prop :=
+Definition run_side (prog : M.code) (gd : list value) (s : M.state) : Prop :=
   (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
      l2_instr prog gd op p s) ∧
   (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-     l2_instr_pi prog op p s) ∧
+     l2_instr_pa prog op p s) ∧
   accu_at prog s.
 
 Section run.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
 
-  (** The L3 run of a halting L2 run. For compiled code the premise on the
-      states of the run is [Safe.l2_ok] and [Sim.accu_ok], which the proof
-      of [Main.side_pre_co] establishes; on a concrete program [run_check]
-      below decides it. *)
+  (** The L3 run of a halting L2 run, on the machine with arrays, along
+      which the adoption invariant holds ([Hinv]). For compiled code the
+      premise on the states of the run is [Safe.l2_ok], [SafeParray.l2_pa_ok]
+      and [Sim.accu_ok]; on a concrete program [run_check] below decides
+      it. *)
   Theorem l3_run_of_l2 {m} σ0 s0 s' :
     repr_state acc_pc fw m σ0 s0 → repr_gd gd acc_pc fw gdp m (st_heap σ0) →
     M.star prog gd s0 s' → M.step_rel prog gd s' (M.Halt s') →
     (∀ s, M.star prog gd s0 s → run_side prog gd s) →
-    ∃ σ1 r m', rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    (∀ σ, rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ → adopt_inv prog (M.clit prog) gdp σ) →
+    ∃ σ1 r m', rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
       repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
       repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
-  Proof.
-    move=> Hr Hgd Hst Hhalt. elim: Hst m σ0 Hr Hgd Hhalt => {s0 s'} [s|s1 s2 s3 H12 _ IH] m σ Hr Hgd Hhalt Hok.
+  Proof using prog_acc prog_int32 gd_tailcall.
+    move=> Hr Hgd Hst Hhalt.
+    elim: Hst m σ0 Hr Hgd Hhalt => {s0 s'} [s|s1 s2 s3 H12 _ IH] m σ Hr Hgd Hhalt Hok Hinv.
     - have [Hl [Hco _]] := Hok s (M.star_refl _ _ _).
       exists σ, (st_accu σ), m. split; first exact: rtc_refl.
       split; last by split; [exact: rs_accu Hr|].
-      exact: (progress_pi prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
-                (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) (M.step_sound _ _ _ _ Hhalt)).
+      exact: (progress_pa prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
+                (Hinv _ (rtc_refl _ _)) (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2))
+                (M.step_sound _ _ _ _ Hhalt)).
     - have [Hl [Hco Hat]] := Hok s1 (M.star_refl _ _ _).
       have Hstep := M.step_sound _ _ _ _ H12.
       have [op [σ' [Hop Hh]]] :=
-        progress_pi prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
-          (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Hstep.
-      have Hs : step_pi prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
+        progress_pa prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
+          (Hinv _ (rtc_refl _ _)) (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Hstep.
+      have Hs : step_pa prog (M.clit prog) acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
       have [t [m2 [[?] [Hr2 Hgd2]]]] :=
-        step_pi_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs Hstep Hat.
+        step_pa_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs Hstep Hat.
       subst t.
+      have Hss : vm_step_pa prog (M.clit prog) acc_pc gdp σ σ' by left.
       have [σ1 [r [m' [Hrun H]]]] :=
-        IH m2 σ' Hr2 Hgd2 Hhalt (λ t Ht, Hok t (M.star_step _ _ _ _ _ H12 Ht)).
-      exists σ1, r, m'. split=> //. apply: rtc_l Hrun. by left.
+        IH m2 σ' Hr2 Hgd2 Hhalt (λ t Ht, Hok t (M.star_step _ _ _ _ _ H12 Ht))
+          (λ σ'' H, Hinv σ'' (rtc_l _ _ _ _ Hss H)).
+      exists σ1, r, m'. split=> //. exact: rtc_l Hrun.
   Qed.
 End run.
 
 (** ** Deciding the conditions on a run *)
 
 (** The test on an operand, when it is there. *)
-Definition opb (prog : list Z) (q : Z) (f : Z → bool) : bool :=
+Definition opb (prog : M.code) (q : Z) (f : Z → bool) : bool :=
   match M.fetch prog q with Some w => f w | None => true end.
 
-Definition in_code (prog : list Z) (q : Z) : bool :=
+Definition in_code (prog : M.code) (q : Z) : bool :=
   (0 <=? q) && (q <=? Z.of_nat (length prog)).
 
 Definition not_infix (v : value) : bool := match v with Vinfix _ _ _ => false | _ => true end.
@@ -281,7 +321,7 @@ Definition rec_argb (v : value) : bool :=
     depends on the code and the position [p] of the opcode [op] only,
     [l2_dynb] and [l2_codynb] on the state, and on the code through the
     operand [arg] at [p + 1] only. *)
-Definition l2_statb (prog : list Z) (gd : list value) (op : opcode) (p : Z) : bool :=
+Definition l2_statb (prog : M.code) (gd : list value) (op : opcode) (p : Z) : bool :=
   let pc := p + 1 in
   match op with
   | SWITCH | CONSTINT | PUSHCONSTINT | ENSURESTACKCAPACITY => opb prog pc (λ n, 0 <=? n)
@@ -351,10 +391,10 @@ Definition l2_dynb (op : opcode) (arg : option Z) (s : M.state) : bool :=
   | _ => true
   end.
 
-Lemma opb_ok prog q f n : opb prog q f = true → operand prog q = Some n → f n = true.
+Lemma opb_ok (prog : M.code) q f n : opb prog q f = true → operand prog q = Some n → f n = true.
 Proof. rw /opb fetch_operand. by move=> + E; rw E. Qed.
 
-Lemma in_code_ok prog q : in_code prog q = true → 0 ≤ q ≤ Z.of_nat (length prog).
+Lemma in_code_ok (prog : M.code) q : in_code prog q = true → 0 ≤ q ≤ Z.of_nat (length prog).
 Proof. by rw /in_code => /andb_prop [/Z.leb_le ? /Z.leb_le ?]. Qed.
 
 Lemma not_infix_ok v : not_infix v = true → ∀ cps env i, v ≠ Vinfix cps env i.
@@ -375,7 +415,7 @@ Proof.
   split; [exact: not_static_ok|split; [exact: not_infix_ok|exact: byte_tag_ok]].
 Qed.
 
-Lemma l2_instrb_ok prog gd op p s :
+Lemma l2_instrb_ok (prog : M.code) gd op p s :
   l2_statb prog gd op p = true → l2_dynb op (M.fetch prog (p + 1)) s = true →
   l2_instr prog gd op p s.
 Proof.
@@ -395,7 +435,7 @@ Proof.
     split; [done|split; [done|split; [by move=> rp /Hop /(_ H3) /Z.ltb_lt|split]]].
     + move=> ofs E. move: H4. by rw E => /andb_prop [/Z.leb_le ? /Z.ltb_lt ?].
     + move=> rp v E /Z.leb_le E1 /Z.leb_le E2 E3. move: H5. rw fetch_operand E E1 E2 E3 /=.
-      case: v {E3} => [n|t [|f fs]|cp info env|?|?|?|? ? ?|?|?|?] //=.
+      case: v {E3} => [n|t [|f fs]|cp info env|?|?|?|? ? ?|?|?|?|? ?|?] //=.
       * move=> _. left. by exists n.
       * move=> /andb_prop [/Z.leb_le ? /Z.ltb_lt ?]. right. left. by exists t, f, fs.
       * move=> _. right. right. by exists cp, info, env.
@@ -450,10 +490,10 @@ Lemma co_argsb_ok s : co_argsb s = true →
     Z.of_nat (length args) ≤ 2 ^ 31 - 2.
 Proof. rw /co_argsb => + atom args E Et Ea. rw E Et Z.eqb_refl Ea. by move/Z.leb_le. Qed.
 
-Lemma l2_instr_cob_ok prog gd op p s : op ≠ SUBSTINSTANCE →
+Lemma l2_instr_cob_ok (prog : M.code) gd op p s : op ≠ SUBSTINSTANCE → camlcall_of_opcode op = None →
   l2_statb prog gd op p = true → l2_codynb op s = true → l2_instr_co prog op p s.
 Proof.
-  rw /l2_statb /l2_codynb /l2_instr_co; cbv zeta. case: op => //=; move=> _.
+  rw /l2_statb /l2_codynb /l2_instr_co; cbv zeta. case: op => //=; move=> _ _.
   all: try by move=> _; exact: co_argsb_ok.
   (* CLOSURECOFIX *)
   move=> H _ nf nv st Enf Env _.
@@ -465,10 +505,39 @@ Proof.
   by split.
 Qed.
 
-Lemma l2_instr_pib_ok prog gd op p s :
+(** Decides [Dyn.ccall_tst]. *)
+Definition ccall_tstb (v : value) : bool :=
+  match v with
+  | Vint _ | Vclos _ _ _ | Vref _ | Varray _ _ | Vinfix _ _ O => true
+  | Vblock t (_ :: _) => (0 <=? t) && (t <? 256)
+  | _ => false
+  end.
+
+(** Decides [SafeParray.ccall_ok]. *)
+Definition ccall_okb (k : camlcall) (s : M.state) : bool :=
+  match M.pop_vals (camlcall_nargs k - 1) (M.st_sp s) with
+  | Some (ys, _) => forallb ccall_tstb (take (camlcall_ntested k) (M.st_accu s :: ys))
+  | None => true
+  end.
+
+Definition l2_pab (op : opcode) (s : M.state) : bool :=
+  if camlcall_of_opcode op is Some k then ccall_okb k s else true.
+
+Lemma ccall_tstb_ok v : ccall_tstb v = true → Dyn.ccall_tst v.
+Proof.
+  case: v => //= [t [|f fs]|? ? [|]] //. by move=> /andb_prop [/Z.leb_le ? /Z.ltb_lt ?].
+Qed.
+
+Lemma ccall_okb_ok k s : ccall_okb k s = true → ccall_ok k s.
+Proof.
+  rw /ccall_okb => + ys sp' E. rw E => /forallb_forall H.
+  apply/Forall_forall => v /list_elem_of_In Hv. exact: ccall_tstb_ok (H v Hv).
+Qed.
+
+Lemma l2_instr_pib_ok (prog : M.code) gd op p s : camlcall_of_opcode op = None →
   l2_statb prog gd op p = true → l2_codynb op s = true → l2_instr_pi prog op p s.
 Proof.
-  case: op => Hs Hd; try by apply: (l2_instr_cob_ok _ _ _ _ s _ Hs Hd).
+  case: op => Hk Hs Hd; try by apply: (l2_instr_cob_ok _ _ _ _ s _ Hk Hs Hd).
   all: by move: Hs.
 Qed.
 
@@ -500,7 +569,7 @@ Record entry : Type := Entry {
   en_instr : M.instr;
   en_next : Z }.
 
-Definition entry_at (prog : list Z) (gd : list value) (p : Z) : option entry :=
+Definition entry_at (prog : M.code) (gd : list value) (p : Z) : option entry :=
   match M.fetch prog p with
   | Some w =>
       match M.opcode_of_word w, M.decode prog (Cpos p) with
@@ -513,23 +582,27 @@ Definition entry_at (prog : list Z) (gd : list value) (p : Z) : option entry :=
 
 (** [entry_at] reads the list [prog] once for each word, from its head.
     The table below is computed from a [gmap] of the words instead:
-    [entry_with] is [entry_at] with the four ways it reads [prog] as
+    [entry_with] is [entry_at] with the five ways it reads [prog] as
     arguments (a word, the labels of a block of fixpoints in [M.decode] and
-    in [l2_statb], the length). It is made from [entry_at], so that the
+    in [l2_statb], the length, the literal table). It is made from [entry_at], so that the
     decoder is not written twice. *)
 Definition entry_with : (Z → option Z) → (Z → nat → nat → option (list Z)) → (Z → nat → Z) → Z →
-    list value → Z → option entry :=
-  ltac:(let t := eval cbv beta delta [entry_at M.decode l2_statb opb in_code M.fetch_count] in (entry_at []) in
-        let t := eval pattern (M.fetch []), (M.fetch_labels []), (lbl_at []), (Z.of_nat (length (@nil Z))) in t in
-        match t with ?f _ _ _ _ => exact f end).
+    (Z → bool) → list value → Z → option entry :=
+  ltac:(let t := eval cbv beta delta [entry_at M.decode l2_statb opb in_code M.fetch_count] in
+          (entry_at (M.mkCode [] [])) in
+        let t := eval pattern (M.fetch (M.mkCode [] [])), (M.fetch_labels (M.mkCode [] [])),
+          (lbl_at (M.cwords (M.mkCode [] []))), (Z.of_nat (length (M.cwords (M.mkCode [] [])))),
+          (M.is_lit (M.mkCode [] [])) in t in
+        match t with ?f _ _ _ _ _ => exact f end).
 
-Lemma entry_at_with prog :
-  entry_at prog = entry_with (M.fetch prog) (M.fetch_labels prog) (lbl_at prog) (Z.of_nat (length prog)).
+Lemma entry_at_with (prog : M.code) :
+  entry_at prog = entry_with (M.fetch prog) (M.fetch_labels prog) (lbl_at prog) (Z.of_nat (length prog))
+    (M.is_lit prog).
 Proof. reflexivity. Qed.
 
-Lemma entry_with_ext F F' FL FL' LB LB' len gd p :
+Lemma entry_with_ext F F' FL FL' LB LB' len IL gd p :
   (∀ q, F q = F' q) → (∀ q i n, FL q i n = FL' q i n) → (∀ q j, LB q j = LB' q j) →
-  entry_with F FL LB len gd p = entry_with F' FL' LB' len gd p.
+  entry_with F FL LB len IL gd p = entry_with F' FL' LB' len IL gd p.
 Proof.
   move=> HF HL HB. rw /entry_with HF. case: (F' p) => // w. case: M.opcode_of_word => // op.
   (* the test on the labels of CLOSUREREC, under a binder *)
@@ -549,7 +622,7 @@ Fixpoint code_map (prog : list Z) (p : Z) : gmap Z Z :=
   | w :: prog => <[p := w]> (code_map prog (p + 1))
   end.
 
-Lemma code_map_ok prog p q :
+Lemma code_map_ok (prog : list Z) p q :
   code_map prog p !! q = if q <? p then None else nth_error prog (Z.to_nat (q - p)).
 Proof.
   elim: prog p => [|w prog IH] p /=.
@@ -576,14 +649,14 @@ Fixpoint fetch_labels_in (W : gmap Z Z) (org : Z) (i n : nat) : option (list Z) 
 Definition lbl_in (W : gmap Z Z) (p : Z) (j : nat) : Z :=
   p + match W !! Z.max 0 (p + Z.of_nat j) with Some w => w | None => inhabitant end.
 
-Lemma fetch_in_ok prog q : M.fetch prog q = fetch_in (code_map prog 0) q.
+Lemma fetch_in_ok (prog : M.code) q : M.fetch prog q = fetch_in (code_map prog 0) q.
 Proof. by rw /fetch_in code_map_ok Z.sub_0_r. Qed.
 
-Lemma fetch_labels_in_ok prog org i n :
+Lemma fetch_labels_in_ok (prog : M.code) org i n :
   M.fetch_labels prog org i n = fetch_labels_in (code_map prog 0) org i n.
 Proof. elim: n i => [|n IH] i //=. by rw fetch_in_ok /fetch_in IH. Qed.
 
-Lemma lbl_in_ok prog p j : lbl_at prog p j = lbl_in (code_map prog 0) p j.
+Lemma lbl_in_ok (prog : M.code) p j : lbl_at prog p j = lbl_in (code_map prog 0) p j.
 Proof.
   rw /lbl_at /lbl_in code_map_ok Z.sub_0_r. case: Z.ltb_spec => H; first lia.
   have -> : Z.to_nat (Z.max 0 (p + Z.of_nat j)) = Z.to_nat (p + Z.of_nat j) by lia.
@@ -601,11 +674,11 @@ Fixpoint table_from (e : Z → option entry) (n : nat) (p : Z) : gmap Z entry :=
            end
   end.
 
-Definition code_table (prog : list Z) (gd : list value) : gmap Z entry :=
+Definition code_table (prog : M.code) (gd : list value) : gmap Z entry :=
   let W := code_map prog 0 in
   let len := length prog in
   let zlen := Z.of_nat len in
-  table_from (entry_with (fetch_in W) (fetch_labels_in W) (lbl_in W) zlen gd) len 0.
+  table_from (entry_with (fetch_in W) (fetch_labels_in W) (lbl_in W) zlen (M.is_lit prog) gd) len 0.
 
 Lemma table_from_ok e n p q x : table_from e n p !! q = Some x → e q = Some x.
 Proof.
@@ -615,7 +688,7 @@ Proof.
   rw lookup_insert_ne //. exact: IH.
 Qed.
 
-Lemma code_table_ok prog gd p e : code_table prog gd !! p = Some e → entry_at prog gd p = Some e.
+Lemma code_table_ok (prog : M.code) gd p e : code_table prog gd !! p = Some e → entry_at prog gd p = Some e.
 Proof.
   move=> /table_from_ok <-. rw entry_at_with. apply: entry_with_ext.
   - exact: fetch_in_ok.
@@ -624,13 +697,13 @@ Proof.
 Qed.
 
 (** One step, checking [run_side]. *)
-Definition step_check (T : gmap Z entry) (prog : list Z) (gd : list value) (s : M.state)
+Definition step_check (T : gmap Z entry) (prog : M.code) (gd : list value) (s : M.state)
     : option M.outcome :=
   match M.st_pc s with
   | Cpos p =>
       match T !! p with
       | Some e =>
-          if l2_dynb (en_op e) (en_arg e) s && l2_codynb (en_op e) s &&
+          if l2_dynb (en_op e) (en_arg e) s && l2_codynb (en_op e) s && l2_pab (en_op e) s &&
              match en_instr e with M.Iaccumulate => accu_envb (M.st_env s) | _ => true end
           then M.exec prog gd (en_instr e) (en_next e) s else None
       | None => None
@@ -639,7 +712,7 @@ Definition step_check (T : gmap Z entry) (prog : list Z) (gd : list value) (s : 
       if accu_envb (M.st_env s) then M.exec prog gd M.Iaccumulate 0 s else None
   end.
 
-Lemma step_check_ok prog gd s o : step_check (code_table prog gd) prog gd s = Some o →
+Lemma step_check_ok (prog : M.code) gd s o : step_check (code_table prog gd) prog gd s = Some o →
   run_side prog gd s ∧ M.step prog gd s = Some o.
 Proof.
   rw /step_check /run_side /accu_at /M.step. case Epc: (M.st_pc s) => [p|]; last first.
@@ -648,7 +721,7 @@ Proof.
   case Ee: lookup => [e|] //. move: (code_table_ok _ _ _ _ Ee) => {Ee}.
   rw /entry_at. case Ef: M.fetch => [w|] //. case Eo: M.opcode_of_word => [op|] //.
   case Ed: M.decode => [[i q]|] //. case Es: l2_statb => // -[<-] /=.
-  case Hd: l2_dynb => //=. case Hcd: l2_codynb => //=.
+  case Hd: l2_dynb => //=. case Hcd: l2_codynb => //=. case Hpa: l2_pab => //=.
   case Ha: (match i with M.Iaccumulate => _ | _ => _ end) => // ->.
   have Eop op' p' : Cpos p = Cpos p' → operand prog p' = Some (Z.of_nat (opcode_number op')) →
       op' = op ∧ p' = p.
@@ -656,11 +729,13 @@ Proof.
     move: Ef Eo. rw fetch_operand Hop => -[<-]. by rw M.opcode_of_word_number => -[]. }
   split=> //. split; [|split].
   - move=> op' p' /Eop H /H [-> ->]. exact: l2_instrb_ok.
-  - move=> op' p' /Eop H /H [-> ->]. exact: l2_instr_pib_ok.
+  - move=> op' p' /Eop H /H [-> ->]. rw /l2_instr_pa.
+    move: Hpa. rw /l2_pab. case Ek: (camlcall_of_opcode op) => [k|] Hk; first exact: ccall_okb_ok.
+    exact: l2_instr_pib_ok.
   - move=> q' [Ei _]. subst i. exact: accu_envb_ok.
 Qed.
 
-Fixpoint run_table (fuel : nat) (T : gmap Z entry) (prog : list Z) (gd : list value) (s : M.state)
+Fixpoint run_table (fuel : nat) (T : gmap Z entry) (prog : M.code) (gd : list value) (s : M.state)
     : option M.state :=
   match fuel with
   | O => None
@@ -674,10 +749,10 @@ Fixpoint run_table (fuel : nat) (T : gmap Z entry) (prog : list Z) (gd : list va
 
 (** Runs L2 from [s] to the instruction STOP, in at most [fuel] steps,
     checking [run_side] at every state: the halting state. *)
-Definition run_check (fuel : nat) (prog : list Z) (gd : list value) (s : M.state) : option M.state :=
+Definition run_check (fuel : nat) (prog : M.code) (gd : list value) (s : M.state) : option M.state :=
   run_table fuel (code_table prog gd) prog gd s.
 
-Lemma run_check_ok fuel prog gd s s' : run_check fuel prog gd s = Some s' →
+Lemma run_check_ok fuel (prog : M.code) gd s s' : run_check fuel prog gd s = Some s' →
   M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
   ∀ t, M.star prog gd s t → run_side prog gd t.
 Proof.
@@ -696,7 +771,7 @@ Proof.
 Qed.
 
 (** When its checks pass, [run_check] answers as [M.run]. *)
-Lemma run_check_run fuel prog gd s s' :
+Lemma run_check_run fuel (prog : M.code) gd s s' :
   run_check fuel prog gd s = Some s' → M.run fuel prog gd s = Some (M.Halt s').
 Proof.
   rw /run_check. elim: fuel s => [|fuel IH] s //=.
@@ -709,7 +784,7 @@ Qed.
 (** The program, its global data and its environment: the position of
     ACCUMULATE, int32 code words, no foreign field 1 in the global data
     (SimSwitch.v, [gd_tailcall]), plain values for the foreign words [fw]. *)
-Definition load_check (fw : nat → word) (prog : list Z) (gd : list value) (acc_pc : Z) (envv : value)
+Definition load_check (fw : nat → word) (prog : M.code) (gd : list value) (acc_pc : Z) (envv : value)
     : bool :=
   match M.fetch prog acc_pc with
   | Some w => w =? Z.of_nat (opcode_number ACCUMULATE)
@@ -719,7 +794,7 @@ Definition load_check (fw : nat → word) (prog : list Z) (gd : list value) (acc
   forallb (λ a, match field a 1 with Some (Vforeign _) => false | _ => true end) gd &&
   forallb (plain fw) gd && plain fw envv.
 
-Lemma load_check_ok fw prog gd acc_pc envv : load_check fw prog gd acc_pc envv = true →
+Lemma load_check_ok fw (prog : M.code) gd acc_pc envv : load_check fw prog gd acc_pc envv = true →
   operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)) ∧
   Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog ∧
   (∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k)) ∧
@@ -740,37 +815,43 @@ Qed.
     The run starts in the state [σ0] of [load_mem], with an atom table of
     length [N]. The result word represents the accumulator of the halting
     L2 state; the final state is represented too, for the re-entries. *)
-Theorem load_mem_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
+Theorem load_mem_run (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
     (envv : value) (fuel : nat) (s' : M.state) (gdp : iroots) (σ0 : state) :
   load_check fw prog gd acc_pc envv = true →
   run_check fuel prog gd (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) = Some s' →
   load_mem acc_pc fw gd N envv = (gdp, σ0) →
+  (∀ σ, rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ → adopt_inv prog (M.clit prog) gdp σ) →
   ∃ σ1 r m',
     (repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
      repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size acc_pc fw gdp N (st_heap σ0)) ∧
-    rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
     repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
     repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
 Proof.
-  move=> /load_check_ok [Hacc [Hi [Ht [Hg He]]]] /run_check_ok [Hst [Hh Hside]] E.
+  move=> /load_check_ok [Hacc [Hi [Ht [Hg He]]]] /run_check_ok [Hst [Hh Hside]] E Hinv.
   have [Hr [Hgd HN]] := load_state acc_pc fw gd N envv gdp σ0 Hg He E.
   have [σ1 [r [m' H]]] :=
-    l3_run_of_l2 prog gd acc_pc fw gdp Hacc Hi Ht _ _ _ Hr Hgd Hst Hh Hside.
+    l3_run_of_l2 prog gd acc_pc fw gdp Hacc Hi Ht _ _ _ Hr Hgd Hst Hh Hside Hinv.
   by exists σ1, r, m'.
 Qed.
 
-(** The same, with the loaded state not named. *)
-Corollary load_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
+(** Without literals, the adoption invariant holds of every state. *)
+Lemma adopt_inv_nolit (prog : M.code) gdp σ : M.clit prog = [] → adopt_inv prog (M.clit prog) gdp σ.
+Proof using. move=> E [_ [H _]]. move: H. rw E. by move/elem_of_nil. Qed.
+
+(** The same, with the loaded state not named, for code without literals. *)
+Corollary load_run (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
     (envv : value) (fuel : nat) (s' : M.state) :
+  M.clit prog = [] →
   load_check fw prog gd acc_pc envv = true →
   run_check fuel prog gd (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) = Some s' →
   ∃ gdp σ0 σ1 r m',
     (repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
      repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size acc_pc fw gdp N (st_heap σ0)) ∧
-    rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    rtc (vm_step_pa prog (M.clit prog) acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
     repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
     repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
 Proof.
-  move=> Hl Hr. case E: (load_mem acc_pc fw gd N envv) => [gdp σ0].
-  by exists gdp, σ0; exact: load_mem_run Hl Hr E.
+  move=> Hlit Hl Hr. case E: (load_mem acc_pc fw gd N envv) => [gdp σ0].
+  by exists gdp, σ0; exact: load_mem_run Hl Hr E (λ σ _, adopt_inv_nolit prog gdp σ Hlit).
 Qed.

@@ -10,6 +10,8 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelInst.
+From VMC.Spec Require Import ArrOps.
+From VMC.Repr Require Import ModelParray.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
@@ -48,7 +50,7 @@ Section proof_step_GETFIELD1.
     all: try by vm_field_read.
     all: try by vm_stack_lia.
     all: try by vm_normalize_lia.
-    all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|vm_lookup_lia].
+    all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|eassumption|vm_lookup_lia].
     all: print_sidecondition_goal "step_GETFIELD1".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_GETFIELD1".
   Qed.

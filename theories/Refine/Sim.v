@@ -40,7 +40,7 @@ Local Open Scope Z_scope.
 
 (** ** Facts about the L2 helper functions *)
 
-Lemma fetch_operand c i : M.fetch c i = operand c i.
+Lemma fetch_operand (c : M.code) i : M.fetch c i = operand c i.
 Proof.
   rw /M.fetch /operand nth_error_lookup.
   case: (Z.ltb_spec i 0) => Hi.
@@ -48,7 +48,7 @@ Proof.
   - by rw bool_decide_true.
 Qed.
 
-Lemma fetch_count_of c p w :
+Lemma fetch_count_of (c : M.code) p w :
   operand c p = Some w → 0 ≤ w → M.fetch_count c p = Some (Z.to_nat w).
 Proof.
   move=> Hw Hpos. rw /M.fetch_count fetch_operand Hw /=.
@@ -65,7 +65,7 @@ Qed.
     the runs of compiled code a cofixpoint atom is only found in a cell
     (Compile/Sim.v: a cofixpoint applied to arguments is a new cell). *)
 Section sim.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word).
+  Context (prog : M.code) (gd : list value) (acc_pc : Z) (fw : nat → word).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
 
@@ -109,7 +109,7 @@ Section sim.
     repr_cp cp c.
   Proof.
     move=> Hsi + Hv.
-    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc|cps env i b cs ws Hb Hcs Hws Hi| |l b Hl|];
+    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc|cps env i b cs ws Hb Hcs Hws Hi| |l b Hl| | |];
       subst => //=.
     - rw /closure_code Hb. by move=> [<-] [<-].
     - move=> /closure_code_inv [b' [k [bl [/ptr_word_inj [<- <-] [_ [Hb' Hf]]]]]] Hcp.
@@ -131,7 +131,7 @@ Section sim.
     rw /M.nth_val nth_error_lookup Hi. by case: i {Hi} Hiw => // v' Hv' [<-].
   Qed.
 
-  Lemma fetch_count_neg c p w : operand c p = Some w → w < 0 → M.fetch_count c p = None.
+  Lemma fetch_count_neg (c : M.code) p w : operand c p = Some w → w < 0 → M.fetch_count c p = None.
   Proof.
     move=> Hw Hneg. rw /M.fetch_count fetch_operand Hw /=.
     by have -> : (w <? 0) = true by apply Z.ltb_lt.
@@ -166,7 +166,33 @@ Section sim.
   Local Ltac grow Hsub :=
     eexists _, _; split; first done; split; last (apply: repr_ext_weaken; exact: Hsub).
 
-  Theorem handler_refine {m} op σ0 σ' : handler prog op σ0 σ' →
+  (** [MAKEBLOCK1 0] at a position of the table [clit] of the literal
+      handles, where L2 adopts the literal ([Imkparray]); [pc] is the
+      position after the opcode. The handlers of this file build a plain
+      block there, which does not refine L2: the machine with arrays
+      adopts instead ([ModelParrayStep.hpa_adopt], whose [adopt_at] is
+      this condition). *)
+  Definition adopt_pos (op : opcode) (pc : Z) : Prop :=
+    op = MAKEBLOCK1 ∧ pc - 1 ∈ M.clit prog ∧ operand prog pc = Some 0.
+
+  (** The instruction at [σ] (before its fetch) is not such a [MAKEBLOCK1]. *)
+  Definition no_adopt (σ : state) : Prop :=
+    ∀ op, operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) → ¬ adopt_pos op (st_pc σ + 1).
+
+  (** No state of a run of [R] from [σ0] is at such a position. *)
+  Definition adopt_free (R : state → state → Prop) (σ0 : state) : Prop :=
+    ∀ σ, rtc R σ0 σ → no_adopt σ.
+
+  Lemma adopt_free_here R σ : adopt_free R σ → no_adopt σ.
+  Proof using. move=> H. exact: H (rtc_refl _ _). Qed.
+
+  Lemma adopt_free_step R σ σ' : R σ σ' → adopt_free R σ → adopt_free R σ'.
+  Proof using. move=> Hs H σ'' Hr. exact: H (rtc_l _ _ _ _ Hs Hr). Qed.
+
+  Lemma is_lit_elem p : M.is_lit prog p = true → p ∈ M.clit prog.
+  Proof using. rw /M.is_lit => /existsb_exists [q [/list_elem_of_In Hq /Z.eqb_eq ->]]. done. Qed.
+
+  Theorem handler_refine {m} op σ0 σ' : handler prog op σ0 σ' → ¬ adopt_pos op (st_pc σ0) →
     ∀ pc2 sp accu env extra sto o,
     pc_ok op pc2 (st_pc σ0) →
     Forall2 (repr_item m (st_heap σ0)) sp (st_stack σ0) →
@@ -183,9 +209,9 @@ Section sim.
       [op n pc stk accu3 env3 x h w Hmem Hw
       |pc stk accu3 env3 x h n w Hn Hw Hn0
       |pc stk accu3 env3 x h
-      |op n pc stk accu3 env3 x h tag b Hmem Htag Hlen Hb
+      |op n pc stk accu3 env3 x h tag b Hmem Htag Htg Hlen Hb
       |pc stk accu3 env3 x h tag Hsz Htag
-      |pc stk accu3 env3 x h wosize tag b Hsz Htag Hpos Hlen Hb
+      |pc stk accu3 env3 x h wosize tag b Hsz Htag Htg Hpos Hlen Hb
       |pc stk accu3 env3 x h nvars ofs b Hnv Hofs Hnv0 stk' Hlen Hb
       |pc stk accu3 env3 x h n c Hn Hc
       |op k pc stk accu3 env3 x h c Hmem Hlen Hc
@@ -193,11 +219,11 @@ Section sim.
       |pc stk accu3 env3 x h req b c e x' rest Hreq Hlt Hx0 Hdrop Hb
       |pc stk accu3 env3 x h n c Hn Hn0 Hlen Hx0 Hc
       |pc stk accu3 env3 x h n c e x' rest Hn Hn0 Hx0 Hdrop
-      |pc stk accu3 env3 x h sizes b tag fs idx ofs Hsz Hsz0 -> Hb -> Hofs
+      |pc stk accu3 env3 x h sizes b tag fs idx ofs Hsz Hsz0 -> Hb Htg -> Hofs
       |pc stk accu3 env3 x h sizes tag idx ofs Hsz Hsz0 -> -> Hofs
       |pc stk accu3 env3 x h sizes n ofs Hsz -> Hofs
-      |pc stk accu3 env3 x h be benv b c e x' rest -> Hbe Hx0 Hdrop Hb]
-      pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep Hacc; subst x.
+      |pc stk accu3 env3 x h be benv b c e x' rest -> Hbe Hbo Hx0 Hdrop Hb]
+      Hnad pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep Hacc; cbn [st_pc] in Hnad; subst x.
     (* ACC0..ACC7 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
@@ -219,12 +245,17 @@ Section sim.
       have Hsub : h ⊆ <[b := Block tag (accu3 :: take (n - 1) stk)]> h
         by exact: insert_subseteq.
       split_mem Hmem; move: Hstep; dec Hf; rw fetch_operand Htag; simpl_exec;
+      [ case Elit: (M.is_lit prog (pc - 1) && (tag =? 0));
+        [ apply andb_prop in Elit as [Hlit Et]; apply Z.eqb_eq in Et; subst tag; rw drop_0 /=;
+          exfalso; apply: Hnad; split=> //; split; [exact: is_lit_elem|done]
+        | ]
+      | | | ];
       (case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp']|] // [<-];
        case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hlfs; subst sp;
        case: (repr_stack_app _ _ _ _ Hst); rw Hlfs => Hfs Hsp';
        grow Hsub; split => //=;
        [ exact: repr_stack_weaken Hsub Hsp'
-       | apply: RBlock; [exact: lookup_insert_eq
+       | apply: RBlock; [exact: lookup_insert_eq|exact: Htg
          |constructor; [exact: repr_val_weaken Hsub Ha|exact: repr_vals_weaken Hsub Hfs]
          |exact: store_inv_fresh Hsi Hb]
        | exact: repr_val_weaken Hsub He
@@ -248,7 +279,7 @@ Section sim.
       case: (repr_stack_app _ _ _ _ Hst); rw Hlfs => Hfs Hsp'.
       grow Hsub; split => //=.
       + exact: repr_stack_weaken Hsub Hsp'.
-      + apply: RBlock; [exact: lookup_insert_eq| |exact: store_inv_fresh Hsi Hb].
+      + apply: RBlock; [exact: lookup_insert_eq|exact: Htg| |exact: store_inv_fresh Hsi Hb].
         constructor; [exact: repr_val_weaken Hsub Ha|exact: repr_vals_weaken Hsub Hfs].
       + exact: repr_val_weaken Hsub He.
       + exact: store_inv_weaken Hsub Hsi.
@@ -353,8 +384,8 @@ Section sim.
       rw -Z.add_assoc in Hofs.
       move: Hstep; dec Hf. rw fetch_operand Hsz; simpl_exec.
       rw (sizes_mod _ _ Hsz Hsz0).
-      inversion Ha as [| |t fs' b' ws Hb' Hfs Hnc|cp info env' b' c' ws Hb' Hc' Hfs Hnc|k Ek
-                      |cp b' c' Hb' Hc' Hnc|cp c' Hc'|? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|l b' Hl|];
+      inversion Ha as [| |t fs' b' ws Hb' Htg' Hfs Hnc|cp info env' b' c' ws Hb' Hc' Hfs Hnc|k Ek
+                      |cp b' c' Hb' Hc' Hnc|cp c' Hc'|? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|l b' Hl| | |];
         subst; simpl_exec => //.
       + move: Hb; rw Hb' => -[? _]; subst. rw -block_index_idx in Hofs.
         case: (_ && _) => //. rw fetch_operand Hofs; simpl_exec => -[<-].
@@ -442,24 +473,24 @@ Section sim.
   Qed.
 
   Theorem step_refine {m} σ σ' s o :
-    repr_state m σ s → step prog σ σ' → M.step prog gd s = Some o → accu_at s →
+    repr_state m σ s → step prog σ σ' → no_adopt σ → M.step prog gd s = Some o → accu_at s →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧
              repr_ext m (st_heap σ) m' (st_heap σ').
   Proof.
     case: s => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] [op [Hop Hh]].
-    move=> Hstep Hat.
-    apply: (handler_refine _ _ _ Hh _ _ _ _ _ _ _ (pc_ok_repr _ _ _ Hpc Hop) Hst Ha He Hx Hs Hstep).
+    move=> Hna Hstep Hat.
+    apply: (handler_refine _ _ _ Hh (Hna _ Hop) _ _ _ _ _ _ _ (pc_ok_repr _ _ _ Hpc Hop) Hst Ha He Hx Hs Hstep).
     move=> Eop. subst op. have [p Hd] := pc_ok_accumulate _ _ (pc_ok_repr _ _ _ Hpc Hop).
     exact: (Hat p Hd).
   Qed.
 
   Corollary step_refine_rel {m} σ σ' s :
-    repr_state m σ s → step prog σ σ' → (∃ o, M.step_rel prog gd s o) → accu_at s →
+    repr_state m σ s → step prog σ σ' → no_adopt σ → (∃ o, M.step_rel prog gd s o) → accu_at s →
     ∃ s' m', M.step_rel prog gd s (M.Continue s') ∧ repr_state m' σ' s' ∧
              repr_ext m (st_heap σ) m' (st_heap σ').
   Proof.
-    move=> Hr Hs [o /M.step_sound Ho] Hat.
-    case: (step_refine _ _ _ _ Hr Hs Ho Hat) => s' [m' [? [Hr' He]]]; subst.
+    move=> Hr Hs Hna [o /M.step_sound Ho] Hat.
+    case: (step_refine _ _ _ _ Hr Hs Hna Ho Hat) => s' [m' [? [Hr' He]]]; subst.
     exists s', m'. split=> //. exact: M.step_complete.
   Qed.
 
@@ -489,25 +520,4 @@ Section sim.
   Lemma safe_step s s' : safe s → M.step_rel prog gd s (M.Continue s') → safe s'.
   Proof. move=> H Hs s'' Hs'. apply: H. exact: M.star_step Hs Hs'. Qed.
 
-  Theorem star_refine {m} σ σ' s :
-    repr_state m σ s → rtc (step prog) σ σ' → safe s → accu_ok s →
-    ∃ s' m', M.star prog gd s s' ∧ repr_state m' σ' s'.
-  Proof.
-    move=> Hr Hrtc. elim: Hrtc m s Hr => {σ σ'} [σ|σ1 σ2 σ3 H12 _ IH] m s Hr Hsafe Hacc.
-    - exists s, m. split=> //. exact: M.star_refl.
-    - case: (step_refine_rel _ _ _ Hr H12 (Hsafe s (M.star_refl _ _ _))
-               (Hacc s (M.star_refl _ _ _))) => s2 [m2 [Hs2 [Hr2 _]]].
-      case: (IH m2 s2 Hr2 (safe_step _ _ Hsafe Hs2) (accu_ok_step _ _ Hacc Hs2)) => s3 [m3 [Hs3 Hr3]].
-      exists s3, m3. split=> //. exact: M.star_step Hs2 Hs3.
-  Qed.
-
-  Theorem run_refine {m} σ σ' s r :
-    repr_state m σ s → rtc (step prog) σ σ' → final prog σ' r → safe s → accu_ok s →
-    ∃ s' m', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
-          repr_state m' σ' s' ∧ repr_val m' (st_heap σ') (M.st_accu s') r.
-  Proof.
-    move=> Hr Hrtc Hfin Hsafe Hacc.
-    case: (star_refine _ _ _ Hr Hrtc Hsafe Hacc) => s' [m' [Hs' Hr']].
-    case: (final_refine _ _ _ Hr' Hfin) => Hh Hv. by exists s', m'.
-  Qed.
 End sim.

@@ -41,6 +41,8 @@ Fixpoint closedL (k : nat) (l : lambda) : bool :=
   | Lmakeblock _ args => forallb (closedL k) args
   | Luint _ => true
   | Lprim _ _ args => forallb (closedL k) args
+  | Lparray args def => forallb (closedL k) args && closedL k def
+  | Lcamlprim _ _ _ args => forallb (closedL k) args
   | Lcase ci pt sc brs =>
     closedL k pt && closedL k sc && forallb (closedL k) (constant_branches brs) &&
     forallb (fun '(ids, b) => closedL (k + #|ids|) b) (nonconstant_branches brs)
@@ -115,6 +117,12 @@ elim/lambda_ind_all: l k k' => /=.
 - move=> kn op args IHa k k' Ha Hk; f_equal.
   apply: (map_fix_Forall _ _ _ _ Ha).
   apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
+- move=> args def IHa IHd k k' /andP [Ha Hd] Hk; rw (IHd k k') //; f_equal.
+  apply: (map_fix_Forall _ _ _ _ Ha).
+  apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
+- move=> kn u op args IHa k k' Ha Hk; f_equal.
+  apply: (map_fix_Forall _ _ _ _ Ha).
+  apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
 Qed.
 
 Lemma closedL_liftL1 k l : liftL 1 k l = l -> closedL k l.
@@ -147,6 +155,10 @@ elim/lambda_ind_all: l k => /=.
 - by [].
 - by [].
 - move=> kn op args IHa k [/forall_map_id_spec Ha].
+  by apply: (Forall_and_forallb _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
+- move=> args def IHa IHd k [/forall_map_id_spec Ha /IHd ->].
+  by rw andbT; apply: (Forall_and_forallb _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
+- move=> kn u op args IHa k [/forall_map_id_spec Ha].
   by apply: (Forall_and_forallb _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
 Qed.
 
@@ -277,6 +289,10 @@ elim/lambda_ind_all: b => /=.
 - by [].
 - move=> kn op args IHa j K HK; rw map_map map_map; f_equal.
   by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
+- move=> args def IHa IHd j K HK; rw map_map map_map IHd //; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
+- move=> kn u op args IHa j K HK; rw map_map map_map; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
 Qed.
 
 Lemma map_liftL_Lrels n K m : m <= K -> map (liftL n K) (Lrels m) = Lrels m.
@@ -324,6 +340,10 @@ elim/lambda_ind_all: b => /=.
 - by [].
 - by [].
 - move=> kn op args IHa j K HK; rw map_map map_map; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
+- move=> args def IHa IHd j K HK; rw map_map map_map IHd //; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
+- move=> kn u op args IHa j K HK; rw map_map map_map; f_equal.
   by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
 Qed.
 
@@ -376,6 +396,18 @@ rw /lambda_of_prim length_map; case: Nat.compare => /=.
 - by rw liftL_mkLapp /= firstn_map skipn_map.
 Qed.
 
+Lemma closedL_expand_camlprim kn u op a : closedL 0 (expand_camlprim kn u op a).
+Proof. by rw /= repeat_length; apply: closedL_Lrels. Qed.
+
+Lemma lambda_of_camlprim_lift n k kn u op las :
+  lambda_of_camlprim kn u op (map (liftL n k) las) = liftL n k (lambda_of_camlprim kn u op las).
+Proof.
+rw /lambda_of_camlprim length_map; case: Nat.compare => /=.
+- by [].
+- rw liftL_mkLapp (liftL_closed _ 0 k _ (closedL_expand_camlprim _ _ _ _)) //; lia.
+- by rw liftL_mkLapp /= firstn_map skipn_map.
+Qed.
+
 Lemma lambda_of_const_lift Σ CT n k kn u la :
   lambda_of_const Σ CT kn u (map (option_map (liftL n k)) la) =
   option_map (liftL n k) (lambda_of_const Σ CT kn u la).
@@ -383,6 +415,10 @@ Proof.
 rw /lambda_of_const; case: pt_op => [op|].
   case: u => [|? ?] //; rw opt_list_map_option_map; case: map_option_out => [las|] //=.
   by rw lambda_of_prim_lift.
+case: pt_arr_op => [op|].
+  case: levels_of_instance => [lu|] //; rw opt_list_map_option_map.
+  case: map_option_out => [las|] //=.
+  by rw lambda_of_camlprim_lift.
 case: levels_of_instance => [lu|] //.
 case: get_alias => [[kn' mask]|] //.
 rw mask_args_lift opt_list_map_option_map; case: map_option_out => [las|] //=.
@@ -485,6 +521,20 @@ Lemma cofix_eta_ok_lift n k k' d :
   cofix_eta_ok (map_def (lift n k) (lift n k') d) = cofix_eta_ok d.
 Proof. by rw /cofix_eta_ok /cofix_rarg_ok /= lam_arity_lift prod_arity_lift prod_ind_lift. Qed.
 
+Lemma lot_lift_parray_gen n k a :
+  All (C1 n) (array_value a) -> C1 n (array_default a) ->
+  lot (lift n k (tPrim (primArray; primArrayModel a))) =
+  option_map (liftL n k) (lot (tPrim (primArray; primArrayModel a))).
+Proof.
+case: a => u ty d l Hl Hd.
+rw [lift _ _ _]/= !lot_tPrim_array /= length_map Hd; case: (_ <=? _) => //.
+have -> : map_option_out (map lot (map (lift n k) l)) =
+          option_map (map (liftL n k)) (map_option_out (map lot l)).
+  move: Hl => /= Hl; elim: Hl => //= t l0 Ht _ ->; rw Ht.
+  by case: (lot t) => //= ?; case: (map_option_out _).
+by case: (map_option_out _) => //= ?; case: (lot d).
+Qed.
+
 Lemma lot_lift_spine n t : C1 n t * C2 n t * C3 n t * C4 n t.
 Proof.
 elim/term_forall_list_ind: t.
@@ -572,13 +622,20 @@ all: try (by intros; apply: default_CL).
   rw !lot_tCoFix Hd.
   case E: (lambda_of_cofixdefs Σ CT mfix) => [defs|] //=.
   by rw (lambda_of_cofixdefs_length _ _ _ _ E).
-- move=> p _; apply: default_CL => // k.
-  by case: p => [? []].
+- move=> [? [i|f|str|a]] /= Hp; apply: default_CL => // k.
+  case: Hp => _ [[[[Hd _] _] _] Hl]; apply: lot_lift_parray_gen Hd.
+  by apply: (All_impl Hl) => t [[[H _] _] _].
 Qed.
 
 Lemma lot_lift_aux n k t :
   lot (lift n k t) = option_map (liftL n k) (lot t).
 Proof. exact: (lot_lift_spine n t).1.1.1. Qed.
+
+(** The array literals: their translation commutes with lifting. *)
+Lemma lot_lift_parray n k a :
+  lot (lift n k (tPrim (primArray; primArrayModel a))) =
+  option_map (liftL n k) (lot (tPrim (primArray; primArrayModel a))).
+Proof. exact: lot_lift_aux. Qed.
 
 End LotLift.
 
@@ -617,6 +674,8 @@ elim/term_forall_list_ind: t n k => //=.
   by elim: IH => //= d l [H1 H2] _ IH; rw H1 H2 IH.
 - move=> m _ IH n k; rw forallb_map; move: (#|m| + k) => j.
   by elim: IH => //= d l [H1 H2] _ IH; rw H1 H2 IH.
+- move=> [? [i|f|s|a]] //= [_ [IHd IHl]] n k; rw IHd forallb_map; congr (_ && _).
+  by elim: IHl => //= x l Hx _ ->; rw Hx.
 Qed.
 
 Lemma insts_ok_rels n : forallb (insts_ok Σ) (rels n).
@@ -636,6 +695,8 @@ elim/term_forall_list_ind: t k => //=.
   by elim: IH => //= d l [H1 H2] _ IH /andP [/andP [/H1 -> /H2 ->] /IH ->].
 - move=> m _ IH k; rw forallb_map; move: (#|m| + k) => j.
   by elim: IH => //= d l [H1 H2] _ IH /andP [/andP [/H1 -> /H2 ->] /IH ->].
+- move=> [? [i|f|s0|a]] //= [_ [IHd IHl]] k /andP []; rw forallb_map => Hl /IHd ->; rw andbT.
+  by elim: IHl Hl => //= x l Hx _ IH /andP [/Hx -> /IH].
 Qed.
 
 End InstsOk.

@@ -22,10 +22,14 @@ verbose=0; [ "${1:-}" = -v ] && verbose=1
 
 # Module : theorem, one per line.
 theorems='
+Main.Slice            slice_theorem_co
 Main.Slice            slice_theorem_full
 Main.SliceSafe        vm_safe_full_compiled
+Main.SliceSafe        vm_safe_full_compiled_pa
+Main.SliceSafe        vm_safe_full_compiled_nolink_pa
 Main.SliceSafe        vm_safe_pi_compiled
 Main.Main             side_pre
+Main.Main             side_pre_pa
 Main.Main             side_pre_pi
 Main.VmSafe           vm_ran_safe_open
 Main.VmSafe           vm_ran_safe
@@ -79,6 +83,29 @@ Test.SafeApplicable   PolyInd.safe_fPL
 Test.ReentrySafeApplicable Fix.reentries_safe
 Test.ReentrySafeApplicable Types.reentries_safe
 Test.ReentrySafeApplicable PolyInd.partial_reentries_safe
+Test.ParraySound      Arrays.b12_sound
+Test.ParraySound      Arrays.b13_sound
+Test.ParraySound      Arrays.safe_b1
+Test.ParraySound      Arrays.safe_b2
+Test.ParraySound      Arrays.safe_b3
+Test.ParraySound      Arrays.b12_reentries_safe
+Test.ParraySound      Arrays.b13_reentries_safe
+Test.ParrayOpsSound   Ops.blob_sound
+Test.ParrayOpsSound   Ops.get_sound
+Test.ParrayOpsSound   Ops.set_sound
+Test.ParrayOpsSound   Ops.make_sound
+Test.ParrayOpsSound   Ops.length_sound
+Test.ParrayOpsSound   Ops.default_sound
+Test.ParrayOpsSound   Ops.ran_stuck
+Test.ParrayOpsSound   Ops.safe_blob
+Test.ParrayOpsSound   Ops.safe_get
+Test.ParrayOpsSound   Ops.safe_set
+Test.ParrayOpsSound   Ops.safe_make
+Test.ParrayOpsSound   Ops.safe_length
+Test.ParrayOpsSound   Ops.safe_default
+Test.ParrayOpsSound   Ops.safe_stuck
+Test.ParrayOpsSound   Ops.exec_blob
+Test.ParrayOpsSound   Ops.exec_mk
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).
@@ -91,8 +118,10 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
   echo "$theorems" | awk 'NF {printf "Print Assumptions VMC.%s.%s.\n", $1, $2}'
 } > "$tmp/Audit.v"
 
+# Rocq's timeout counts wall-clock time: on macOS keep the system from idling.
+awake=; command -v caffeinate >/dev/null && awake="caffeinate -i"
 (cd "$tmp" && . "$here/memcap.sh" &&
-  timeout "${TIMEOUT_SECS:-900}" opam exec --switch="$switch" -- \
+  $awake timeout "${TIMEOUT_SECS:-900}" opam exec --switch="$switch" -- \
     rocq c -set "Default Timeout=180" -R "$build" VMC Audit.v) > "$tmp/out" 2>&1 || {
   echo "assumptions: rocq failed:"; cat "$tmp/out"; exit 2; }
 

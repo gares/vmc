@@ -7,7 +7,9 @@
     and a run:
     - [vm_ran_check] runs the abstract machine: there is a run of the
       memory-level machine from the loaded state ([Load.load_mem]), and its
-      final state is not given;
+      final state is not given; it adopts the array literals of the code,
+      which needs the check [ProgCheck.lit_check] and an environment with
+      no code pointer;
     - [vm_ran_exec] computes this run ([Exec.exec_run]): the conversion
       test can then be run on the final state (Test/ConvL3Run.v). It is
       slower.
@@ -46,11 +48,11 @@ From Stdlib Require Import List ZArith Lia PeanoNat.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Primitive.
 From MetaRocq.PCUIC Require Import PCUICAst.
-From VMC.Machine Require Values Machine.
+From VMC.Machine Require Values Machine CodeBound.
 From VMC.Machine Require Import PrimInt.
 From VMC.Compile Require Import Bytecodes Emit Bytegen SimCompile Sim SimProgram Link.
 From VMC.Repr Require Model ModelInt63.
-From VMC.Refine Require Repr Load Exec.
+From VMC.Refine Require Repr Load Exec ProgCheck.
 From VMC.Refine Require Import ConvL3.
 From VMC.Lambda Require Import Syntax Translate Optimize Denote Ctable CtableSound VmInv Conv.
 From VMC.Main Require Import Slice Reentry ConvL3Read World Top VmRan Popstop.
@@ -227,7 +229,7 @@ rw /ge /level_val /= /Values.set_level /Values.glob_level /Values.var_level.
 have Hb2 t a d w0 : Repr.repr_val acc fw m h (Values.Vblock t [a; d]) w0 -> exists b wa wd,
     w0 = Model.WPtr b /\ base.lookup b h = Some (Model.Block t [wa; wd]) /\
     Repr.repr_val acc fw m h a wa /\ Repr.repr_val acc fw m h d wd.
-  move=> H; inversion H as [| |t' fs b ws Hb Hf Hc| | | | | | | |]; subst.
+  move=> H; inversion H as [| |t' fs b ws Hb Htg Hf Hc| | | | | | | | | | ]; subst.
   inversion Hf as [|x y fs1 ws1 Hx Hf1]; subst; inversion Hf1 as [|x' y' fs2 ws2 Hd Hf2]; subst.
   by inversion Hf2; subst; exists b, y, y'.
 have Hf k w0 : Repr.repr_val acc fw m h (Values.Vforeign k) w0 -> w0 = fw k by move=> H; inversion H.
@@ -361,6 +363,8 @@ Theorem vm_ran_check_open M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P �
     (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N envv = (gdp, σ0))
     (Hrun : Load.run_check fuel (pg_code P) (pg_globals P)
               (Machine.mkState (Values.Cpos 0) nil (Values.Vint 0) envv 0 nil) = Some s')
+    (Hlit : ProgCheck.lit_check (pg_code P) (pg_globals P) = true)
+    (Henv : CodeBound.vb (fun _ => false) envv = true)
     (Hv : Machine.st_accu s' = v) :
   exists σ1 r m',
     vm_ran Σ ge dec Γ t R σ0 σ1 r /\
@@ -373,7 +377,7 @@ have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
 have Htr : vm_lambda_of_term Σ (ccode Σ) t = Some lam.
   by rw -Htrans -Htab ctab_of_ccode.
 have [σ1 [r [m' [H [Hr _]]]]] := vm_ran_load Σ _ dec Γ t lam ak _ fw _ _
-  _ N fuel s' gdp σ0 Htr Hwf Hfv Hside Hload Hmem Hrun erefl.
+  _ N fuel s' gdp σ0 Htr Hwf Hfv Hside Hload Hmem Hrun Hlit Henv erefl.
 by exists σ1, r, m'.
 Qed.
 
@@ -389,14 +393,14 @@ Theorem vm_ran_exec_open M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P Γ
     (Hfv : fv_loaded ge ak [] lam (rel_env #|Γ|) envv)
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) envv = true)
     (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N envv = (gdp, σ0))
-    (Hrun : Exec.exec_run (pg_code P) (accumulate_pos P) gdp fuel σ0 = Some σ1) :
+    (Hrun : Exec.exec_run (pg_code P) (Machine.clit (pg_code P)) (accumulate_pos P) gdp fuel σ0 = Some σ1) :
   vm_ran Σ ge dec Γ t R σ0 σ1 (Model.st_accu σ1).
 Proof.
 subst ge; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
 have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
 have [_ [_ [_ [Hg He]]]] := Load.load_check_ok _ _ _ _ _ Hload.
 have [Hs [Hgd _]] := Load.load_state _ _ _ _ _ _ _ Hg He Hmem.
-have [Hr Hf] := Exec.exec_run_ok _ _ _ _ _ _ Hrun.
+have [Hr Hf] := Exec.exec_run_ok _ _ _ _ _ _ _ Hrun.
 split => //.
 - by rw -Htrans -Htab ctab_of_ccode.
 - exists nil, (Values.Vint 0), envv, 0, snap0.
@@ -417,6 +421,7 @@ Corollary vm_ran_check M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P t la
     (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N (Values.Vint 0) = (gdp, σ0))
     (Hrun : Load.run_check fuel (pg_code P) (pg_globals P)
               (Machine.mkState (Values.Cpos 0) nil (Values.Vint 0) (Values.Vint 0) 0 nil) = Some s')
+    (Hlit : ProgCheck.lit_check (pg_code P) (pg_globals P) = true)
     (Hv : Machine.st_accu s' = v) :
   exists σ1 r m',
     vm_ran Σ ge dec [] t R σ0 σ1 r /\
@@ -426,7 +431,7 @@ have GG : ge_global ge by rw Hge; exact: _.
 have Hfv : fv_loaded ge ak [] lam (rel_env 0) (Values.Vint 0).
   by apply: fv_loaded_closed; exact: (link_check_on_wf _ _ _ _ _ _ _ _ Hlink).
 exact: (vm_ran_check_open M Σ ge P [] t lam tab vals efuel fuel N _ gdp σ0 s' v Hge HP Htab Htrans
-  Hlink Hfv Hload Hmem Hrun Hv).
+  Hlink Hfv Hload Hmem Hrun Hlit erefl Hv).
 Qed.
 
 Corollary vm_ran_exec M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P t lam tab vals efuel fuel N gdp σ0 σ1
@@ -437,7 +442,7 @@ Corollary vm_ran_exec M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P t lam
     (Hlink : link_check_on P efuel fuel (genv M Σ) tab vals 0 lam = true)
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) (Values.Vint 0) = true)
     (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N (Values.Vint 0) = (gdp, σ0))
-    (Hrun : Exec.exec_run (pg_code P) (accumulate_pos P) gdp fuel σ0 = Some σ1) :
+    (Hrun : Exec.exec_run (pg_code P) (Machine.clit (pg_code P)) (accumulate_pos P) gdp fuel σ0 = Some σ1) :
   vm_ran Σ ge dec [] t R σ0 σ1 (Model.st_accu σ1).
 Proof.
 have GG : ge_global ge by rw Hge; exact: _.

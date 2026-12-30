@@ -163,6 +163,8 @@ let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
     | M.Lproj (p, c) -> M.Lproj ({ p with M.proj_ind = ind p.M.proj_ind }, go c)
     | M.Lconst (kn, u) -> M.Lconst (const kn, u)
     | M.Lprim (kn, op, a) -> M.Lprim (const kn, op, gos a)
+    | M.Lparray (a, d) -> M.Lparray (gos a, go d)
+    | M.Lcamlprim (kn, u, op, a) -> M.Lcamlprim (const kn, u, op, gos a)
   in
   go l
 
@@ -181,7 +183,7 @@ let check name nopen (c : Constr.t) =
     let kinds = classify env body in
     let outside = List.mem `Outside kinds and whd = List.mem `Whd kinds in
     let q = { Convdiff.vctx = { env; inds = []; sorts = []; consts = []; levels = [] };
-              minds = []; qconsts = []; qprims = [] } in
+              minds = []; qconsts = []; qprims = []; qaprims = [] } in
     let details = ref (Pp.mt ()) in
     let verdict =
       try

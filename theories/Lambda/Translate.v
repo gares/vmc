@@ -33,8 +33,15 @@
       eta-expansion of [add]. The universe instance
       must be empty.
     - An integer literal [tPrim (primInt; primIntModel i)] is
-      [Luint i] (genlambda.ml:760); the other primitive values are out of
-      the fragment ([None]).
+      [Luint i] (genlambda.ml:760); an array literal of length at most
+      [max_length] (the kernel's typing bound) is [Lparray] of its
+      elements and default, its universe and type dropped
+      (genlambda.ml:766-768); the other primitive values are out of the
+      fragment ([None]).
+    - An application of a constant of the table of operations on arrays
+      ([pt_arr_op]) is [Lcamlprim] at the level instance, with the type
+      parameter among the arguments, eta-expanded or applied to the extra
+      arguments as [lambda_of_prim] ([lambda_of_camlprim]).
 
     Known gaps and deviations:
     - The IR produced here is genlambda's before its pre-built values
@@ -121,7 +128,7 @@ From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
   PCUICSigmaCalculus PCUICSize PCUICClosed.
 From Corelib Require Import PrimInt63.
-From VMC.Spec Require Import PrimOps PrimRed ConvEta.
+From VMC.Spec Require Import PrimOps ArrOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
@@ -172,6 +179,22 @@ Definition lambda_of_prim (kn : kername) (op : prim_op) (args : list lambda) : l
   | Eq => Lprim kn op args
   | Gt => mkLapp (Lprim kn op (firstn arity args)) (skipn arity args)
   | Lt => mkLapp (expand_prim kn op arity) args
+  end.
+
+(** The eta-expansion of an operation on arrays, of arity [arity] (its
+    type parameter included). *)
+Definition expand_camlprim (kn : kername) (u : list Level.t) (op : arr_op) (arity : nat) : lambda :=
+  Llam (repeat anonR arity) (Lcamlprim kn u op (Lrels arity)).
+
+(** [Genlambda.lambda_of_prim] for an operation compiled to an OCaml
+    call: one type parameter and [arr_nargs op] arguments. *)
+Definition lambda_of_camlprim (kn : kername) (u : list Level.t) (op : arr_op)
+    (args : list lambda) : lambda :=
+  let arity := S (arr_nargs op) in
+  match Nat.compare #|args| arity with
+  | Eq => Lcamlprim kn u op args
+  | Gt => mkLapp (Lcamlprim kn u op (firstn arity args)) (skipn arity args)
+  | Lt => mkLapp (expand_camlprim kn u op arity) args
   end.
 
 (** The integer of an integer literal. *)
@@ -350,6 +373,8 @@ Fixpoint insts_ok (t : term) : bool :=
       insts_ok p.(preturn) && insts_ok c && forallb (fun br => insts_ok br.(bbody)) brs
   | tProj _ c => insts_ok c
   | tFix mfix _ | tCoFix mfix _ => forallb (fun d => insts_ok d.(dtype) && insts_ok d.(dbody)) mfix
+  | tPrim (primArray; primArrayModel a) =>
+      forallb insts_ok a.(array_value) && insts_ok a.(array_default)
   | _ => true
   end.
 
@@ -368,6 +393,13 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
     | _ => None
     end
   | None =>
+    match pt_arr_op kn with
+    | Some op =>
+      match levels_of_instance u with
+      | Some lu => option_map (lambda_of_camlprim kn lu op) (map_option_out largs)
+      | None => None
+      end
+    | None =>
     match levels_of_instance u, get_alias #|declarations Σ| kn with
     | Some lu, Some (kn', mask) =>
       match map_option_out (mask_args mask largs) with
@@ -375,6 +407,7 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
       | None => None
       end
     | _, _ => None
+    end
     end
   end.
 
@@ -690,6 +723,21 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
     | Some defs => Some (Lcofix i defs)
     | None => None
     end
+  | tPrim (primArray; primArrayModel a) =>
+    if Nat.leb #|a.(array_value)| max_length_nat then
+      match (fix go (l : list term) : option (list lambda) :=
+               match l with
+               | [] => Some []
+               | t :: l =>
+                 match lambda_of_term t, go l with
+                 | Some lt, Some ls => Some (lt :: ls)
+                 | _, _ => None
+                 end
+               end) a.(array_value), lambda_of_term a.(array_default) with
+      | Some ls, Some ld => Some (Lparray ls ld)
+      | _, _ => None
+      end
+    else None
   | tPrim p => option_map Luint (prim_int_of p)
   | _ => None
   end.
@@ -915,8 +963,17 @@ Inductive lot_spec : term -> lambda -> Prop :=
     pt_op kn = Some op ->
     Forall2 (fun a l => lot a = Some l) args las ->
     lot_spec (mkApps (tConst kn []) args) (lambda_of_prim kn op las)
+| ls_parray a ls ld :
+    #|array_value a| <= max_length_nat ->
+    map_option_out (map lot (array_value a)) = Some ls -> lot (array_default a) = Some ld ->
+    lot_spec (tPrim (primArray; primArrayModel a)) (Lparray ls ld)
+| ls_camlprim kn op lu args las :
+    pt_op kn = None -> pt_arr_op kn = Some op ->
+    Forall2 (fun a l => lot a = Some l) args las ->
+    lot_spec (mkApps (tConst kn (Instance.of_level_instance lu)) args)
+      (lambda_of_camlprim kn lu op las)
 | ls_const kn lu args kn' mask las :
-    pt_op kn = None ->
+    pt_op kn = None -> pt_arr_op kn = None ->
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
     map_option_out (mask_args mask (map lot args)) = Some las ->
     lot_spec (mkApps (tConst kn (Instance.of_level_instance lu)) args) (mkLapp (Lconst kn' lu) las).
@@ -959,6 +1016,27 @@ Proof.
         rw Ha0 => -[<-]; apply: (ls_ctor_const _ _ _ _ mib oib cdecl) => //; lia.
 Qed.
 
+Lemma lot_tPrim_array a :
+  lot (tPrim (primArray; primArrayModel a)) =
+  if Nat.leb #|array_value a| max_length_nat then
+    match map_option_out (map lot (array_value a)), lot (array_default a) with
+    | Some ls, Some ld => Some (Lparray ls ld)
+    | _, _ => None
+    end
+  else None.
+Proof.
+rw /=; case: (_ <=? _) => //.
+have -> // : forall l, (fix go (l : list term) : option (list lambda) :=
+                         match l with
+                         | [] => Some []
+                         | t :: l => match lot t, go l with
+                                     | Some lt, Some ls => Some (lt :: ls)
+                                     | _, _ => None
+                                     end
+                         end) l = map_option_out (map lot l).
+by elim => //= t l ->; case: (lot t).
+Qed.
+
 Lemma lot_specP t l : lot t = Some l -> lot_spec t l.
 Proof.
   case: (app_view t) => h [args [-> Hh]].
@@ -978,9 +1056,12 @@ Proof.
     + move=> kn u _ /=; rw /lambda_of_const.
       case Ep: (pt_op kn) => [op|].
       * by case: u => // -[<-]; apply: (ls_prim _ _ [] []).
-      * case El: (levels_of_instance u) => [lu|] //.
+      * case Ea: (pt_arr_op kn) => [op|].
+        { case El: (levels_of_instance u) => [lu|] //= [<-].
+          by rw (levels_of_instance_spec _ _ El); apply: (ls_camlprim _ _ _ [] []). }
+        case El: (levels_of_instance u) => [lu|] //.
         case E: (get_alias _ _ _) => [[kn' mask]|] // [<-].
-        by rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ [] _ _ [] Ep E).
+        by rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ [] _ _ [] Ep Ea E).
     + move=> ind u _ /=; case El: (levels_of_instance u) => [lu|] //= [<-].
       by rw (levels_of_instance_spec _ _ El); constructor.
     + by move=> ind c u _; exact: (lot_construct_spec _ _ _ []).
@@ -999,17 +1080,27 @@ Proof.
     + move=> mfix i _; rw lot_tCoFix.
       case E: (lambda_of_cofixdefs _ _ _) => [defs|] // [<-].
       exact: ls_cofix.
-    + move=> [tg m] _ /=; rw /prim_int_of /=.
-      by case: m => //= i [<-]; exact: ls_uint.
+    + move=> [tg m] _; case: m => [i|f|str|a].
+      * by move=> [<-]; exact: ls_uint.
+      * by [].
+      * by [].
+      * rw lot_tPrim_array; case: Nat.leb_spec => // hl.
+        case E1: (map_option_out _) => [ls|] //; case E2: (lot _) => [ld|] // [<-].
+        exact: ls_parray.
   - case Hk: (isConst h).
     { case: h Hh Hk => // kn u _ _; rw lot_mkApps_const /lambda_of_const.
       case Ep: (pt_op kn) => [op|].
       * case: u => //; case E: (map_option_out _) => [las|] // [<-].
         by apply: ls_prim => //; apply: opt_list_map_Forall2.
-      * case El: (levels_of_instance u) => [lu|] //.
+      * case Ea: (pt_arr_op kn) => [op|].
+        { case El: (levels_of_instance u) => [lu|] //.
+          case E: (map_option_out _) => [las|] //; rw /option_map => -[<-].
+          rw (levels_of_instance_spec _ _ El); apply: ls_camlprim => //.
+          exact: opt_list_map_Forall2. }
+        case El: (levels_of_instance u) => [lu|] //.
         case E: (get_alias _ _ _) => [[kn' mask]|] //.
         case E': (map_option_out _) => // [las] [<-].
-        by rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ _ _ _ _ Ep E E'). }
+        by rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ _ _ _ _ Ep Ea E E'). }
     case Hc: (isConstruct h).
     + case: h Hh Hc Hk => // ind c u _ _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.

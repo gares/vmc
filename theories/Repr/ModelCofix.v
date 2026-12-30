@@ -114,7 +114,7 @@ Inductive handler_z (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
    the compiler emits SETFIELD 2 only, [cont_cofix]). *)
 | hz_setfield pc stk accu env x h n b bl w rest :
     operand prog pc = Some n → 0 ≤ n →
-    accu = WPtr b → h !! b = Some bl → (Z.to_nat n < length bl.(blk_fields))%nat →
+    accu = WPtr b → h !! b = Some bl → ordinary_block bl → (Z.to_nat n < length bl.(blk_fields))%nat →
     stk = w :: rest →
     handler_z prog acc gdp SETFIELD (St pc stk accu env x h)
       (St (pc + 1) rest accu env x
@@ -130,7 +130,7 @@ Inductive handler_z (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
    then the stack check of APPLY ([goto check_stack], 1302). *)
 | hz_makeswitchblock_cofix pc stk accu env x h sofs bm tm fm ba fa f c :
     operand prog (pc + 1) = Some sofs →
-    accu = WPtr bm → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some (WPtr ba) →
+    accu = WPtr bm → h !! bm = Some (Block tm fm) → tm < parray_tag → fm !! 2%nat = Some (WPtr ba) →
     h !! ba = Some (Block Atom_cofix_tag fa) → fa !! 0%nat = Some f →
     closure_code (St pc stk accu env x h) f = Some c →
     handler_z prog acc gdp MAKESWITCHBLOCK (St pc stk accu env x h)
@@ -141,7 +141,7 @@ Inductive handler_z (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
    memoised value [Field(atom, 1)] and the match is retried at [swlbl]. *)
 | hz_makeswitchblock_cofixeval pc stk accu env x h sofs bm tm fm ba fa r :
     operand prog (pc + 1) = Some sofs →
-    accu = WPtr bm → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some (WPtr ba) →
+    accu = WPtr bm → h !! bm = Some (Block tm fm) → tm < parray_tag → fm !! 2%nat = Some (WPtr ba) →
     h !! ba = Some (Block Atom_cofixevaluated_tag fa) → fa !! 1%nat = Some r →
     handler_z prog acc gdp MAKESWITCHBLOCK (St pc stk accu env x h)
       (St (pc + 1 + sofs) stk r env x h)
@@ -178,12 +178,12 @@ Definition setfield_heap (h : gmap blk block) (a : word) (n : Z) (w : word) : gm
   end.
 
 Lemma handler_setfield prog acc gdp pc w rest a e x h n b bl :
-  operand prog pc = Some n → 0 ≤ n → a = WPtr b → h !! b = Some bl →
+  operand prog pc = Some n → 0 ≤ n → a = WPtr b → h !! b = Some bl → ordinary_block bl →
   (Z.to_nat n < length bl.(blk_fields))%nat →
   handler_z prog acc gdp SETFIELD (St pc (w :: rest) a e x h)
     (St (pc + 1) rest a e x (setfield_heap h a n w)).
 Proof.
-  move=> Hn Hn0 Ha Hb Hl. have E : setfield_heap h a n w =
+  move=> Hn Hn0 Ha Hb Ho Hl. have E : setfield_heap h a n w =
     <[b := Block bl.(blk_tag) (<[Z.to_nat n := w]> bl.(blk_fields))]> h by rw Ha /= Hb.
   rw E. exact: hz_setfield.
 Qed.
@@ -221,15 +221,16 @@ Proof. by rw cofix_args_unseal /cofix_args_def length_app length_drop. Qed.
     the arguments as [env_fields] (ModelSlice.v), the code of the body as
     read in a state with the same heap. *)
 Lemma hz_msb_force prog acc gdp pc stk bm tm fm ba fa f c sofs e x h σ' :
-  operand prog (pc + 1) = Some sofs → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some (WPtr ba) →
+  operand prog (pc + 1) = Some sofs → h !! bm = Some (Block tm fm) → tm < 256 → fm !! 2%nat = Some (WPtr ba) →
   h !! ba = Some (Block Atom_cofix_tag fa) → fa !! 0%nat = Some f →
   closure_code σ' f = Some c → σ'.(st_heap) = h →
   handler_z prog acc gdp MAKESWITCHBLOCK (St pc stk (WPtr bm) e x h)
     (St c (WPtr bm :: cofix_args h (WPtr bm) (WRet (pc + 1 + sofs) :: e :: WInt x :: stk))
        (WPtr bm) f (Z.of_nat (length (env_fields h (WPtr bm))) - 3) h).
 Proof.
-  move=> Hs Hbm Hfm Hba Hfa Hc Eh. rw cofix_args_unseal /cofix_args_def /env_fields /= Hbm /=.
-  apply: (hz_makeswitchblock_cofix _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hs eq_refl Hbm Hfm Hba Hfa).
+  move=> Hs Hbm Htm Hfm Hba Hfa Hc Eh. rw cofix_args_unseal /cofix_args_def /env_fields /= Hbm /=.
+  apply: (hz_makeswitchblock_cofix _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hs eq_refl Hbm _ Hfm Hba Hfa).
+  { rw /parray_tag. lia. }
   rw -Hc. exact: closure_code_heap.
 Qed.
 
@@ -367,6 +368,6 @@ Definition proj_pre_co (h : gmap blk block) (b : blk) (tg : Z) (fs : list word) 
   (tg = Closure_tag → ∃ bat t afs, fs !! 2%nat = Some (WPtr bat) ∧ h !! bat = Some (Block t afs) ∧
      0 ≤ t < 256 ∧
      (t = Atom_cofix_tag → ∃ f bf k bl c, 1 ≤ pc ∧ b ≠ bat ∧ afs !! 0%nat = Some f ∧ f = ptr_word bf k ∧
-        0 ≤ k ∧ h !! bf = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
+        0 ≤ k ∧ h !! bf = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
         Z.of_nat (length fs) ≤ 2 ^ 31 + 1 ∧ 0 ≤ x ≤ tagged_max) ∧
      (t = Atom_cofixevaluated_tag → ∃ r, 1 ≤ pc ∧ afs !! 1%nat = Some r)).

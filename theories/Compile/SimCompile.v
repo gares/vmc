@@ -13,7 +13,7 @@
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
-From VMC.Spec Require Import PrimOps.
+From VMC.Spec Require Import PrimOps ArrOps.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -130,6 +130,13 @@ Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
      translation applies the operation to exactly its arity
      ([Translate.lambda_of_prim]) *)
   | Lprim _ op args => (#|args| =? prim_arity op) && forallb (wf_lamM md n) args
+  | Lparray args def => forallb (wf_lamM md n) args && wf_lamM md n def
+  (* the type parameter, then exactly [arr_nargs op] arguments
+     ([CHECKCAMLCALL*] and the [APPLY] of the fallback code); the
+     instance as for [Lconst] (the fallback code's [compile_get_global]) *)
+  | Lcamlprim _ u op args =>
+      (#|args| =? S (arr_nargs op)) && forallb (wf_lamM md n) args &&
+      wf_univs md (fun nu => Universes.closedu_level_instance nu u)
   end.
 
 Abbreviation wf_lam := (wf_lamM Global).
@@ -154,7 +161,8 @@ have Hfa : forall (A : Type) (f g : A -> bool) l,
 elim/lambda_ind_decompose: t => [i|ids b IH|f args IHf /Forall_forall IHa|tag
   |tag args /Forall_forall IHa|ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb|s|ind u
   |d c IHd IHc|na d b IHd IHb|c|init defs /Forall_forall IH|p c IHc|init defs /Forall_forall IH
-  |kn u|i|kn op args /Forall_forall IHa] n n' Hn /=; try done.
+  |kn u|i|kn op args /Forall_forall IHa|args def /Forall_forall IHa IHd|kn u op args /Forall_forall IHa]
+  n n' Hn /=; try done.
 - by move=> /Nat.ltb_lt Hi; apply/Nat.ltb_lt; lia.
 - by move=> /andP [-> /IH H] /=; apply: H; lia.
 - move=> /andP [/andP [-> /IHf -> //] Has] /=; apply: (Hfa _ _ _ _ _ Has) => a Ha; exact: IHa.
@@ -172,6 +180,10 @@ elim/lambda_ind_decompose: t => [i|ids b IH|f args IHf /Forall_forall IHa|tag
   apply: (Hfa _ _ _ _ _ Hds) => -[ty bd] Hd /andP [/(proj1 (IH _ Hd)) -> //].
   move=> /(proj1 (proj2 (IH _ Hd))) -> //; lia.
 - move=> /andP [-> Has]; apply: (Hfa _ _ _ _ _ Has) => a Ha; exact: IHa.
+- move=> /andP [Has /IHd -> //]; rw andbT.
+  apply: (Hfa _ _ _ _ _ Has) => a Ha; exact: IHa.
+- move=> /andP [/andP [-> Has] ->]; rw andbT /=.
+  apply: (Hfa _ _ _ _ _ Has) => a Ha; exact: IHa.
 Qed.
 
 (** A linked body that the proofs cover: a closed monomorphic body, or
@@ -757,7 +769,7 @@ elim: defs => [|[rk ty bd] defs IH] H /=; first exact: mono_ret.
 have Hb := H (mk_lfixdef rk ty bd) (or_introl erefl); rw /= in Hb.
 apply: mono_bind => [|_]; first exact: mono_set_max.
 apply: mono_bind => [|c1].
-  by case: bd Hb {H} => [?|? ?|? ?|?|? ?|? ? ? ?|?|? ?|? ?|? ? ?|?|? ?|? ?|? ?|? ?|?|? ? ?] Hb; exact: Hb.
+  by case: bd Hb {H} => [?|? ?|? ?|?|? ?|? ? ? ?|?|? ?|? ?|? ? ?|?|? ?|? ?|? ?|? ?|?|? ? ?|? ?|? ? ? ?] Hb; exact: Hb.
 apply: mono_bind => [|mx]; first exact: mono_get_max.
 apply: mono_bind => [|lbl]; first exact: mono_new_label.
 apply: mono_bind => [|_]; first exact: mono_push_fun.
@@ -898,6 +910,32 @@ elim/lambda_ind_decompose: t r sz cont.
   apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
   by move=> st x st'; rw comp_args_loop; apply: mono_args_loop => a d c' Ha;
      move: IHargs => /Forall_forall /(_ a Ha).
+- move=> args def IHargs IHdef r sz cont /=.
+  apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+  case: as_value => [vs|].
+  + apply: mono_bind => [|lbl]; first exact: mono_new_label.
+    apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+    apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+    apply: mono_bind => [|c]; first by rw /compile_structured_constant; mono_tac.
+    exact: IHdef.
+  + apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+    apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+    apply: mono_bind => [|c]; last exact: IHdef.
+    case: Nat.eqb; first exact: mono_ret.
+    by move=> st x st'; rw comp_args_loop; apply: mono_args_loop => a d c' Ha;
+       move: IHargs => /Forall_forall /(_ a Ha).
+- move=> kn u op args IHargs r sz cont /=.
+  apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+  apply: mono_bind => [|[jump cont']]; first exact: mono_make_branch.
+  apply: mono_bind => [|lbl]; first exact: mono_new_label.
+  apply: mono_bind => [|cg].
+    rw /compile_get_global; case: u => [|l u]; first by mono_tac.
+    by apply: mono_compile_constant.
+  case: args IHargs => [|p args] IHargs; first exact: mono_ret.
+  apply: mono_bind => [|cp]; first by move: IHargs => /Forall_forall /(_ p (or_introl erefl)).
+  apply: mono_bind => [|_]; first exact: mono_push_fun.
+  by move=> st x st'; rw comp_args_loop; apply: mono_args_loop => a d c' Ha;
+     move: IHargs => /Forall_forall /(_ a (or_intror Ha)).
 Qed.
 
 End Mono.
@@ -1175,6 +1213,49 @@ move=> a d c st1 code1 st1' [<-|Hin]; first exact: compile_instance_sfx.
 exact: Ha.
 Qed.
 
+(** The array cases of [compile_lam_sfx]. *)
+Lemma compile_lam_sfx_parray args def :
+  Forall (fun t => forall r sz cont st code st',
+    compile_lam env r t sz cont st = (code, st') -> sfx cont code) args ->
+  (forall r sz cont st code st',
+    compile_lam env r def sz cont st = (code, st') -> sfx cont code) ->
+  forall r sz cont st code st',
+    compile_lam env r (Lparray args def) sz cont st = (code, st') -> sfx cont code.
+Proof.
+move=> /Forall_forall IHargs IHdef r sz cont st code st' /= H; binv H.
+case: as_value H => [vs|] H.
+- binv H; binv H; binv H; binv H.
+  apply: sfx_comp (IHdef _ _ _ _ _ _ H) _.
+  apply: sfx_comp (sfx_cons _ _) _.
+  rw /compile_structured_constant in E3; binv E3; move: E3 => [= <- _].
+  exact: (sfx_app [_; _; _; _; _]).
+- binv H; binv H; binv H.
+  apply: sfx_comp (IHdef _ _ _ _ _ _ H) _.
+  apply: sfx_comp (sfx_cons _ _) _.
+  apply: sfx_comp _ (sfx_app [_; _; _] _).
+  case: (_ =? 0) E2 => E2; first by move: E2 => [= <- _]; exact: sfx_refl.
+  rw comp_args_loop in E2; apply: args_loop_sfx _ _ _ _ _ _ _ _ _ E2 => a d c t0 cd t1 Ha.
+  exact: IHargs a Ha r d c t0 cd t1.
+Qed.
+
+Lemma compile_lam_sfx_camlprim kn u op args :
+  Forall (fun t => forall r sz cont st code st',
+    compile_lam env r t sz cont st = (code, st') -> sfx cont code) args ->
+  forall r sz cont st code st',
+    compile_lam env r (Lcamlprim kn u op args) sz cont st = (code, st') -> sfx cont code.
+Proof.
+move=> /Forall_forall IHargs r sz cont st code st' /= H; binv H; binv H.
+have Hc : sfx cont l.
+  case: (make_branch_spec _ _ _ _ _ E0) => [[k [_ [-> _]]]|[lb [c' [_ [-> [<-|->]]]]]];
+    [exact: sfx_refl|exact: sfx_refl|exact: sfx_cons].
+binv H; binv H.
+case: args IHargs H => [|p args] IHargs H; first by move: H => [= <- _].
+binv H; binv H.
+apply: sfx_comp _ Hc; apply: sfx_comp _ (sfx_cons _ _).
+rw comp_args_loop in H; apply: args_loop_sfx _ _ _ _ _ _ _ _ _ H => a d c t0 cd t1 Ha.
+exact: IHargs a (or_intror Ha) r d c t0 cd t1.
+Qed.
+
 (** The code ends with the continuation (up to dead code). *)
 Lemma compile_lam_sfx r t sz cont st code st' :
   compile_lam env r t sz cont st = (code, st') -> sfx cont code.
@@ -1264,6 +1345,8 @@ elim/lambda_ind_decompose: t r sz cont st code st'.
     by move=> a d c0 t0 cd t1 Ha; exact: IHargs a Ha r d c0 t0 cd t1.
   apply: sfx_comp _ (sfx_cons _ _).
   rw comp_args_loop in H; exact: args_loop_sfx _ _ _ _ _ _ _ _ Ha H.
+- exact: compile_lam_sfx_parray.
+- exact: compile_lam_sfx_camlprim.
 Qed.
 
 (** Free variables of a function body are in its scope. *)
@@ -1575,6 +1658,52 @@ Lemma wf_rel_slot md i n :
   ((if md is Bound _ then S i else i) <? n + inst_slot md) -> i < n.
 Proof. by case: md => [|?] /Nat.ltb_lt /=; lia. Qed.
 
+(** The array cases of [compile_lam_pres_slot]. *)
+Lemma compile_lam_pres_slot_parray {md} :
+  (md = Global -> ge_univ env = Global) ->
+  forall args def,
+  Forall (fun t => forall r sz cont U B, wf_lamM md (nb_stack r + (#|pos_rec r| + B) + inst_slot md) t -> univ_ok md r U -> pres (Pfv U B) (compile_lam env r t sz cont)) args ->
+  (forall r sz cont U B, wf_lamM md (nb_stack r + (#|pos_rec r| + B) + inst_slot md) def -> univ_ok md r U -> pres (Pfv U B) (compile_lam env r def sz cont)) ->
+  forall r sz cont U B, wf_lamM md (nb_stack r + (#|pos_rec r| + B) + inst_slot md) (Lparray args def) -> univ_ok md r U -> pres (Pfv U B) (compile_lam env r (Lparray args def) sz cont).
+Proof.
+move=> HE args def /Forall_forall IHargs IHdef r sz cont U B /= /andP [/forallb_forall Hargs Hdef] HU.
+have Ha : forall a d c, In a args -> pres (Pfv U B) (compile_lam env r a d c).
+  by move=> a d c Ha; apply: IHargs => //; exact: Hargs.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+case: as_value => [vs|].
+- apply: pres_bind => [|lbl]; first by apply: pres_keep; exact: keep_new_label.
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_bind => [|c]; first by rw /compile_structured_constant; apply: pres_keep; keep_tac.
+  exact: IHdef.
+- apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_bind => [|c]; last exact: IHdef.
+  case: Nat.eqb; first by apply: pres_keep; exact: keep_ret.
+  by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
+Qed.
+
+Lemma compile_lam_pres_slot_camlprim {md} :
+  (md = Global -> ge_univ env = Global) ->
+  forall kn u op args,
+  Forall (fun t => forall r sz cont U B, wf_lamM md (nb_stack r + (#|pos_rec r| + B) + inst_slot md) t -> univ_ok md r U -> pres (Pfv U B) (compile_lam env r t sz cont)) args ->
+  forall r sz cont U B, wf_lamM md (nb_stack r + (#|pos_rec r| + B) + inst_slot md) (Lcamlprim kn u op args) -> univ_ok md r U -> pres (Pfv U B) (compile_lam env r (Lcamlprim kn u op args) sz cont).
+Proof.
+move=> HE kn u op args /Forall_forall IHargs r sz cont U B /= /andP [/andP [_ /forallb_forall Hargs] _] HU.
+have Ha : forall a d c, In a args -> pres (Pfv U B) (compile_lam env r a d c).
+  by move=> a d c Ha; apply: IHargs => //; exact: Hargs.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+apply: pres_bind => [|[jump cont']]; first by apply: pres_keep; exact: keep_make_branch.
+apply: pres_bind => [|lbl]; first by apply: pres_keep; exact: keep_new_label.
+apply: pres_bind => [|cg].
+  rw /compile_get_global; case: u => [|l u]; first by apply: pres_keep; keep_tac.
+  by apply: pres_compile_constant => //; destruct md; [right; split => //; exact: HE|left].
+case: args Ha {IHargs Hargs} => [|p args] Ha; first by apply: pres_keep; exact: keep_ret.
+apply: pres_bind => [|cp]; first by apply: Ha; left.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_push_fun.
+by move=> st x st'; rw comp_args_loop; apply: pres_args_loop => a d c Hin; apply: Ha; right.
+Qed.
+
 (** The free variables of compiled code are in scope (the table is
     extended with variables in [1, B], and with the current instance
     when [U] allows it, [univ_ok]). *)
@@ -1741,6 +1870,8 @@ elim/lambda_ind_decompose: t r sz cont U B.
     by move=> a d c Ha; apply: IHargs => //; exact: Hargs.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
+- exact: compile_lam_pres_slot_parray HE.
+- exact: compile_lam_pres_slot_camlprim HE.
 Qed.
 
 Lemma compile_lam_pres {md} r t sz cont U B :
@@ -1871,6 +2002,35 @@ apply: comp_app_head H => // a d c st0 cd st1 /= [<-|Hin]; first exact: compile_
 exact: Ha.
 Qed.
 
+(** The array cases of [compile_lam_head]. *)
+Lemma compile_lam_head_parray {md} r :
+  rec_ok r ->
+  forall args def,
+  Forall (fun t => forall n sz cont st code st', wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> exists i k, code = i :: k /\ entry_instr i) args ->
+  (forall n sz cont st code st', wf_lamM md n def -> compile_lam env r def sz cont st = (code, st') -> exists i k, code = i :: k /\ entry_instr i) ->
+  forall n sz cont st code st', wf_lamM md n (Lparray args def) -> compile_lam env r (Lparray args def) sz cont st = (code, st') -> exists i k, code = i :: k /\ entry_instr i.
+Proof.
+move=> Hr args def _ IHdef n sz cont st code st' /= /andP [_ Hdef] H; binv H.
+case: as_value H => [vs|] H; [do 4 binv H|do 3 binv H]; exact: IHdef _ _ _ _ _ _ Hdef H.
+Qed.
+
+Lemma compile_lam_head_camlprim {md} r :
+  rec_ok r ->
+  forall kn u op args,
+  Forall (fun t => forall n sz cont st code st', wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> exists i k, code = i :: k /\ entry_instr i) args ->
+  forall n sz cont st code st', wf_lamM md n (Lcamlprim kn u op args) -> compile_lam env r (Lcamlprim kn u op args) sz cont st = (code, st') -> exists i k, code = i :: k /\ entry_instr i.
+Proof.
+move=> Hr kn u op args /Forall_forall IHargs n sz cont st code st' /=.
+move=> /andP [/andP [/Nat.eqb_eq Hn /forallb_forall Hargs] _] H; do 4 binv H.
+case: args Hn IHargs Hargs H => [|p args] //= /eq_add_S Hn IHargs Hargs H; do 2 binv H.
+have Ha : forall a d c st code st', In a args ->
+    compile_lam env r a d c st = (code, st') -> head_ok code.
+  move=> a d c t0 cd t1 Ha.
+  exact: IHargs a (or_intror Ha) n d c t0 cd t1 (Hargs a (or_intror Ha)).
+have Hne : args <> [] by move=> Ea; move: Hn; rw Ea; clear; case: op.
+by rw comp_args_loop in H; apply: args_loop_head H; [exact: Ha|left].
+Qed.
+
 Lemma compile_lam_head {md} n r t sz cont st code st' :
   rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') ->
   exists i k, code = i :: k /\ entry_instr i.
@@ -1947,6 +2107,8 @@ move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
     by move=> a d c t0 cd t1 Ha; exact: IHargs a Ha n d c t0 cd t1 (Hargs a Ha).
   have Hne : args <> [] by move=> Ea; move: Hn; rw Ea; clear; case: op.
   by move: H; rw comp_args_loop => H; apply: args_loop_head H; [exact: Ha|left].
+- exact: compile_lam_head_parray Hr.
+- exact: compile_lam_head_camlprim Hr.
 Qed.
 
 Lemma length_set_nth {A} (l : list A) n a : #|set_nth l n a| = #|l|.
@@ -2248,7 +2410,7 @@ have [Le_a Hok_a] := mono_set_max _ _ _ _ Ea Hok.
 have Ma : cs_max sa = 0 by move: Ea => [= <-].
 have [Le_b Hok_b] : st_le sa sb /\ fv_ok sb.
   move: Eb; clear -Hok_a.
-  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|? ?|? ?|? ? ?|?|? ?|? ?|? ?|? ?|?|? ? ?] Eb; cbv beta iota in Eb;
+  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|? ?|? ?|? ? ?|?|? ?|? ?|? ?|? ?|?|? ? ?|? ?|? ? ? ?] Eb; cbv beta iota in Eb;
     exact: compile_lam_mono env _ _ _ _ _ _ _ Eb Hok_a.
 move: Ec => [= Emx Esc]; subst mx sc.
 have [Le_d Hok_d] := mono_new_label _ _ _ Ed Hok_b.

@@ -82,19 +82,20 @@ apply: value_atom_ind.
 - by move=> ρ defs i args _ _ k a args'.
 - by move=> ρ defs i args _ _ k a args'.
 - by move=> u k a args.
+- by move=> es d _ _ k a args.
 - by [].
 - move=> acc ci ρ pt brs IHacc _ k args Hr.
-  inversion Hr as [| | |? ? ? Ha _ _]; subst.
+  inversion Hr as [| | |? ? ? Ha _ _|]; subst.
   inversion Ha as [| | | |k0 a'' args'' ci0 ρ0 pt0 brs0 Hr' _ _ _ _|]; subst.
   split; first by move=> [? [_ []]].
   exact: IHacc _ _ _ erefl Hr'.
 - by [].
 - by [].
 - move=> acc ρ defs i fargs _ _ _ k args Hr.
-  inversion Hr as [| | |? ? ? Ha _ _]; subst.
+  inversion Hr as [| | |? ? ? Ha _ _|]; subst.
   by inversion Ha.
 - move=> n acc IHacc k args Hr.
-  inversion Hr as [| | |? ? ? Ha _ _]; subst.
+  inversion Hr as [| | |? ? ? Ha _ _|]; subst.
   inversion Ha as [| | | | |k0 a'' args'' n0 Hr']; subst.
   split; first by move=> [? [_ []]].
   exact: IHacc _ _ _ erefl Hr'.
@@ -132,12 +133,12 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R noslot X h f v /\
     have [ρ' [n' [b' [E' [Hn _]]]]] := vrel_clos_pos ge R noslot X h _ _ _ _ _ Hv Hx
       ltac:(by move=> ????).
     case: E' => ? ? ?; subst ρ' n' b'.
-    inversion Hy as [| |k' ρ' n' b' Hex Hall E1 E2|]; subst.
+    inversion Hy as [| |k' ρ' n' b' Hex Hall E1 E2| |]; subst.
     have [w Hw] := Hex 1 ltac:(lia) ltac:(lia).
     by exists w; split => //; rw -(Nat.add_1_r k); apply: Hall Hw; lia.
   - move=> [Hr [la [args [lh [lstk [Ev _]]]]]]; subst v; exists w0; do 3 (split => //).
     exists (Vaccu la (args ++ [fresh_var k])); split; first by apply: ok_apply_accu.
-    inversion Hy as [| | |k' a' args' _ _ Hall E1 E2]; subst.
+    inversion Hy as [| | |k' a' args' _ _ Hall E1 E2|]; subst.
     by apply: Hall; apply: ok_apply_accu.
   - (* no fixpoint is ready *)
     by move=> [_ [ρ [defs [i [args [Ev _]]]]]]; move: Hy; rw Ev => Hy; inversion Hy.
@@ -158,7 +159,7 @@ Lemma fun_side (R : rside) X h k f ρ n b m h' r :
     conv_ready Σ (k + m) w.
 Proof.
 move=> Hok Hs Hy Hf Hm Hmn Haf.
-inversion Hy as [| |k' ρ' n' b' Hex Hall E1 E2|]; subst.
+inversion Hy as [| |k' ρ' n' b' Hex Hall E1 E2| |]; subst.
 have [w Hw] := Hex m Hm Hmn.
 have Hp := reentry_apply (UB := ccode_univs_bounded Σ UB) (GG := GG) ge D (ccode Σ) R noslot X h f _ k m h' r w Hok Hf Hs Haf
   ((proj2 (proj2 (eval_ok_sl (ccode Σ)))) _ _ _ Hw).
@@ -250,7 +251,7 @@ move=> Hc H1 H2.
 have Hp : forall ls, (forall u vs ls', ls <> Zapp (Vuinst u :: vs) :: ls') ->
     stack_ready Σ k a ls -> Forall (zip_ready Σ k) ls.
   move=> ls N H; case: ls N H => [|[[|v vs]|? ? ? ?|? ? ? ?|?] ls] N H; try by case: a H.
-  case: v N H => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] N H; try by case: a H.
+  case: v N H => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u|? ?] N H; try by case: a H.
   by case: (N u vs ls).
 move=> Hy1 Hy2; split; [apply: Hp Hy1|apply: Hp Hy2]; move=> u vs ls' E; subst.
 - inversion H1 as [|z ? s1' ? Hz H1']; subst; clear H1.
@@ -373,6 +374,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
 - (* cw3_cofix_app *)
   move=> pb k h1 w1 cf1 a1 h2 w2 cf2 a2 _ _ _ _ _ X1 X2 v1 v2 _ _ [_ [ρ [defs [i [args [E _]]]]]] _ Hy1 _.
   by subst v1; inversion Hy1.
+- (* cw3_array *)
+  move=> pb k h1 es1 d1 h2 es2 d2 _ _ IHa _ IHd X1 X2 v1 v2 Hs1 Hs2 [vs1 [vd1 [-> [He1 Hd1]]]]
+    [vs2 [vd2 [-> [He2 Hd2]]]] Hy1 Hy2.
+  inversion Hy1 as [| | | |? ? ? Hye1 Hyd1]; inversion Hy2 as [| | | |? ? ? Hye2 Hyd2]; subst.
+  apply: cww_array; last exact: (IHd X1 X2).
+  by apply: (IHa X1 X2) => //; apply: Forall2_rreads_U.
 - (* cf3 *)
   move=> pb k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH X1 X2 v1 v2 Hs1 Hs2
     Hr1 Hr2 Hy1 Hy2.

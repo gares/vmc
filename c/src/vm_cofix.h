@@ -18,7 +18,7 @@
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl w rest, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
-                  a = WPtr b ∧ h !! b = Some bl ∧ (truncn n < length bl.(blk_fields))%nat ∧ stk = w :: rest}")]]
+                  a = WPtr b ∧ h !! b = Some bl ∧ ordinary_block bl ∧ (truncn n < length bl.(blk_fields))%nat ∧ stk = w :: rest}")]]
 [[rc::exists("n : Z")]]
 [[rc::ensures("{vl_operand L pc0 = Some n}",
               "own p : {(L, pc0 + 1, drop 1 stk, a, e, x)} @ vm_state",

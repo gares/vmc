@@ -53,7 +53,7 @@ Global Instance simpl_impl_proj_pre_co h b fs n pc x :
   SimplImplUnsafe true (proj_pre_co h b Closure_tag fs n pc x)
     (∃ bat t afs, fs !! 2%nat = Some (WPtr bat) ∧ h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧
      (t = Atom_cofix_tag → ∃ f bf k bl c, 1 ≤ pc ∧ b ≠ bat ∧ afs !! 0%nat = Some f ∧ f = ptr_word bf k ∧
-        0 ≤ k ∧ h !! bf = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
+        0 ≤ k ∧ h !! bf = Some bl ∧ ordinary_block bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
         Z.of_nat (length fs) ≤ 2 ^ 31 + 1 ∧ 0 ≤ x ≤ tagged_max) ∧
      (t = Atom_cofixevaluated_tag → ∃ r, 1 ≤ pc ∧ afs !! 1%nat = Some r)).
 Proof. constructor => -[_ H]. exact: (H eq_refl). Qed.
